@@ -97,11 +97,8 @@ fn cutaway(
 /// Twigs of a deciduous crown in winter.
 const BARE: Color = Color::srgb(0.40, 0.36, 0.33);
 
-/// Plants whose leaves live less than this many days drop them for winter (drawn bare).
-const DECIDUOUS_BELOW: f32 = 300.0;
-
 fn deciduous(r: &Rival) -> bool {
-    r.traits.leaf_life < DECIDUOUS_BELOW
+    r.deciduous()
 }
 
 fn mat_index(r: &Rival) -> usize {
@@ -110,18 +107,9 @@ fn mat_index(r: &Rival) -> usize {
     (deciduous(r) as usize * HUES + h) * HEALTH + hl
 }
 
-/// How full a deciduous crown looks through the year: 1 in summer, thin in late autumn,
-/// a small twiggy ball in winter, leafing out in spring.
-fn leafiness(r: &Rival, season: Season, t: f32) -> f32 {
-    if !deciduous(r) {
-        return 1.0;
-    }
-    match season {
-        Season::Summer => 1.0,
-        Season::Autumn => 1.0 - 0.85 * ((t - 0.5) * 2.0).clamp(0.0, 1.0),
-        Season::Winter => 0.15,
-        Season::Spring => 0.15 + 0.85 * (t * 2.0).min(1.0),
-    }
+/// How full a crown looks: deciduous crowns follow their real leaf area (bare in winter).
+fn leafiness(r: &Rival) -> f32 {
+    if deciduous(r) { r.foliage().clamp(0.15, 1.0) } else { 1.0 }
 }
 
 /// A crown made of a few overlapping faceted blobs, lighter on top and darker underneath
@@ -155,7 +143,7 @@ fn transforms(r: &Rival, ground: f32, leafy: f32) -> (Transform, Transform) {
     let depth = r.crown_depth().max(0.02);
     let crown_c = Vec3::new(r.x, ground + r.height - depth * 0.5, r.z);
     // Crown fullness follows leaf area: a thin crown is drawn smaller.
-    let full = (r.lai() / 3.0).clamp(0.35, 1.0) * leafy;
+    let full = if deciduous(r) { leafy } else { (r.lai() / 3.0).clamp(0.35, 1.0) };
     let depth = depth * leafy.sqrt().max(0.5);
     let crown = Transform::from_translation(crown_c).with_scale(Vec3::new(r.crown_r * full.sqrt(), depth * 0.5, r.crown_r * full.sqrt()));
     let trunk_r = match r.form {
@@ -220,7 +208,7 @@ fn sync_rivals(
     for r in w.rivals.iter().filter(|r| r.alive) {
         alive_ids.insert(r.id);
         let ground = w.soil.ground_height(r.x, r.z);
-        let (ct, tt) = transforms(r, ground, leafiness(r, c.season(), t));
+        let (ct, tt) = transforms(r, ground, leafiness(r));
         let mat = assets.crown_mats[mat_index(r)].clone();
         match assets.shown.get(&r.id) {
             Some(&(ce, te)) => {

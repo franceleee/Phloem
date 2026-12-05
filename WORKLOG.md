@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.10: real winter, better autopilot, manual saves
+- Simulation: deciduous rivals (leaf life under 300 days) drop their leaves on short days below 12 C (8% of what is left per day, down to 2%), taking back a quarter of the leaf sugar and half the leaf nitrogen; they leaf out again in spring through normal growth. Light reaches the ground in winter and early spring. `Rival::deciduous` and `Rival::foliage` are shared with the drawing, which now follows the real leaf area. Test: deciduous_rivals_drop_leaves_for_winter. 3-year runs: rival numbers and the plant's results in the same range as before.
+- Autopilot: measured which of its actions cost height (3 years, 4 seeds): waking side buds did. It now wakes one only with stored sugar over 3x the winter need, at most once in 9 days. Result: as tall as or taller than a plant left alone (1.7-4.4 m, was 1.5-3.3 m).
+- Manual saves (Franz asked): Save as button and Ctrl+Shift+S open a name box (default: the game date). Saved as saves/<game>/manual-<unix secs> <name>.save next to the history points; the history setting never removes them. While the box is open every key types (ButtonInput is reset in PreUpdate). Load: the game's button is now "Saves (n)"; its list shows Manual saves (Load as a separate copy, Delete asks once more) above Earlier points. Errors go to the toast and the log.
+- Top bar: the weather moved to a second line under the date so all buttons fit.
+- Guide: save_as entry, history wording, What's new 0.0.10.
+
+Made in the main folder on a local 0.0.8 while another session pushed 0.0.8 (art pass) and 0.0.9 (leaf sway); the push was rejected, so it became 0.0.10 from origin/0.0.9 (merged; conflicts only in the version, What's new, WORKLOG, ROADMAP and Cargo.lock, resolved by keeping both).
+
+### Checked
+- `cargo build` no warnings; `cargo test --lib` 32 passed; smoke SMOKE OK twice (opens Save as, screenshot, saves; checks a manual file was written).
+- Not tested by mouse: typing a name, the Load list of manual saves, Delete.
+
 ## 2026-12-05 [Claude], branch 0.0.9: your plant's leaves sway
 Franz said go on the next art item after 0.0.8. Done in E:\dev\Programs\Phloem-art again, from origin/0.0.8.
 - plant_render.rs: the leaf mesh keeps each point's resting position and how far it may swing (zero at the node, most at tips and edges, a phase per leaf). Up to 30 times a second the points are moved by the same breeze as the grass (real time, so also while paused; stronger on cloudy days). On the CPU because Bevy 0.20.1's shader sources were not available to build a vertex shader from.

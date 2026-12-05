@@ -67,6 +67,11 @@ pub enum Action {
     GaeaToggle(usize),
     GaeaFill(usize),
     GaeaEvent(usize),
+    SaveAs,
+    ConfirmSaveAs,
+    CancelSaveAs,
+    LoadManual(usize),
+    DeleteManual(usize),
 }
 
 impl Action {
@@ -86,6 +91,7 @@ impl Action {
             Action::Reroll => "reroll",
             Action::Plant => "plant",
             Action::Save => "save",
+            Action::SaveAs | Action::ConfirmSaveAs | Action::CancelSaveAs | Action::LoadManual(_) | Action::DeleteManual(_) => "save_as",
             Action::Continue => "continue",
             Action::Load | Action::LoadGame(_) | Action::Back => "load",
             Action::Guide | Action::GuideTopic(_) | Action::GuideEntry(_) => "guide",

@@ -51,9 +51,14 @@ From Franz's first play: he was lost on entering the game.
 ## 0.0.7: Neighbours
 - [x] Neighbours' roots in Below; deciduous rivals colour and go bare (drawing only); no messages for your own clicks
 
-## 0.0.8: Feel and look (current)
+## 0.0.8 and 0.0.9: Feel and look
 - [x] Art pass (palette, leaf shapes, bark, ground), grass sway, dew and pollen particles
 - [x] Leaf sway on your own plant (0.0.9)
+
+## 0.0.10: Real winter and manual saves (current)
+- [x] Deciduous rivals drop their leaves; better autopilot; Save as with manual saves
+
+## Next: Feel and look, continued
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play
 

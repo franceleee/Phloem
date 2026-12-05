@@ -19,6 +19,8 @@ const STOMATA_WET: u8 = 3;
 const ROOTS_WATER: u8 = 1;
 const ROOTS_N: u8 = 2;
 const ROOTS_LIGHT: u8 = 3;
+/// Stored sugar, as a multiple of what winter needs, before the autopilot wakes a side bud.
+const WAKE_SPARE: f32 = 3.0;
 
 impl World {
     /// One day of autopilot decisions. Called at the start of the day while autopilot is on.
@@ -94,6 +96,10 @@ impl World {
                 .map(|(i, ph)| (i, ph.light))
                 .collect();
             lit.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            // Side branches cost the leader height. Only wake one when there is sugar to spare
+            // well beyond the winter store, and not more than once in nine days.
+            let spare = self.player.root_sugar > self.player.winter_need() * WAKE_SPARE;
+            if !spare || day % 9 != 0 { lit.clear(); }
             let woke = lit.iter().take(1).filter(|(i, _)| self.player.toggle_bud(*i).is_some()).count();
             if woke > 0 {
                 self.version += 1;

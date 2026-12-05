@@ -21,7 +21,7 @@ The desktop shortcut starts `launch.ps1` in the play folder, not Phloem.exe dire
 The game opens on the seed choice: three seeds, each with a preview of a season's growth and its tendencies. Pick one, name it if you like, and Plant it. The game then starts paused at the slowest speed, looking at your plant (a green ring and its name mark where it is).
 
 Every control is a button or slider in the HUD with a tooltip that says what it does and its key:
-- Top bar: Play (Space), speeds 1-5 (keys 1-5), Home (Home key), Autopilot (P), Save (Ctrl+S), Above / Below (G), map views Normal / Light / Water / Nitrogen (Tab, L, M, N), Gaea mode (F2, developer controls for testing), Settings, Guide (F1 or H).
+- Top bar: Play (Space), speeds 1-5 (keys 1-5), Home (Home key), Autopilot (P), Save (Ctrl+S), Save as (Ctrl+Shift+S: a named manual save, never deleted for you), Above / Below (G), map views Normal / Light / Water / Nitrogen (Tab, L, M, N), Gaea mode (F2, developer controls for testing), Settings, Guide (F1 or H).
 - Left panel: your plant's numbers, the Water / Sugar / Nitrogen meters, and the Stomata and Roots sliders (also `[` `]` and `;` `'`).
 - Camera: Q/E or right-drag rotate, wheel zooms, WASD or middle-drag pans, F follows your plant.
 - In the world: click a node to wake or pinch its bud, Ctrl+click to prune there; hover leaves, nodes and rivals for details.

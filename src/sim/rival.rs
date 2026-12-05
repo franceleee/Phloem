@@ -143,6 +143,16 @@ impl Rival {
         self.crown_area() * 3.5
     }
 
+    /// Plants whose leaves live less than this many days drop them all for winter.
+    pub fn deciduous(&self) -> bool {
+        self.traits.leaf_life < DECIDUOUS_BELOW
+    }
+
+    /// How full the crown is, 0..1 of the leaf area it is built for (low in a deciduous winter).
+    pub fn foliage(&self) -> f32 {
+        (self.leaf_area / self.target_leaf_area().max(1e-6)).clamp(0.0, 1.0)
+    }
+
     pub fn lai(&self) -> f32 {
         self.leaf_area / self.crown_area().max(1e-4)
     }
@@ -224,6 +234,17 @@ impl Rival {
         self.leaf_area = (self.leaf_area - loss).max(0.0);
         self.litter += loss * LEAF_COST_PER_M2;
         self.n_pool += loss * LEAF_N_PER_M2 * 0.4;
+        // Deciduous plants drop their leaves as the days shorten and the cold comes, taking back
+        // part of the sugar and much of the nitrogen first. Light then reaches the ground until
+        // they leaf out again in spring.
+        if self.deciduous() && short_days && temp < LEAF_FALL_TEMP {
+            let floor = self.target_leaf_area() * 0.02;
+            let fall = ((self.leaf_area - floor).max(0.0)) * (1.0 - (1.0 - LEAF_FALL_RATE).powf(dt));
+            self.leaf_area -= fall;
+            self.reserve += fall * LEAF_COST_PER_M2 * 0.25;
+            self.n_pool += fall * LEAF_N_PER_M2 * 0.5;
+            self.litter += fall * LEAF_COST_PER_M2 * 0.75;
+        }
         let root_loss = if temp > 3.0 { self.root_c * 0.002 * dt } else { 0.0 };
         self.root_c -= root_loss;
         self.litter += root_loss;
@@ -293,6 +314,12 @@ impl Rival {
         }
     }
 }
+
+const DECIDUOUS_BELOW: f32 = 300.0;
+/// Below this temperature (C) on short days, deciduous leaves fall.
+const LEAF_FALL_TEMP: f32 = 12.0;
+/// Share of the remaining leaves that falls each day once leaf fall has begun.
+const LEAF_FALL_RATE: f32 = 0.08;
 
 /// A species name made from its DNA, for flavour ("Velora cantis").
 pub fn species_name(dna: &Dna) -> String {

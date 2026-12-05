@@ -8,6 +8,7 @@ mod gaea;
 mod guide;
 pub mod guide_text;
 mod interact;
+mod manual;
 mod marker;
 pub mod palette;
 mod plant_render;
@@ -189,6 +190,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             settings::SettingsPlugin,
             gaea::GaeaPlugin,
         ))
+        .add_plugins(manual::ManualPlugin)
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
         app.insert_resource(smoke::ShotDir(shots)).add_plugins(smoke::SmokePlugin);
