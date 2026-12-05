@@ -48,11 +48,12 @@ From Franz's first play: he was lost on entering the game.
 - [x] Developer panel: switch weather, pests, rivals, seasons, noon and the light grid; fills; speeds 6 and 7; weather on call
 - [x] Keep on seeds when rerolling
 
-## 0.0.7: Neighbours (current)
+## 0.0.7: Neighbours
 - [x] Neighbours' roots in Below; deciduous rivals colour and go bare (drawing only); no messages for your own clicks
 
-## 0.0.8: Feel and look
-- Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles
+## 0.0.8: Feel and look (current)
+- [x] Art pass (palette, leaf shapes, bark, ground), grass sway, dew and pollen particles
+- Leaf sway on your own plant
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play
 

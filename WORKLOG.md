@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.8: art pass
+Franz asked for graphics work. Done in a separate clone (E:\dev\Programs\Phloem-art) because another session had uncommitted 0.0.5 work in the main folder; started from 0.0.4; the other session pushed 0.0.5 and 0.0.6 meanwhile, and then 0.0.7 while I merged, so this became 0.0.8 on top of 0.0.7 (merged; conflicts in ROADMAP, WORKLOG, What's new, the sky colours and the rival crown colours resolved by keeping both; 0.0.7's deciduous crown logic kept as is, now drawn with the new faceted crown mesh).
+- src/game/palette.rs (new): one soft palette for foliage, bark, ground, strata, tufts, litter, sky, pollen and dew; shared mix/shade and a stable hash for colour variation.
+- Plant (plant_render.rs): leaf blades with a curved, slightly folded midrib and an outline per species (oval, narrow, heart, lobed; from the hue gene, cosmetic only); stems go green, then tan, then grey-brown bark with dark furrows and darker node rings.
+- Ground (scene.rs): faceted per-triangle shading, moss in damp shade, fallen leaves that build up in autumn, stay over winter and rot away by summer (more under canopy), wavy strata on the walls, faceted two-tone rocks, olive (not sand-coloured) dormant grass.
+- Rivals (rival_render.rs): crowns made of five faceted blobs, lighter on top; autumn turns some hues red, some orange.
+- src/game/ambience.rs (new): grass and ferns sway (real time, so also while paused, more on cloudy days); 80 pollen motes on spring and summer days; dew drops on tufts on damp mornings outside winter.
+- Guide: new entry "Life on the ground", leaf shapes added to "Reading the plant", What's new 0.0.8. Cargo version 0.0.8.
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 32 passed (new: palette hash, pollen and dew timing).
+- `phloem --smoke-test --shots`: SMOKE OK. Screenshots compared with an unchanged 0.0.4 build: leaf shapes, bark, rocks, crowns, litter and pollen show; ground no longer looks like sand in early spring.
+- Not checked: frame time with sway on a weak iGPU (sway touches every tuft each frame, a few thousand transforms); dew seen in a screenshot (the smoke shots are all at 12:57); real play (Franz's part). Not staged to play\ (separate folder).
+
+### Known issues and next
+- Your own plant's leaves do not sway yet (needs a vertex shader or a cheaper rebuild).
 ## 2026-12-05 [Claude], branch 0.0.7: improvements chosen by Claude
 Franz invited improvements toward the game's goal. Three items from the known-issues list:
 - No messages for the player's own actions (Franz's rule): waking, pinching and pruning no longer show a message (the bud colour and the plant show it). Messages stay for what could not be done (spent bud, seedling base, nothing there).

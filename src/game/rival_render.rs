@@ -1,7 +1,9 @@
 //! Rivals drawn cheaply: every rival shares a few meshes and a small set of materials,
 //! so hundreds of them batch into a handful of draw calls.
 
+use super::palette::{self as pal, hash01, mix, shade};
 use super::plant_render::species_green;
+use super::scene::{build_mesh, lin, tri};
 use super::{DayTicked, Sim};
 use crate::sim::climate::Season;
 use crate::sim::rival::{Form, Rival};
@@ -48,13 +50,13 @@ fn regen_rivals(mut commands: Commands, world_gen: Res<super::saves::WorldGen>, 
 }
 
 fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let crown = meshes.add(Sphere::new(1.0).mesh().ico(1).expect("icosphere"));
+    let crown = meshes.add(crown_mesh());
     let trunk = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(6));
     let crown_mats = (0..2 * HUES * HEALTH)
         .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() }))
         .collect();
-    let bark = materials.add(StandardMaterial { base_color: Color::srgb(0.40, 0.30, 0.22), perceptual_roughness: 1.0, ..default() });
-    let herb_stem = materials.add(StandardMaterial { base_color: Color::srgb(0.40, 0.52, 0.25), perceptual_roughness: 1.0, ..default() });
+    let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, perceptual_roughness: 1.0, ..default() });
+    let herb_stem = materials.add(StandardMaterial { base_color: pal::STEM_GREEN, perceptual_roughness: 1.0, ..default() });
     commands.insert_resource(RivalAssets { crown, trunk, crown_mats, bark, herb_stem, shown: HashMap::new(), first: true });
 }
 
@@ -122,11 +124,31 @@ fn leafiness(r: &Rival, season: Season, t: f32) -> f32 {
     }
 }
 
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    let a = a.to_srgba();
-    let b = b.to_srgba();
-    let t = t.clamp(0.0, 1.0);
-    Color::srgb(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t)
+/// A crown made of a few overlapping faceted blobs, lighter on top and darker underneath
+/// (vertex colours multiply the material's season colour). Unit size, like the old sphere.
+fn crown_mesh() -> Mesh {
+    let ico = Sphere::new(1.0).mesh().ico(1).expect("icosphere");
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = ico.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        return build_mesh(Vec::new(), Vec::new(), Vec::new());
+    };
+    let pts: Vec<Vec3> = ps.iter().map(|p| Vec3::from_array(*p)).collect();
+    let tris: Vec<[usize; 3]> = match ico.indices() {
+        Some(ix) => ix.iter().collect::<Vec<_>>().chunks(3).map(|c| [c[0], c[1], c[2]]).collect(),
+        None => (0..pts.len() / 3).map(|k| [k * 3, k * 3 + 1, k * 3 + 2]).collect(),
+    };
+    // (centre, radius) of each blob, inside the unit sphere.
+    let blobs = [(Vec3::new(0.0, 0.1, 0.0), 0.78), (Vec3::new(0.42, -0.12, 0.18), 0.55), (Vec3::new(-0.36, -0.08, 0.3), 0.55), (Vec3::new(0.05, -0.15, -0.45), 0.52), (Vec3::new(-0.1, 0.48, -0.05), 0.45)];
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    for (b, (c, r)) in blobs.iter().enumerate() {
+        for (f, t) in tris.iter().enumerate() {
+            let p = [pts[t[0]], pts[t[1]], pts[t[2]]].map(|v| *c + v * *r);
+            let h = (p[0].y + p[1].y + p[2].y) / 3.0; // -1 bottom .. 1 top
+            let light = 0.72 + (h + 1.0) * 0.16 + hash01((b * 100 + f) as u32, 9) * 0.08;
+            let cl = lin(shade(Color::WHITE, light));
+            tri(&mut pos, &mut nor, &mut col, p[0], p[1], p[2], cl, cl, cl);
+        }
+    }
+    build_mesh(pos, nor, col)
 }
 
 fn transforms(r: &Rival, ground: f32, leafy: f32) -> (Transform, Transform) {
@@ -174,8 +196,8 @@ fn sync_rivals(
                 let mut col = species_green((h as f32 + 0.5) / HUES as f32);
                 col = match hl {
                     0 => col,
-                    1 => mix(col, Color::srgb(0.75, 0.70, 0.30), 0.45),
-                    _ => mix(col, Color::srgb(0.55, 0.40, 0.22), 0.7),
+                    1 => mix(col, pal::LEAF_YELLOW, 0.45),
+                    _ => mix(col, pal::LEAF_DEAD, 0.7),
                 };
                 let deciduous = d == 1;
                 col = match c.season() {
