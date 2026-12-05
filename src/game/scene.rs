@@ -428,6 +428,8 @@ fn cell_colour(sim: &Sim, mode: MapMode, i: usize, grass: Color) -> Color {
             // Moss in damp shade.
             c = mix(c, pal::MOSS, ((moist - 0.5) * 2.0).clamp(0.0, 1.0) * ((shade - 0.3) * 2.0).clamp(0.0, 1.0) * 0.6);
             c = mix(c, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);
+            // Dry soil: the grass turns straw-coloured, most in the open sun.
+            c = mix(c, pal::DRY_GRASS, dryness(moist) * (1.0 - shade * 0.5) * 0.75);
             if s.rock[i] {
                 c = mix(c, pal::ROCK, 0.6);
             }
@@ -484,6 +486,11 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
                 f = mix(f, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);
                 base = if s.rock[i] { mix(f, pal::ROCK_DARK, 0.45) } else { f };
             }
+            if mode == MapMode::Normal && !rf && snow < 0.3 {
+                // Hoar frost after a freezing night, thicker in the open.
+                let rime = frost_amount(sim.0.climate.temp_min) * (0.4 + 0.6 * sim.0.ground_light[i].clamp(0.0, 1.0));
+                base = mix(base, pal::FROST, rime);
+            }
             if mode == MapMode::Normal && snow > 0.0 {
                 // Snow lies thinner under trees (the crowns catch some).
                 let open = sim.0.ground_light[i].clamp(0.0, 1.0);
@@ -507,6 +514,16 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
         }
     }
     build_mesh(pos, nor, col)
+}
+
+/// How dry the topsoil looks (0 = fine, 1 = parched).
+pub fn dryness(moist: f32) -> f32 {
+    ((0.32 - moist) / 0.24).clamp(0.0, 1.0)
+}
+
+/// How white the ground is with frost after a night at this low (°C).
+pub fn frost_amount(temp_min: f32) -> f32 {
+    ((-temp_min - 0.5) * 0.15).clamp(0.0, 0.5)
 }
 
 /// How much of the year's leaf fall is still lying on the ground (0..1): builds up through autumn,

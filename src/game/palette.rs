@@ -71,6 +71,12 @@ pub const FLOWER_CENTRE: Color = Color::srgb(0.85, 0.62, 0.18);
 /// Aphids: pale yellow-green, a few darker ones.
 pub const APHID: Color = Color::srgb(0.72, 0.86, 0.36);
 pub const APHID_DARK: Color = Color::srgb(0.30, 0.36, 0.18);
+/// Grass in a drought.
+pub const DRY_GRASS: Color = Color::srgb(0.74, 0.66, 0.42);
+/// Hoar frost on the ground.
+pub const FROST: Color = Color::srgb(0.86, 0.90, 0.94);
+/// A dead tree left standing.
+pub const SNAG: Color = Color::srgb(0.58, 0.56, 0.52);
 pub const PUDDLE: Color = Color::srgb(0.42, 0.52, 0.60);
 /// Cut end of a log.
 pub const WOOD_END: Color = Color::srgb(0.80, 0.68, 0.50);

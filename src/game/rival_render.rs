@@ -30,6 +30,9 @@ struct RivalAssets {
     bark: Handle<StandardMaterial>,
     herb_stem: Handle<StandardMaterial>,
     shown: HashMap<u32, (Entity, Entity)>,
+    /// Dead trees left standing as bare grey snags for a while: trunk entity and the day it died.
+    snags: HashMap<u32, (Entity, u32)>,
+    snag: Handle<StandardMaterial>,
     first: bool,
 }
 
@@ -47,6 +50,9 @@ fn regen_rivals(mut commands: Commands, world_gen: Res<super::saves::WorldGen>, 
         commands.entity(ce).despawn();
         commands.entity(te).despawn();
     }
+    for (_, (te, _)) in assets.snags.drain() {
+        commands.entity(te).despawn();
+    }
     assets.first = true;
 }
 
@@ -58,7 +64,8 @@ fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
         .collect();
     let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, perceptual_roughness: 1.0, ..default() });
     let herb_stem = materials.add(StandardMaterial { base_color: pal::STEM_GREEN, perceptual_roughness: 1.0, ..default() });
-    commands.insert_resource(RivalAssets { crowns, trunk, crown_mats, bark, herb_stem, shown: HashMap::new(), first: true });
+    let snag = materials.add(StandardMaterial { base_color: pal::SNAG, perceptual_roughness: 1.0, ..default() });
+    commands.insert_resource(RivalAssets { crowns, trunk, crown_mats, bark, herb_stem, shown: HashMap::new(), snags: HashMap::new(), snag, first: true });
 }
 
 /// Cut-away: rivals standing between the camera and the camera's focus are hidden,
@@ -102,9 +109,14 @@ fn deciduous(r: &Rival) -> bool {
     r.deciduous()
 }
 
+/// How long a dead tree stands as a snag, in days.
+const SNAG_DAYS: u32 = 240;
+
 fn mat_index(r: &Rival) -> usize {
     let h = ((r.traits.hue * HUES as f32) as usize).min(HUES - 1);
-    let hl = if r.health > 0.7 { 0 } else if r.health > 0.35 { 1 } else { 2 };
+    // Thirst shows before it does harm: a crown short of water already looks dull and yellowed.
+    let look = r.health.min(r.water_status.clamp(0.0, 1.0) + 0.35);
+    let hl = if look > 0.7 { 0 } else if look > 0.35 { 1 } else { 2 };
     (deciduous(r) as usize * HUES + h) * HEALTH + hl
 }
 
@@ -355,6 +367,31 @@ fn sync_rivals(
     for id in gone {
         if let Some((ce, te)) = assets.shown.remove(&id) {
             commands.entity(ce).despawn();
+            // A dead tree stands on as a bare grey snag, leaning a little, before it falls; smaller plants just go.
+            let tall = q.get(te).map(|t| t.scale.y > 1.2).unwrap_or(false);
+            if tall && !assets.first {
+                let snag = assets.snag.clone();
+                if let Ok(mut t) = q.get_mut(te) {
+                    let lean = 0.06 + pal::hash01(id, 7) * 0.08;
+                    let yaw = pal::hash01(id, 8) * std::f32::consts::TAU;
+                    let foot = t.translation - Vec3::Y * t.scale.y * 0.5;
+                    let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(lean);
+                    t.rotation = rot;
+                    t.translation = foot + rot * Vec3::Y * t.scale.y * 0.5;
+                    t.scale.x *= 0.85;
+                    t.scale.z *= 0.85;
+                }
+                commands.entity(te).insert(MeshMaterial3d(snag));
+                assets.snags.insert(id, (te, day));
+            } else {
+                commands.entity(te).despawn();
+            }
+        }
+    }
+    // Snags fall and rot away after about two thirds of a year.
+    let fallen: Vec<u32> = assets.snags.iter().filter(|(_, (_, d))| day.saturating_sub(*d) > SNAG_DAYS || day < *d).map(|(id, _)| *id).collect();
+    for id in fallen {
+        if let Some((te, _)) = assets.snags.remove(&id) {
             commands.entity(te).despawn();
         }
     }

@@ -15,8 +15,8 @@ pub struct AmbiencePlugin;
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnowCover>()
-            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_birds, spawn_mist))
-            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, fill_puddles, glide_birds, drift_mist));
+            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_birds, spawn_mist, spawn_blown))
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, fill_puddles, glide_birds, drift_mist, blow_leaves));
     }
 }
 
@@ -32,8 +32,9 @@ struct Pollen {
 
 /// Gentle breeze: a slow wave across the ground, stronger on cloudy (windier) days.
 fn sway_tufts(time: Res<Time<Real>>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Tuft)>) {
-    let t = time.elapsed_secs();
-    let gust = 0.05 + sim.0.climate.cloud * 0.07;
+    let storm = storm_now(&sim);
+    let t = time.elapsed_secs() * (1.0 + storm * 1.2);
+    let gust = 0.05 + sim.0.climate.cloud * 0.07 + storm * 0.35;
     let wind_axis = Vec3::new(0.6, 0.0, -0.8).normalize();
     for (mut tf, tuft) in &mut q {
         let w = (t * 1.4 + tuft.phase).sin() * 0.7 + (t * 2.3 + tuft.phase * 1.7).sin() * 0.3;
@@ -353,6 +354,71 @@ fn fill_puddles(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut state: Loca
     }
 }
 
+/// How hard a storm is blowing right now (0 = none).
+pub fn storm_now(sim: &Sim) -> f32 {
+    let w = &sim.0;
+    match &w.hazards.current {
+        Some(h) if h.kind == crate::sim::events::HazardKind::Storm && h.active(w.climate.day) => h.strength.clamp(0.3, 1.0),
+        _ => 0.0,
+    }
+}
+
+const BLOWN_COUNT: usize = 120;
+
+#[derive(Component)]
+struct Blown {
+    lane: Vec3,
+    speed: f32,
+    phase: f32,
+}
+
+fn spawn_blown(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let mesh = meshes.add(Rectangle::new(1.0, 0.7));
+    let mats: Vec<_> = pal::LITTER.iter().map(|c| materials.add(StandardMaterial { base_color: *c, double_sided: true, cull_mode: None, perceptual_roughness: 0.9, ..default() })).collect();
+    let half = GRID as f32 * CELL * 0.5;
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0xB10B);
+    for k in 0..BLOWN_COUNT {
+        let lane = Vec3::new(rng.random_range(-half..half), rng.random_range(0.2..2.5), rng.random_range(-half..half));
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(mats[k % mats.len()].clone()),
+            Transform::from_translation(lane).with_scale(Vec3::ZERO),
+            bevy::light::NotShadowCaster,
+            Blown { lane, speed: rng.random_range(2.0..4.5), phase: rng.random_range(0.0..100.0) },
+        ));
+    }
+}
+
+/// How many loose leaves are in the air (0..1): a storm fills it; a few on breezy autumn days.
+fn blown_amount(storm: f32, autumn: bool, cloud: f32) -> f32 {
+    storm.max(if autumn { ((cloud - 0.5) * 0.6).clamp(0.0, 0.25) } else { 0.0 })
+}
+
+fn blow_leaves(time: Res<Time<Real>>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Blown)>) {
+    let c = &sim.0.climate;
+    let amount = if gaea.rainforest { storm_now(&sim) } else { blown_amount(storm_now(&sim), c.season() == crate::sim::climate::Season::Autumn, c.cloud) };
+    let shown = (amount * BLOWN_COUNT as f32) as usize;
+    let t = time.elapsed_secs();
+    let half = GRID as f32 * CELL * 0.5;
+    let wind = Vec3::new(0.6, 0.0, -0.8).normalize();
+    for (k, (mut tf, b)) in q.iter_mut().enumerate() {
+        if k >= shown {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        }
+        let d = (t * b.speed * (0.4 + amount) + b.phase * 3.0).rem_euclid(2.0 * half);
+        let mut p = b.lane + wind * d;
+        p.x = (p.x + half).rem_euclid(2.0 * half) - half;
+        p.z = (p.z + half).rem_euclid(2.0 * half) - half;
+        p.y = b.lane.y + (t * 2.0 + b.phase).sin() * 0.4;
+        tf.translation = p;
+        tf.rotation = Quat::from_euler(EulerRot::XYZ, t * 3.0 + b.phase, t * 2.1 + b.phase * 0.5, t * 4.3);
+        tf.scale = Vec3::splat(0.1);
+    }
+}
+
 const BIRD_COUNT: usize = 7;
 
 #[derive(Component)]
@@ -641,6 +707,18 @@ mod tests {
         assert_eq!(bloom(Season::Spring, 0.6, 1.0, false), 0.0);
         assert!(bloom(Season::Summer, 0.85, 1.0, false) > 0.5);
         assert_eq!(bloom(Season::Spring, 0.1, 0.0, true), 1.0);
+    }
+
+    #[test]
+    fn storms_drought_and_frost_show() {
+        assert_eq!(blown_amount(0.0, false, 0.9), 0.0);
+        assert!(blown_amount(0.8, false, 0.0) > 0.7);
+        assert!(blown_amount(0.0, true, 0.9) > 0.1);
+        use super::super::scene::{dryness, frost_amount};
+        assert_eq!(dryness(0.6), 0.0);
+        assert!(dryness(0.1) > 0.8);
+        assert_eq!(frost_amount(2.0), 0.0);
+        assert!(frost_amount(-4.0) > 0.4);
     }
 
     #[test]

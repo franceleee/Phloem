@@ -166,13 +166,18 @@ fn smoke_drive(
         let mut r = rand_chacha::ChaCha8Rng::seed_from_u64(7);
         sim.0.player.infest(&mut r, 6);
     }
+    // A storm, so its gusts and blown leaves get a shot.
+    if st.frames == 274 {
+        let day = sim.0.climate.day;
+        sim.0.hazards.current = Some(crate::sim::events::Hazard { kind: crate::sim::events::HazardKind::Storm, start: day, days: 40, strength: 0.9 });
+    }
     if st.frames > 100 {
         st.frame_ms.push(time.delta_secs() * 1000.0);
     }
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let plan: [(u32, f32, MapMode, &str, f32); 10] = [
+        let plan: [(u32, f32, MapMode, &str, f32); 11] = [
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
             (150, 1.5, MapMode::Normal, "2_plant_summer", 0.54),
             (195, 22.0, MapMode::Normal, "2b_first_winter", 0.54),
@@ -183,6 +188,7 @@ fn smoke_drive(
             (340, 22.0, MapMode::Light, "5_light_map", 0.54),
             (160, 5.0, MapMode::Normal, "10_summer_dawn", 0.27),
             (172, 5.0, MapMode::Normal, "11_summer_night", 0.96),
+            (286, 6.0, MapMode::Normal, "12_storm", 0.54),
         ];
         for (frame, zoom, m, name, at) in plan {
             if st.frames == frame - 8 {
