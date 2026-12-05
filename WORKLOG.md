@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.14: bare winter trees
+- Backlog item 9 of ART_HANDOFF.md. Deciduous neighbours kept a small brown crown blob in winter (crown fullness floor 0.15). The floor is gone: the crown follows the real leaf share, and below 6% (winter keeps about 2%) it is not drawn at all, so the tree shows only trunk and forked limbs. It comes back as the leaves grow in spring. Test winter_crowns_are_bare. Guide: "Life on the ground" and What's new 0.0.14. Cargo version 0.0.14.
+- Build cache had been deleted (target\ folders, 2026-12-05 12:44 UTC), so this is the one full rebuild: cargo build 18.6 min, no warnings; a second cargo build was a no-op (9 s). cargo test --lib: 46 passed. phloem --smoke-test --shots --saves twice in a row: SMOKE OK both (second run continued from the first save); screenshots checked (bare deciduous neighbours show limbs only). One folder, one target dir, no scratch clones: parallel clones each paid a full Bevy build.
+- Staged the dev build (target\debug), not a release build: a release build is a second full Bevy compile (about 13 min).
+
 ## 2026-12-05 [Claude], branch 0.0.13: art merged with the version display
 - At Franz's request: default branch itsura fast-forwarded to 0.0.13 (9c89b86) and renamed to main on GitHub; main is now the default, so a plain download or install.cmd gets the full game with art.
 - ART_HANDOFF.md: full handoff for the next AI doing art (how the art is made, where each thing is drawn, rules, build/stage, branch rules, unseen items, backlog). 0.0.13 release build staged for the launcher (play\staged, 8782df7).

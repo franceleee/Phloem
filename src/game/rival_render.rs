@@ -124,7 +124,16 @@ fn mat_index(r: &Rival) -> usize {
 
 /// How full a crown looks: deciduous crowns follow their real leaf area (bare in winter).
 fn leafiness(r: &Rival) -> f32 {
-    if deciduous(r) { r.foliage().clamp(0.15, 1.0) } else { 1.0 }
+    if deciduous(r) { r.foliage().clamp(0.0, 1.0) } else { 1.0 }
+}
+
+/// Below this share of its summer leaves a deciduous crown is not drawn: the tree stands bare,
+/// only trunk and limbs (they keep about 2% through winter).
+const BARE_BELOW: f32 = 0.06;
+
+/// Crown width factor for a deciduous crown: 0 (hidden) when nearly leafless.
+fn deciduous_crown_width(leafy: f32) -> f32 {
+    if leafy < BARE_BELOW { 0.0 } else { leafy.sqrt() }
 }
 
 /// Which crown shape a rival gets: evergreen trees are conifers, other trees broadleaf;
@@ -182,9 +191,13 @@ fn transforms(r: &Rival, ground: f32, leafy: f32) -> (Transform, Transform) {
     let depth = r.crown_depth().max(0.02);
     let crown_c = Vec3::new(r.x, ground + r.height - depth * 0.5, r.z);
     // Crown fullness follows leaf area: a thin crown is drawn smaller.
-    let full = if deciduous(r) { leafy } else { (r.lai() / 3.0).clamp(0.35, 1.0) };
+    let width = if deciduous(r) { deciduous_crown_width(leafy) } else { (r.lai() / 3.0).clamp(0.35, 1.0).sqrt() };
     let depth = depth * leafy.sqrt().max(0.5);
-    let crown = Transform::from_translation(crown_c).with_scale(Vec3::new(r.crown_r * full.sqrt(), depth * 0.5, r.crown_r * full.sqrt()));
+    let crown = if width == 0.0 {
+        Transform::from_translation(crown_c).with_scale(Vec3::ZERO)
+    } else {
+        Transform::from_translation(crown_c).with_scale(Vec3::new(r.crown_r * width, depth * 0.5, r.crown_r * width))
+    };
     let trunk_r = match r.form {
         Form::Tree => 0.03 + 0.022 * r.height,
         Form::Shrub => 0.015 + 0.01 * r.height,
@@ -328,5 +341,21 @@ fn sync_rivals(
         if let Some((te, _)) = assets.snags.remove(&id) {
             commands.entity(te).despawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn winter_crowns_are_bare() {
+        // Winter keeps about 2% of the leaves: no crown, only trunk and limbs.
+        assert_eq!(deciduous_crown_width(0.02), 0.0);
+        assert_eq!(deciduous_crown_width(0.0), 0.0);
+        // Leafing out in spring the crown comes back and grows with the leaves.
+        assert!(deciduous_crown_width(0.1) > 0.0);
+        assert!(deciduous_crown_width(0.5) < deciduous_crown_width(1.0));
+        assert_eq!(deciduous_crown_width(1.0), 1.0);
     }
 }
