@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.14 (version 0.0.15): stopped pass finished, rainforest handoff
+Shell: PowerShell on the laptop. Franz stopped a fixes-and-art pass after about 2 minutes, then asked for the edits in progress to be completed and a handoff.
+- The stopped session had only added two temporary `#[ignore]` probe tests (rival_render.rs, world.rs); no fix was started. Ran them once, saved them to workspace\probes\probe_tmp.diff, reverted both files. No game code changed, so no Guide or version change.
+- Findings: rival meshes are all about unit size; the rainforest has about twice the woodland's tall deaths (95 against 52 in 650 days, seed 7) and up to 30 snags standing, which most likely are the bare trunks (not proven). Found from the code: a tree felled in a storm can float metres above the ground (log lifted by the bole height instead of the trunk radius). Not fixed.
+- New HANDOFF_RAINFOREST.md: state, checks, next steps for bare trunks, floating log, dry-season brown, smoke-test --shots fix, a balance proposal for a harder dry season, art order, tunable numbers. Workflow.md: create the --shots folder first. CLAUDE.md: pointer to the handoff, probe rule (backup synced).
+
+### Checked
+- `cargo build`: no warnings (24 s). `cargo test --lib`: 55 passed.
+- Woodland smoke with --shots and --saves, twice: SMOKE OK both; second run continued the save (day 666 to 1400, 2 manual saves).
+- Rainforest smoke, seed 7: SMOKE OK, 420 frames, 41.8 ms average, 82.0 ms p95; plant alive 4.47 m but only 0.28 g stored sugar at day 666.
+- Screenshots looked at: rf4 (dry season plot) and rf6 (wet season plot) only.
+
 ## 2026-12-05 [Claude], branch 0.0.14 (version 0.0.15): rainforest biome basics
 Shell: PowerShell and Git Bash on the laptop. Done on 0.0.14 as the task said (no new branch).
 - Biome as data (src/sim/biome.rs): one table per biome with climate, soil, neighbour species pool and event rules. Woodland's table holds the old numbers in the old order, so a woodland game draws the same random numbers as before.

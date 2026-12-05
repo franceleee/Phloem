@@ -7,6 +7,8 @@ A copy is kept in workspace\claude-md-backup\CLAUDE.md (git-ignored).
 AGENTS.md (the rules for everyone), then README.md, VISION.md, ROADMAP.md, ART_HANDOFF.md and the end of WORKLOG.md.
 How to build, check and hand back: Workflow.md.
 
+Open rainforest work (bare trunks, floating storm log, dry-season brown, smoke-test fix, balance proposal): HANDOFF_RAINFOREST.md.
+
 ## Phloem rules for Claude
 - Wait for Franz's "go" before changing anything. Building, running and testing to check a task needs no extra "go".
 - Use the branch Franz names. If he names none, follow the numbered-branch rule in his global CLAUDE.md.
@@ -19,3 +21,4 @@ How to build, check and hand back: Workflow.md.
 - Do not edit another AI's named file (such as a GEMINI.md or CODEX.md).
 - Commit messages start with [Claude]. Record each piece of work in WORKLOG.md, tagged [Claude], and say which shell was used.
 - After three failed test runs on the same problem: stop, save the work, and ask Franz.
+- Temporary probe tests are not committed: run them, save them to workspace\probes, revert.

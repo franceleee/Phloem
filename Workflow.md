@@ -14,7 +14,7 @@ How a change goes from idea to the copy Franz plays. AGENTS.md has the rules; th
 4. Checks (all must pass; record the results in WORKLOG.md):
    - `cargo build` with no warnings
    - `cargo test --lib`
-   - `target\debug\phloem.exe --smoke-test --shots DIR` and look at the pictures
+   - `target\debug\phloem.exe --smoke-test --shots DIR` and look at the pictures (create DIR first, under workspace\: a missing folder still says SMOKE OK but takes no pictures)
    - `target\debug\phloem.exe --smoke-test --saves DIR` twice in a row (the second run continues the saved game)
    - for a biome change, also `--smoke-test --biome rainforest --shots DIR` and a hands-off run such as `--sim-days 1095 --biome rainforest` (with and without `--autopilot`)
 5. `tools\stage.ps1`: it smoke-tests the newest build and stages it in play\staged\. The launcher swaps it in when Franz next starts the game. Never copy over play\Phloem.exe or touch play\saves.
