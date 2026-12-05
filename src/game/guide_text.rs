@@ -182,7 +182,7 @@ pub const ENTRIES: &[Entry] = &[
         ""),
     e("whats_new", "What's new", Topic::Game,
         "What changed in each version.",
-        "0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
+        "0.0.4: new versions are picked up the next time you start the game, even if one arrived while you were playing.\n0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
         ""),
 ];
 

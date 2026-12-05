@@ -15,5 +15,8 @@ Follow the design language of Franz's other apps (Lalim's DESIGN_GUIDE.md): real
 ## Saves
 Saved games (saves\ next to Phloem.exe) must keep loading. When a saved struct changes, give new fields a `#[serde(default)]` or raise `FORMAT` in src/game/saves.rs and convert old files. Never change or delete a save file the game cannot read; report it instead.
 
+## Updating the copy Franz plays (dev tool)
+After a change passes its checks on the laptop, run `tools\stage.ps1` (it smoke-tests the newest build and stages it in play\staged\). Never copy over play\Phloem.exe or touch play\saves directly: the launcher swaps the staged build in when Franz next starts the game.
+
 ## Checks before handing back
 `cargo build` (no warnings), `cargo test --lib`, and `phloem --smoke-test --shots DIR` (add `--saves DIR` twice in a row to test saving and Continue). Record the results in WORKLOG.md.

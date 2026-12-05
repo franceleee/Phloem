@@ -7,6 +7,9 @@ See [VISION.md](VISION.md) for the design, [ROADMAP.md](ROADMAP.md) for mileston
 ## Install
 Double-click `install.cmd`: it asks only for the install folder, then downloads what it needs, builds the game and makes a desktop shortcut. Details and the manual route: [INSTALL.md](INSTALL.md).
 
+## Updating while you play (dev tool)
+The desktop shortcut starts `launch.ps1` in the play folder, not Phloem.exe directly. New builds are never copied over the game you are playing: `tools\stage.ps1` smoke-tests a build and puts it in `staged\` (install.cmd does the same when updating). The next time you start the game, the launcher swaps it in and writes a line to `launcher.log`; saves and settings stay. If the game is still open, the update waits for the next start. On the laptop the play folder is `play\` in the repo (git-ignored); with install.cmd it is the install folder.
+
 ## Build and run
 - Rust (stable, 2024 edition) and Bevy 0.20.1.
 - `cargo run` to play (first build takes 15-20 minutes; later builds about 30 seconds).

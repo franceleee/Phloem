@@ -116,15 +116,21 @@ try {
     Step 90 'Copying the game'
     $exe = Join-Path $env:CARGO_TARGET_DIR 'release\phloem.exe'
     $game = Join-Path $InstallDir 'Phloem.exe'
-    Copy-Item $exe $game -Force
+    # The first install puts the game in place; updates are staged and swapped in by the
+    # launcher the next time the game starts, so an open game is never touched.
+    & (Join-Path $Repo 'tools\stage.ps1') -Exe $exe -PlayDir $InstallDir -NoTest
+    if ($LASTEXITCODE -ne 0) { throw 'Putting the game in place failed.' }
 
     if (-not $NoShortcut) {
     Step 95 'Creating a desktop shortcut'
     $desktop = [Environment]::GetFolderPath('Desktop')
     $shell = New-Object -ComObject WScript.Shell
     $lnk = $shell.CreateShortcut((Join-Path $desktop 'Phloem.lnk'))
-    $lnk.TargetPath = $game
+    $lnk.TargetPath = Join-Path $PSHOME 'powershell.exe'
+    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $InstallDir 'launch.ps1') + '"'
     $lnk.WorkingDirectory = $InstallDir
+    $lnk.IconLocation = "$game,0"
+    $lnk.WindowStyle = 7
     $lnk.Save()
     }
 
@@ -132,7 +138,7 @@ try {
     Write-Progress -Activity 'Installing Phloem' -Completed
     Write-Host ''
     Write-Host "Phloem is installed: $game" -ForegroundColor Cyan
-    Write-Host 'Start it from the desktop shortcut. To update later, pull the newest branch and run install.cmd again.'
+    Write-Host 'Start it from the desktop shortcut. To update later, pull the newest branch and run install.cmd again; the new version is used the next time you start the game, even if it is open now.'
     exit 0
 }
 catch {

@@ -32,12 +32,15 @@ From Franz's first play: he was lost on entering the game.
 - [x] No console window; warnings, errors and crashes go to an anonymized phloem.log; a crash is mentioned at the next start
 - [x] "Treasury" renamed Stored sugar
 
-## 0.0.3: Keeping your plant (current)
+## 0.0.3: Keeping your plant
 - [x] Saving: each game is one file that saves itself (on closing, each new season, on planting) and on Save or Ctrl+S
 - [x] Continue (the latest game) and Load (every game) on the seed screen; unreadable files are shown, explained and left alone
 - [x] In-game Guide (F1 / H / button): every control, number and idea; tooltips come from it; tests keep it complete; What's new per version
 
-## 0.0.4: Feel and look
+## 0.0.4: Updates while playing (current)
+- [x] Dev launcher: new builds are staged and swapped in the next time the game starts; the open game is never touched
+
+## 0.0.5: Feel and look
 - Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play

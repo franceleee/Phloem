@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.4: updates without touching the open game (dev tool)
+Franz asked that the copy he plays be separate from the builds Claude makes, so updates can land while he plays and are used the next time he starts the game. A dev tool, not part of the game.
+- tools/launch.ps1: the shortcut runs it (hidden PowerShell, minimized). If play\staged\Phloem.exe exists and the game is not open, it replaces Phloem.exe (copy to .new, then move), moves version.txt, logs "Updated to ..." in launcher.log (anonymized), then starts the game. A failed swap is logged and the previous version starts. Saves and settings are never touched.
+- tools/stage.ps1: smoke-tests the newest build off-screen (-NoTest skips), then stages it with a version line (Cargo version, branch, commit); the first time it places the game directly. Also refreshes launch.ps1.
+- install.ps1: uses stage.ps1 instead of copying over Phloem.exe; the shortcut now points to the launcher.
+- Laptop: play folder E:\dev\Programs\Phloem\play (git-ignored), set up with 0.0.4; phloem-settings.txt copied from target\debug; the desktop shortcut now runs the launcher.
+- Guide: What's new line for 0.0.4. Cargo version 0.0.4.
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 29 passed.
+- In a throwaway folder: stage (smoke test passed, game placed), stage again (staged), `launch.ps1 -NoStart` swapped the staged build in and logged "Updated to ...". Folder deleted afterwards.
+- Not tested: starting the game through the shortcut (would open a window on screen; Franz's part), the "game is already open" path, install.cmd end to end.
+
 ## 2026-12-05 [Claude], branch 0.0.3: saving and the Guide
 Franz asked for one ongoing save per game that feels like a single save, the ability to load other games, and an in-game Guide that grows with the game and is updated with every change.
 - Saving the world: serde on every simulation struct (Vec3 as [x, y, z]; the light field is rebuilt, not saved). A saved world continues exactly like the original (test).
