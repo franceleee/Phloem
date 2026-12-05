@@ -173,10 +173,10 @@ fn precip_amount(rain_mm: f32) -> f32 {
     }
 }
 
-fn fall_precip(time: Res<Time<Real>>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Precip)>) {
+fn fall_precip(time: Res<Time<Real>>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Precip)>) {
     let c = &sim.0.climate;
     let amount = precip_amount(c.rain);
-    let snowing = c.temp < SNOW_BELOW;
+    let snowing = c.temp < SNOW_BELOW && !gaea.rainforest;
     let t = time.elapsed_secs();
     let half = GRID as f32 * CELL * 0.5;
     let (mut rain_k, mut snow_k) = (0usize, 0usize);

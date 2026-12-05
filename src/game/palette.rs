@@ -45,6 +45,14 @@ pub const TUFTS: [Color; 4] = [Color::srgb(0.32, 0.56, 0.24), Color::srgb(0.42, 
 /// Fallen leaves on the ground.
 pub const LITTER: [Color; 4] = [Color::srgb(0.60, 0.42, 0.22), Color::srgb(0.72, 0.52, 0.24), Color::srgb(0.52, 0.34, 0.22), Color::srgb(0.66, 0.60, 0.34)];
 
+// Rainforest
+/// Dark, damp forest floor.
+pub const FOREST_FLOOR: Color = Color::srgb(0.27, 0.36, 0.20);
+/// Red tropical soil where the floor is bare.
+pub const LATERITE: Color = Color::srgb(0.55, 0.32, 0.22);
+/// Ground cover tones in the rainforest.
+pub const RF_TUFTS: [Color; 4] = [Color::srgb(0.20, 0.42, 0.20), Color::srgb(0.27, 0.50, 0.22), Color::srgb(0.16, 0.36, 0.24), Color::srgb(0.32, 0.48, 0.18)];
+
 // Sky and light
 pub const SKY_DAY: Color = Color::srgb(0.64, 0.79, 0.88);
 pub const SKY_DUSK: Color = Color::srgb(0.95, 0.68, 0.48);

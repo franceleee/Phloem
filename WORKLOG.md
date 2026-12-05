@@ -3,6 +3,8 @@
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
 ## 2026-12-05 [Claude], branch 0.0.11: art assets
+- Rainforest art (rainforest.rs, new): emergent canopy tree (broad flat umbrella of blobs with lianas hanging below), palm (long arching pinnate fronds), tree fern (dense rosette of finer fronds), understory herb with big paddle leaves (banana/aroid), small broad-leaved ground cover; palette FOREST_FLOOR, LATERITE, RF_TUFTS. Shown with the new Gaea switch "Rainforest look" (look only: climate and species stay the woodland's): crowns swap shape in place (deciduous tree -> canopy tree, evergreen -> palm, shrub -> tree fern, herb -> big-leaf), evergreen colours all year, dark green mossy floor with a little red soil in sunny gaps, broad-leaved ground cover, no snow. Smoke test takes 9a_rainforest_close and 9b_rainforest_plot. Mesh test keeps them finite and near unit size. Checked: build OK no warnings, smoke OK, screenshots checked and tuned once (floor was too sandy, fronds too thin).
+- Open question for Franz: a real rainforest biome (own climate, no winter, own species pool) vs. the look only; asked, not answered yet.
 - Rival crowns by kind (rival_render.rs): evergreen trees are tiered conifers, deciduous trees keep the blob crowns, shrubs are low mounds of small blobs, herbs a clump of strap leaves. Checked: build OK no warnings, smoke OK (37 ms/frame), screenshots look right.
 Franz freed the other session and asked for as many art assets as possible until he says stop; each piece is committed and pushed as it lands. Real folder, branch 0.0.11 from origin/0.0.10.
 

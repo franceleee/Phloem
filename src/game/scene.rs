@@ -91,7 +91,7 @@ fn spawn_scene(
 
     // Top surface.
     let none = GroundCut(None);
-    let top = meshes.add(ground_mesh(&sim, *mode, &none, 0.0));
+    let top = meshes.add(ground_mesh(&sim, *mode, &none, 0.0, false));
     commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(vertex_mat.clone()), GroundTop));
 
     // Side walls showing the strata, like a cut-away terrarium.
@@ -337,11 +337,12 @@ pub fn ramp(stops: &[(f32, Color)], t: f32) -> Color {
     stops.last().unwrap().1
 }
 
-fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32) -> Mesh {
+fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
-    let grass = season_grass(sim);
-    let fall = leaf_fall(sim);
+    // Rainforest look: dark green floor all year, red soil where bare, plenty of litter.
+    let grass = if rf { pal::FOREST_FLOOR } else { season_grass(sim) };
+    let fall = if rf { 0.8 } else { leaf_fall(sim) };
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
     for z in 0..s.nz {
         for x in 0..s.nx {
@@ -351,6 +352,15 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32) -> Mesh {
                 continue;
             }
             let mut base = cell_colour(sim, mode, i, grass);
+            if rf && mode == MapMode::Normal {
+                // Dark green floor, mossier in shade; a little red soil only in sunny gaps; rocks stay grey.
+                let shade = 1.0 - sim.0.ground_light[i];
+                let moist = s.moisture(i);
+                let mut f = mix(pal::FOREST_FLOOR, pal::MOSS, shade * 0.5);
+                f = mix(f, pal::LATERITE, ((1.0 - shade) - 0.6).max(0.0) * 0.5);
+                f = mix(f, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);
+                base = if s.rock[i] { mix(f, pal::ROCK_DARK, 0.45) } else { f };
+            }
             if mode == MapMode::Normal && snow > 0.0 {
                 // Snow lies thinner under trees (the crowns catch some).
                 let open = sim.0.ground_light[i].clamp(0.0, 1.0);
@@ -510,30 +520,55 @@ fn tuft_mesh(fern: bool) -> Mesh {
     build_mesh(pos, nor, col)
 }
 
-fn tint_ground_cover(sim: Res<Sim>, ticked: Res<DayTicked>, cover: Option<Res<GroundCover>>, mut mats: ResMut<Assets<StandardMaterial>>, mut first: Local<bool>) {
+#[allow(clippy::too_many_arguments)]
+fn tint_ground_cover(
+    sim: Res<Sim>,
+    ticked: Res<DayTicked>,
+    cover: Option<Res<GroundCover>>,
+    decor: Option<Res<DecorAssets>>,
+    gaea: Res<super::gaea::GaeaView>,
+    mut look: Local<bool>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut first: Local<bool>,
+) {
     let Some(cover) = cover else { return };
-    if !ticked.0 && *first {
+    let rf = gaea.rainforest;
+    let look_changed = rf != *look;
+    if look_changed {
+        // Grass blades become small broad-leaved ground cover; ferns stay ferns.
+        *look = rf;
+        if let Some(d) = &decor {
+            if let Some(mut m) = meshes.get_mut(&d.blade) {
+                *m = if rf { super::rainforest::ground_leaf_tuft() } else { tuft_mesh(false) };
+            }
+        }
+    }
+    if !ticked.0 && *first && !look_changed {
         return;
     }
     *first = true;
-    let grass = season_grass(&sim);
-    let tones = pal::TUFTS;
+    let (tones, grass, k_mix) = if rf { (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2) } else { (pal::TUFTS, season_grass(&sim), 0.55) };
     for (k, h) in cover.mats.iter().enumerate() {
         if let Some(mut m) = mats.get_mut(h) {
-            m.base_color = mix(tones[k], grass, 0.55);
+            m.base_color = mix(tones[k], grass, k_mix);
         }
     }
 }
 
-fn update_ground(sim: Res<Sim>, snow: Res<super::ambience::SnowCover>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
+#[allow(clippy::too_many_arguments)]
+fn update_ground(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut look: Local<bool>, snow: Res<super::ambience::SnowCover>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
     let cut_changed = state.cut != *cut;
-    if !ticked.0 && state.mode == *mode && !cut_changed {
+    let rf = gaea.rainforest;
+    let look_changed = rf != *look;
+    *look = rf;
+    if !ticked.0 && state.mode == *mode && !cut_changed && !look_changed {
         return;
     }
     state.mode = *mode;
     state.cut = *cut;
     if let Some(mut m) = meshes.get_mut(&state.handle) {
-        *m = ground_mesh(&sim, *mode, &cut, snow.0);
+        *m = ground_mesh(&sim, *mode, &cut, if rf { 0.0 } else { snow.0 }, rf);
     }
     if cut_changed {
         if let Some(mut m) = meshes.get_mut(&state.walls) {
