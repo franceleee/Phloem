@@ -26,6 +26,7 @@ struct SmokeState {
     frame_ms: Vec<f32>,
     started: Option<std::time::Instant>,
     continued: bool,
+    codes: Vec<String>,
 }
 
 const FRAMES: u32 = 400;
@@ -62,6 +63,19 @@ fn smoke_drive(
     }
     if st.frames == 16 {
         choose.selected = Some(0);
+        st.codes = choose.codes();
+        press.write(Pressed(Action::KeepSeed(0)));
+    }
+    if st.frames == 20 {
+        press.write(Pressed(Action::Reroll));
+    }
+    if st.frames == 26 {
+        // Keep: the kept seed stayed, the others changed.
+        let now = choose.codes();
+        if now[0] != st.codes[0] || now[1] == st.codes[1] {
+            println!("SMOKE FAILED: Keep did not hold the seed through Reroll");
+            exit.write(AppExit::error());
+        }
     }
     if st.frames == 50 {
         // With --saves and a game already there: Continue it, like the player would.
@@ -105,6 +119,18 @@ fn smoke_drive(
     }
     if st.frames == 372 {
         shot(&mut commands, "6_guide");
+    }
+    // Gaea mode once, with the light grid.
+    if st.frames == 344 {
+        press.write(Pressed(Action::Gaea));
+        press.write(Pressed(Action::GaeaToggle(5)));
+    }
+    if st.frames == 354 {
+        shot(&mut commands, "8_gaea");
+    }
+    if st.frames == 356 {
+        press.write(Pressed(Action::Gaea));
+        press.write(Pressed(Action::GaeaToggle(5)));
     }
     // Settings once.
     if st.frames == 380 || st.frames == 392 {

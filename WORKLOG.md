@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.6: Gaea mode and Keep on seeds
+Franz asked for a developer mode ("Gaea mode") to switch things on and off for testing, and a way to keep a good seed when rerolling.
+- Gaea mode (src/game/gaea.rs, src/sim/gaea.rs; Gaea button in the top bar, F2): switches for Weather events, Pests, Rivals (off: they stand still), Seasons (off: the day of the year is held), Always noon (sun only) and Light grid (gizmo lines per light cell holding leaves, purple to yellow); Fill water / sugar / nitrogen; speeds 6 (0.15 s a day) and 7 (0.05 s; up to 8 days per frame); Weather tomorrow for each of the six events. Nothing is saved; switches start on. No log lines for these (Franz's own actions).
+- Sim: World.gaea (not saved), Climate.locked_doy, Hazards.roll takes the weather / pest switches, events::make shared by roll and Gaea.
+- Seed screen: a Keep button on each seed (green when kept); Reroll replaces only the others and is greyed out when all three are kept.
+- Guide: Gaea mode and Keep entries, Reroll rewritten, What's new 0.0.6.
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 31 passed (new: Gaea switches freeze rivals and the calendar, stop events, a called storm arrives, fills work).
+- Smoke with --shots and --saves: SMOKE OK; it keeps seed 1, rerolls and checks the kept seed stayed and another changed; opens Gaea with the light grid (screenshot checked), the Guide and Settings.
+- Not tested by mouse: the Gaea buttons, speeds 6 and 7 in a real session (Franz's part).
+
 ## 2026-12-05 [Claude], branch 0.0.5: save history and smaller saves
 Franz asked for earlier points per game in tiers (frequent for the latest year, yearly before), a limit on how many are kept, and a setting so the player chooses.
 - Settings window (src/game/settings.rs; Settings button in the top bar and on the seed screen, Esc closes): Save history with five choices: Seasons, then years (default, 10 at most), Months, then years (16), Every year (10), Every month, no limit, Latest only. Remembered in phloem-settings.txt (history=...). A choice that would delete points says how many (across all games) and waits for Apply or Cancel; nothing is deleted without it.

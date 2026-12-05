@@ -62,6 +62,11 @@ pub enum Action {
     CancelHistory,
     GameHistory(usize),
     LoadPoint(usize),
+    KeepSeed(usize),
+    Gaea,
+    GaeaToggle(usize),
+    GaeaFill(usize),
+    GaeaEvent(usize),
 }
 
 impl Action {
@@ -85,6 +90,8 @@ impl Action {
             Action::Load | Action::LoadGame(_) | Action::Back => "load",
             Action::Guide | Action::GuideTopic(_) | Action::GuideEntry(_) => "guide",
             Action::Settings => "settings",
+            Action::KeepSeed(_) => "keep_seed",
+            Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
         }
     }

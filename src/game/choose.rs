@@ -32,6 +32,8 @@ pub struct ChooseState {
     pub offers: Vec<Dna>,
     previews: Vec<Plant>,
     pub selected: Option<usize>,
+    /// Seeds ticked Keep: Reroll leaves them in place.
+    kept: [bool; 3],
     pub name: String,
     dirty: bool,
     /// Showing the list of saved games instead of the seeds.
@@ -61,11 +63,16 @@ fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = sim.0.seed_offers(0);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS)).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new() });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new() });
 }
 
 impl ChooseState {
     /// There is a saved game Continue would open.
+    /// The seeds on offer (for the smoke test).
+    pub fn codes(&self) -> Vec<String> {
+        self.offers.iter().map(|d| d.code.clone()).collect()
+    }
+
     pub fn can_continue(&self) -> bool {
         self.games.iter().any(|g| matches!(g, Listed::Game(_)))
     }
@@ -132,7 +139,7 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                 panel.spawn((Text::new("Choose your seed"), font(TYPE_FIGURE), TextColor(TEXT)));
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
                     for (i, dna) in st.offers.iter().enumerate() {
-                        spawn_card(row, i, dna, &st.previews[i], scale);
+                        spawn_card(row, i, dna, &st.previews[i], scale, st.kept[i]);
                     }
                 });
                 panel.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|row| {
@@ -215,7 +222,8 @@ fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
     });
 }
 
-fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Plant, scale: f32) {
+fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Plant, scale: f32, kept: bool) {
+    let _ = kept; // shown by the Keep button's colour (menu_buttons)
     let green = species_green(dna.traits().hue);
     let card_tip = super::guide_text::tip("choose_seed");
     row.spawn((
@@ -235,7 +243,11 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
             Tip(super::guide_text::tip("preview")),
         ))
         .with_children(|b| draw_preview(b, preview, scale, green));
-        card.spawn((Text::new(dna.summary()), font(TYPE_TITLE), TextColor(TEXT), Node { margin: UiRect::bottom(px(4)), ..default() }));
+        card.spawn(Node { align_items: AlignItems::Center, margin: UiRect::bottom(px(4)), ..default() }).with_children(|r| {
+            r.spawn((Text::new(dna.summary()), font(TYPE_TITLE), TextColor(TEXT)));
+            r.spawn(Node { flex_grow: 1.0, ..default() });
+            r.spawn(gbutton("Keep", Action::KeepSeed(i)));
+        });
         for t in dna.tendencies() {
             let tip = format!("{}\nFrom {} to {}. This seed: {}.", t.name, t.low, t.high, word(&t));
             card.spawn((
@@ -405,6 +417,21 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                     b.enabled = ok;
                 }
             }
+            Action::KeepSeed(i) => {
+                if b.on != st.kept[i] {
+                    b.on = st.kept[i];
+                }
+            }
+            Action::Reroll => {
+                let any = st.kept.iter().any(|k| !k);
+                if b.enabled != any {
+                    b.enabled = any;
+                }
+                let t = if any { super::guide_text::tip("reroll") } else { "Reroll\nAll three seeds are kept. Untick Keep on one to reroll it.".to_string() };
+                if tip.0 != t {
+                    tip.0 = t;
+                }
+            }
             _ => {}
         }
     }
@@ -448,10 +475,20 @@ fn actions(
         match *a {
             Action::Reroll => {
                 st.round += 1;
-                st.offers = sim.0.seed_offers(st.round);
-                st.previews = st.offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS)).collect();
-                st.selected = None;
+                let fresh = sim.0.seed_offers(st.round);
+                for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
+                    if !st.kept[i] {
+                        st.previews[i] = grow_preview(&dna, PREVIEW_DAYS);
+                        st.offers[i] = dna;
+                    }
+                }
+                if st.selected.is_some_and(|i| !st.kept[i]) {
+                    st.selected = None;
+                }
                 st.dirty = true;
+            }
+            Action::KeepSeed(i) => {
+                st.kept[i] = !st.kept[i];
             }
             Action::Load => {
                 st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();

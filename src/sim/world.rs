@@ -64,6 +64,9 @@ pub struct World {
     /// Bumped whenever the player plant changed shape (render rebuild hint).
     pub version: u64,
     pub hazards: Hazards,
+    /// Developer switches (Gaea mode). Not saved.
+    #[serde(skip)]
+    pub gaea: super::gaea::Gaea,
 }
 
 impl World {
@@ -85,6 +88,7 @@ impl World {
         }
         let player = Plant::new(player_dna, origin);
         let mut w = Self {
+            gaea: Default::default(),
             seed,
             rng,
             climate: Climate::new(),
@@ -185,6 +189,8 @@ impl World {
         if self.autopilot {
             self.autopilot_day();
         }
+        // Gaea: with seasons off, the day of the year stays put.
+        self.climate.locked_doy = if self.gaea.seasons { None } else { Some(self.climate.locked_doy.unwrap_or_else(|| self.climate.day_of_year())) };
         self.climate.advance(&mut self.rng);
         let day = self.climate.day;
         let first_day = self.hazards.advance(day, &mut self.rng);
@@ -226,7 +232,7 @@ impl World {
             }
             let d = ((r.x - p.x).powi(2) + (r.z - p.z).powi(2)).sqrt();
             let every = if d < 5.0 { 1 } else if d < 9.0 { 2 } else { 4 };
-            if day - r.last_update >= every {
+            if self.gaea.rivals && day - r.last_update >= every {
                 due.push(i);
             }
         }
@@ -280,11 +286,22 @@ impl World {
         }
 
         self.event_effects(first_day);
-        if let Some(text) = self.hazards.roll(day, c.day_of_year(), &mut self.rng) {
+        // Gaea: switched-off events end now.
+        let off = |k: HazardKind, g: &super::gaea::Gaea| if k == HazardKind::Aphids { !g.pests } else { !g.weather_events };
+        let g = self.gaea;
+        if self.hazards.current.as_ref().is_some_and(|h| off(h.kind, &g)) {
+            self.hazards.current = None;
+        }
+        if self.hazards.upcoming.as_ref().is_some_and(|h| off(h.kind, &g)) {
+            self.hazards.upcoming = None;
+        }
+        if let Some(text) = self.hazards.roll(day, c.day_of_year(), &mut self.rng, g.weather_events, g.pests) {
             self.log(text);
         }
         self.winter_warning();
-        self.reproduce();
+        if self.gaea.rivals {
+            self.reproduce();
+        }
         // Season change notes.
         if c.day_of_year() == 79 || c.day_of_year() == 172 || c.day_of_year() == 265 || c.day_of_year() == 355 {
             self.log(format!("{} begins.", c.season().name()));
@@ -485,6 +502,35 @@ mod tests {
         assert_eq!(a.alive_rivals(), b.alive_rivals());
         assert_eq!(a.climate.day, b.climate.day);
         assert!((a.player.root_sugar - b.player.root_sugar).abs() < 1e-4);
+    }
+
+    #[test]
+    fn gaea_switches() {
+        let mut w = World::new(12);
+        for _ in 0..30 {
+            w.step_day();
+        }
+        w.gaea.rivals = false;
+        w.gaea.seasons = false;
+        w.gaea.weather_events = false;
+        w.gaea.pests = false;
+        let heights: Vec<f32> = w.rivals.iter().map(|r| r.height).collect();
+        let doy = w.climate.day_of_year();
+        for _ in 0..60 {
+            w.step_day();
+        }
+        assert_eq!(w.climate.day_of_year(), doy);
+        assert_eq!(heights, w.rivals.iter().map(|r| r.height).collect::<Vec<f32>>());
+        assert!(w.hazards.upcoming.is_none() && w.hazards.current.is_none());
+        w.gaea = Default::default();
+        w.gaea_event(HazardKind::Storm);
+        w.step_day();
+        w.step_day();
+        assert!(w.events.iter().any(|e| e.text.contains("storm")), "the storm came");
+        w.gaea_fill_sugar();
+        w.gaea_fill_nitrogen();
+        w.gaea_fill_water();
+        assert_eq!(w.player.water_status, 1.0);
     }
 
     #[test]

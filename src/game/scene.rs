@@ -419,6 +419,7 @@ fn update_ground(sim: Res<Sim>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked:
 /// Sun position, colour and strength follow the hour and season; the sky colour follows the sun.
 fn update_sun(
     clock: Res<Clock>,
+    gaea: Res<super::gaea::GaeaView>,
     sim: Res<Sim>,
     mut sun: Query<(&mut Transform, &mut DirectionalLight), With<Sun>>,
     mut clear: ResMut<ClearColor>,
@@ -426,7 +427,7 @@ fn update_sun(
 ) {
     let Ok((mut tf, mut light)) = sun.single_mut() else { return };
     let c = &sim.0.climate;
-    let hour = clock.hour();
+    let hour = if gaea.noon { 12.0 } else { clock.hour() };
     let day_sky = Color::srgb(0.62, 0.78, 0.88);
     let dusk_sky = Color::srgb(0.95, 0.66, 0.45);
     let night_sky = Color::srgb(0.06, 0.08, 0.17);

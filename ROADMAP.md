@@ -40,12 +40,13 @@ From Franz's first play: he was lost on entering the game.
 ## 0.0.4: Updates while playing
 - [x] Dev launcher: new builds are staged and swapped in the next time the game starts; the open game is never touched
 
-## 0.0.5: Save history (current)
+## 0.0.5: Save history
 - [x] Earlier points per game in tiers, chosen in Settings; History in Load; playing from a point makes a copy
 - [x] Compressed saves
 
-## 0.0.6: Gaea mode (developer controls)
-- Franz's request: a developer mode to turn every system on or off and test things
+## 0.0.6: Gaea mode (current)
+- [x] Developer panel: switch weather, pests, rivals, seasons, noon and the light grid; fills; speeds 6 and 7; weather on call
+- [x] Keep on seeds when rerolling
 
 ## 0.0.7: Feel and look
 - Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles

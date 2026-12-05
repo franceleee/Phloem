@@ -4,6 +4,7 @@
 //! share the same climate, light field and soil grid, and follow the same economic rules.
 
 pub mod autopilot;
+pub mod gaea;
 pub mod climate;
 pub mod dna;
 pub mod events;

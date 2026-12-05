@@ -3,6 +3,7 @@
 mod below;
 mod camera;
 mod choose;
+mod gaea;
 mod guide;
 pub mod guide_text;
 mod interact;
@@ -67,12 +68,12 @@ pub struct Clock {
 /// The game starts at this fraction of the first day (about 8 in the morning), in daylight.
 pub const MORNING: f32 = 0.34;
 
-/// Real seconds per in-game day for speeds 1..=5.
-pub const DAY_SECONDS: [f32; 5] = [4.0, 3.0, 2.0, 1.0, 0.4];
+/// Real seconds per in-game day for speeds 1..=5, and 6 and 7 in Gaea mode.
+pub const DAY_SECONDS: [f32; 7] = [4.0, 3.0, 2.0, 1.0, 0.4, 0.15, 0.05];
 
 impl Clock {
     pub fn day_seconds(&self) -> f32 {
-        DAY_SECONDS[self.speed.clamp(1, 5) - 1]
+        DAY_SECONDS[self.speed.clamp(1, 7) - 1]
     }
     /// Hour of the visual day, 0..24. Days start at midnight.
     pub fn hour(&self) -> f32 {
@@ -183,6 +184,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             guide::GuidePlugin,
             saves::SavesPlugin,
             settings::SettingsPlugin,
+            gaea::GaeaPlugin,
         ))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
@@ -217,7 +219,7 @@ fn toggle_pause(clock: &mut Clock) {
 
 fn set_speed(clock: &mut Clock, n: usize) {
     let frac = clock.into_day / clock.day_seconds();
-    clock.speed = n.clamp(1, 5);
+    clock.speed = n.clamp(1, 7);
     clock.into_day = frac * clock.day_seconds();
     clock.paused = false;
 }
@@ -254,7 +256,7 @@ fn advance_clock(time: Res<Time>, phase: Res<Phase>, mut clock: ResMut<Clock>, m
     }
     clock.into_day += time.delta_secs();
     let mut steps = 0;
-    while clock.into_day >= clock.day_seconds() && steps < 3 {
+    while clock.into_day >= clock.day_seconds() && steps < 8 {
         clock.into_day -= clock.day_seconds();
         sim.0.step_day();
         ticked.0 = true;

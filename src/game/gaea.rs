@@ -1,0 +1,204 @@
+//! Gaea mode: a developer panel to switch the game's systems on and off and nudge things while
+//! testing. Gaea button in the top bar or F2. Nothing here is saved; every switch starts on.
+
+use super::scene::ramp;
+use super::widgets::*;
+use super::{DayTicked, Phase, Sim};
+use crate::sim::events::HazardKind;
+use bevy::prelude::*;
+
+pub struct GaeaPlugin;
+
+impl Plugin for GaeaPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<GaeaView>().add_systems(Update, (gaea_input, gaea_rebuild.after(gaea_input), gaea_looks, light_grid));
+    }
+}
+
+/// Gaea's view switches, and whether its panel is open.
+#[derive(Resource, Default)]
+pub struct GaeaView {
+    pub open: bool,
+    /// The sun stays at noon.
+    pub noon: bool,
+    /// Draw the shared light grid: every cell holding leaves, coloured by its light.
+    pub light_grid: bool,
+    dirty: bool,
+    grid: Vec<(Vec3, f32)>,
+    grid_stale: bool,
+}
+
+#[derive(Component)]
+struct GaeaPanel;
+
+pub const EVENTS: [(HazardKind, &str); 6] = [
+    (HazardKind::DrySpell, "Dry spell"),
+    (HazardKind::HeatWave, "Heat wave"),
+    (HazardKind::LateFrost, "Late frost"),
+    (HazardKind::Storm, "Storm"),
+    (HazardKind::Aphids, "Aphids"),
+    (HazardKind::SoakingRain, "Soaking rain"),
+];
+
+/// Switch names and tooltips, by index (GaeaToggle).
+const SWITCHES: [(&str, &str); 6] = [
+    ("Weather events", "Dry spells, heat waves, late frosts, storms and soaking rain. Off: none are forecast, and a running one ends."),
+    ("Pests", "Aphids. Off: none come, and a running infestation ends."),
+    ("Rivals", "The other plants grow, compete, seed and die. Off: they stand still as they are."),
+    ("Seasons", "The calendar moves through the year. Off: the day of the year stays where it is (weather and sun stay seasonal)."),
+    ("Always noon", "The sun stays at noon, for looking at things. The simulation is not changed."),
+    ("Light grid", "Draws the shared light grid: each cell holding leaves, dark purple for deep shade to yellow for full sun."),
+];
+
+fn switch(sim: &Sim, view: &GaeaView, i: usize) -> bool {
+    let g = &sim.0.gaea;
+    match i {
+        0 => g.weather_events,
+        1 => g.pests,
+        2 => g.rivals,
+        3 => g.seasons,
+        4 => view.noon,
+        _ => view.light_grid,
+    }
+}
+
+fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut view: ResMut<GaeaView>, mut sim: ResMut<Sim>) {
+    let mut toggle = *phase == Phase::Playing && keys.just_pressed(KeyCode::F2);
+    for Pressed(a) in pressed.read() {
+        match *a {
+            Action::Gaea => toggle = !toggle,
+            Action::GaeaToggle(i) => {
+                let g = &mut sim.0.gaea;
+                match i {
+                    0 => g.weather_events = !g.weather_events,
+                    1 => g.pests = !g.pests,
+                    2 => g.rivals = !g.rivals,
+                    3 => g.seasons = !g.seasons,
+                    4 => view.noon = !view.noon,
+                    _ => {
+                        view.light_grid = !view.light_grid;
+                        view.grid_stale = true;
+                    }
+                }
+            }
+            Action::GaeaFill(i) => match i {
+                0 => sim.0.gaea_fill_water(),
+                1 => sim.0.gaea_fill_sugar(),
+                _ => sim.0.gaea_fill_nitrogen(),
+            },
+            Action::GaeaEvent(i) => sim.0.gaea_event(EVENTS[i].0),
+            _ => {}
+        }
+    }
+    if *phase != Phase::Playing && view.open {
+        toggle = true; // never left open over the seed screen
+    }
+    if toggle {
+        view.open = !view.open;
+        view.dirty = true;
+    }
+}
+
+fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<Entity, With<GaeaPanel>>) {
+    if !view.dirty {
+        return;
+    }
+    view.dirty = false;
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    if !view.open {
+        return;
+    }
+    let section = |p: &mut ChildSpawnerCommands, title: &str| {
+        p.spawn((Text::new(title.to_string()), font(TYPE_BODY), TextColor(MUTED)));
+    };
+    commands
+        .spawn((
+            panel_node(Node {
+                position_type: PositionType::Absolute,
+                left: px(380),
+                top: px(56),
+                width: px(640),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(px(14)),
+                row_gap: px(10),
+                ..default()
+            }),
+            GlobalZIndex(22),
+            GaeaPanel,
+        ))
+        .with_children(|p| {
+            p.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                row.spawn((Text::new("Gaea mode"), font(TYPE_TITLE), TextColor(TEXT)));
+                row.spawn(Node { flex_grow: 1.0, ..default() });
+                row.spawn(button("Close", Action::Gaea, "Close\nCloses Gaea mode. The switches stay as they are.\nKey: F2"));
+            });
+            section(p, "Switches");
+            p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                for (i, (name, tip)) in SWITCHES.iter().enumerate() {
+                    row.spawn(button(*name, Action::GaeaToggle(i), format!("{name}\n{tip}\nGreen: on.")));
+                }
+            });
+            section(p, "Your plant");
+            p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
+                row.spawn(button("Fill water", Action::GaeaFill(0), "Fill water\nFills every soil layer with water and tops up your plant's water."));
+                row.spawn(button("Fill sugar", Action::GaeaFill(1), "Fill sugar\nFills your plant's stored sugar: enough for the meter and for winter."));
+                row.spawn(button("Fill nitrogen", Action::GaeaFill(2), "Fill nitrogen\nGives your plant the nitrogen its leaves need."));
+            });
+            section(p, "Faster speeds");
+            p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
+                row.spawn(button("6", Action::Speed(6), "Speed 6\nA day takes 0.15 seconds. Only in Gaea mode."));
+                row.spawn(button("7", Action::Speed(7), "Speed 7\nA day takes 0.05 seconds, as fast as the computer allows. Only in Gaea mode."));
+            });
+            section(p, "Weather tomorrow");
+            p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                for (i, (_, name)) in EVENTS.iter().enumerate() {
+                    row.spawn(button(*name, Action::GaeaEvent(i), format!("{name}\nStarts tomorrow, replacing any event that is waiting or running.")));
+                }
+            });
+        });
+}
+
+fn gaea_looks(sim: Res<Sim>, view: Res<GaeaView>, mut q: Query<&mut Btn>) {
+    for mut b in &mut q {
+        let on = match b.action {
+            Action::GaeaToggle(i) => switch(&sim, &view, i),
+            Action::Gaea => view.open,
+            _ => continue,
+        };
+        if b.on != on {
+            b.on = on;
+        }
+    }
+}
+
+/// The light grid, rebuilt once a day while shown.
+fn light_grid(sim: Res<Sim>, ticked: Res<DayTicked>, mut view: ResMut<GaeaView>, mut gizmos: Gizmos) {
+    if !view.light_grid {
+        return;
+    }
+    if ticked.0 || view.grid_stale {
+        view.grid_stale = false;
+        let l = &sim.0.light;
+        let (hx, hz) = (l.nx as f32 * l.cell * 0.5, l.nz as f32 * l.cell * 0.5);
+        let mut cells = Vec::new();
+        for iy in 0..l.ny {
+            for iz in 0..l.nz {
+                for ix in 0..l.nx {
+                    if l.lad[(iy * l.nz + iz) * l.nx + ix] <= 0.0 {
+                        continue;
+                    }
+                    let c = Vec3::new(-hx + (ix as f32 + 0.5) * l.cell, (iy as f32 + 0.5) * l.dy, -hz + (iz as f32 + 0.5) * l.cell);
+                    cells.push((c, l.daily_light(c.to_array(), 0.0)));
+                }
+            }
+        }
+        view.grid = cells;
+    }
+    let half = sim.0.light.dy * 0.45;
+    for (c, light) in &view.grid {
+        let col = ramp(&[(0.0, Color::srgb(0.25, 0.05, 0.35)), (0.5, Color::srgb(0.85, 0.35, 0.25)), (1.0, Color::srgb(1.0, 0.92, 0.3))], light.clamp(0.0, 1.0));
+        gizmos.line(*c - Vec3::Y * half, *c + Vec3::Y * half, col);
+    }
+}

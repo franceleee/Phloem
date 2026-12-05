@@ -50,6 +50,9 @@ pub struct Climate {
     pub noon_elevation: f32,
     /// Running dryness: days since meaningful rain.
     pub dry_days: u32,
+    /// Gaea mode with seasons off: the day of the year held here. Not saved.
+    #[serde(skip)]
+    pub locked_doy: Option<u32>,
 }
 
 /// Day of year the game starts on (early spring).
@@ -58,6 +61,7 @@ pub const START_DOY: u32 = 75;
 impl Climate {
     pub fn new() -> Self {
         let mut c = Self {
+            locked_doy: None,
             day: 0,
             temp: 10.0,
             temp_min: 4.0,
@@ -75,7 +79,7 @@ impl Climate {
     }
 
     pub fn day_of_year(&self) -> u32 {
-        (self.day + START_DOY) % DAYS_PER_YEAR
+        self.locked_doy.unwrap_or((self.day + START_DOY) % DAYS_PER_YEAR)
     }
 
     /// Year (from 1) and day of the year for a day count since planting.
