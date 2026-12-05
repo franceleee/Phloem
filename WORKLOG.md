@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.1: one-click installer
+- Added install.cmd / install.ps1: asks only for the install folder (remembered in .install-dir, git-ignored), installs the C++ build tools if missing, downloads Rust into <folder>\tools, builds into <folder>\build, copies Phloem.exe, makes a desktop shortcut. Progress shown as percentages.
+- Checked on this laptop: full from-scratch run into a throwaway folder on E: (Rust 1.100.1 downloaded, release build 13m 27s, exit 0); the installed Phloem.exe passed the smoke test (SMOKE OK). Test folder deleted afterwards. Not tested: the build-tools install path (this laptop already has them) and the desktop shortcut (skipped with -NoShortcut so nothing was put on the desktop).
+
 ## 2026-12-05 [Claude], branch 0.0.1: install instructions
 - Added INSTALL.md (Windows: Build Tools, rustup, drivers, optional CARGO_HOME, clone, `cargo run --release`, checks, updating, troubleshooting) and linked it from README.md.
 - Checked: documentation only; no code changed.

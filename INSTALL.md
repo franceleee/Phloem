@@ -1,6 +1,18 @@
 # Installing Phloem (Windows)
 
-Phloem is built from source with Rust. This takes about 20 minutes the first time (mostly compiling the Bevy engine) and seconds after that.
+## Quick install (recommended)
+1. Get the repo (GitHub Desktop: clone `franceleee/Phloem` and switch to the newest numbered branch, or download it as a ZIP and unpack it).
+2. Double-click **`install.cmd`** in the repo folder.
+3. It asks one thing: **the folder to install into** (Enter accepts the suggestion, the largest non-system drive). Everything else is automatic:
+   - checks for the Microsoft C++ build tools and installs them if missing (Windows asks for permission once; a few shared parts always go on the system drive),
+   - downloads Rust into `<folder>\tools` (nothing is added to your system PATH),
+   - builds the game into `<folder>\build` (15-25 minutes the first time),
+   - puts `<folder>\Phloem.exe` in place and a **Phloem** shortcut on the desktop.
+4. **Updating:** pull the newest branch, double-click `install.cmd` again. It remembers the folder and only rebuilds what changed.
+
+Advanced: `install.ps1 -InstallDir D:\Games\Phloem` skips the question; `-NoBuild` only sets up the tools.
+
+The rest of this page is the manual route, for reference.
 
 ## 1. What you need (one time)
 1. **Git** (or GitHub Desktop) to get the code.
