@@ -2,6 +2,7 @@
 //! player can sit back and watch. It only uses the controls the player has, and writes each
 //! choice to the event log with its reason, so watching it teaches the game.
 
+use super::biome::Rest;
 use super::events::HazardKind;
 use super::plant::Bud;
 use super::world::World;
@@ -16,6 +17,9 @@ pub struct AutopilotState {
 const STOMATA_DRY: u8 = 1;
 const STOMATA_SHORT: u8 = 2;
 const STOMATA_WET: u8 = 3;
+const STOMATA_DRY_SEASON: u8 = 4;
+/// Days before a dry season in which the autopilot wakes no buds (new shoots would only cost upkeep).
+const DRY_SEASON_LEAD: u32 = 30;
 const ROOTS_WATER: u8 = 1;
 const ROOTS_N: u8 = 2;
 const ROOTS_LIGHT: u8 = 3;
@@ -35,6 +39,8 @@ impl World {
             .find(|h| matches!(h.kind, HazardKind::DrySpell | HazardKind::HeatWave))
             .map(|h| if h.kind == HazardKind::DrySpell { "a dry spell" } else { "a heat wave" });
         let frost_ahead = [self.hazards.upcoming.as_ref(), self.hazards.current.as_ref()].into_iter().flatten().any(|h| h.kind == HazardKind::LateFrost);
+        let dry_rest = self.climate.rest() == Rest::Dry;
+        let dry_soon = self.climate.days_to_dry_season().is_some_and(|d| d <= DRY_SEASON_LEAD);
         let p = &self.player;
         let water = p.water_status;
         let area = p.leaf_area();
@@ -49,6 +55,8 @@ impl World {
         let st = self.autopilot_state.stomata_mode;
         let (mode, target, why) = if let Some(what) = dry {
             (STOMATA_DRY, 0.55, format!("{what} is coming or here, saving water"))
+        } else if dry_rest {
+            (STOMATA_DRY_SEASON, 0.5, "the dry season, saving water while the plant rests".to_string())
         } else if water < 0.5 || (st == STOMATA_SHORT && water < 0.6) {
             (STOMATA_SHORT, 0.5, "water is running short".to_string())
         } else if water > 0.85 || (st == STOMATA_WET && water > 0.75) {
@@ -67,11 +75,11 @@ impl World {
 
         // Roots or shoots.
         let rm = self.autopilot_state.roots_mode;
-        let (mode, target, why) = if dry.is_some() || water < 0.6 {
+        let (mode, target, why) = if dry.is_some() || dry_rest || water < 0.6 {
             (ROOTS_WATER, 0.6, "favouring roots to reach more water")
         } else if n_level < 0.35 {
             (ROOTS_N, 0.58, "favouring roots, nitrogen is low")
-        } else if light < 0.35 && water > 0.7 && !self.climate.short_days() {
+        } else if light < 0.35 && water > 0.7 && self.climate.rest() == Rest::None {
             (ROOTS_LIGHT, 0.42, "favouring shoots a little, the leaves are shaded")
         } else {
             (0, 0.5, "roots and shoots in balance")
@@ -85,10 +93,10 @@ impl World {
             }
         }
 
-        let growing = !self.climate.short_days() && self.climate.temp > 8.0;
+        let growing = self.climate.rest() == Rest::None && self.climate.temp > 8.0;
 
-        // Buds, every third day in the growing season.
-        if growing && day % 3 == 0 && !frost_ahead && water > 0.6 && self.player.root_sugar > self.player.winter_need() * 0.8 {
+        // Buds, every third day in the growing season, not in the weeks before a dry season.
+        if growing && day % 3 == 0 && !frost_ahead && !dry_soon && water > 0.6 && self.player.root_sugar > self.player.rest_need() * 0.8 {
             let mut lit: Vec<(usize, f32)> = self
                 .player
                 .living()
@@ -98,7 +106,7 @@ impl World {
             lit.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
             // Side branches cost the leader height. Only wake one when there is sugar to spare
             // well beyond the winter store, and not more than once in nine days.
-            let spare = self.player.root_sugar > self.player.winter_need() * WAKE_SPARE;
+            let spare = self.player.root_sugar > self.player.rest_need() * WAKE_SPARE;
             if !spare || day % 9 != 0 { lit.clear(); }
             let woke = lit.iter().take(1).filter(|(i, _)| self.player.toggle_bud(*i).is_some()).count();
             if woke > 0 {

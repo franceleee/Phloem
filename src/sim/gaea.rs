@@ -30,10 +30,10 @@ impl World {
         self.player.water_status = 1.0;
     }
 
-    /// Gaea: fill the plant's sugar store (enough for the meter and for winter).
+    /// Gaea: fill the plant's sugar store (enough for the meter and for the coming winter or dry season).
     pub fn gaea_fill_sugar(&mut self) {
         let p = &mut self.player;
-        let want = 0.5 + p.leaf_area() * 60.0 + p.winter_need();
+        let want = 0.5 + p.leaf_area() * 60.0 + p.rest_need();
         p.root_sugar = p.root_sugar.max(want);
     }
 

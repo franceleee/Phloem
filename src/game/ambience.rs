@@ -243,7 +243,8 @@ fn next_snow_cover(cover: f32, temp: f32, rain_mm: f32) -> f32 {
 fn mushroom_amount(season: Season, progress: f32, rain_mm: f32, rainforest: bool) -> f32 {
     let wet = if rain_mm > 3.0 { 0.3 } else { 0.0 };
     if rainforest {
-        return 0.6 + wet; // always some in the wet tropics
+        // Always some in the wet tropics; none in the dry season.
+        return if season == Season::Dry { 0.0 } else { 0.6 + wet };
     }
     let by_season = match season {
         Season::Autumn => (progress * 2.5).min(1.0) * (1.0 - ((progress - 0.85) * 6.0).max(0.0)),
@@ -342,8 +343,8 @@ fn fill_puddles(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut state: Loca
         state.1 = next_wetness(state.1, sim.0.climate.rain);
         state.0 = Some(day);
     }
-    // Frozen puddles stay as they are; the rainforest look always has a few.
-    let wet = if gaea.rainforest { state.1.max(0.45) } else { state.1 };
+    // Frozen puddles stay as they are; the rainforest always has a few, except in the dry season.
+    let wet = if gaea.rainforest && sim.0.climate.season() != Season::Dry { state.1.max(0.45) } else { state.1 };
     let fill = ((wet - 0.15) / 0.6).clamp(0.0, 1.0);
     for (mut tf, p) in &mut q {
         let s = p.size * fill;
@@ -440,7 +441,9 @@ fn blown_amount(storm: f32, autumn: bool, cloud: f32) -> f32 {
 
 fn blow_leaves(time: Res<Time<Real>>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Blown)>) {
     let c = &sim.0.climate;
-    let amount = if gaea.rainforest { storm_now(&sim) } else { blown_amount(storm_now(&sim), c.season() == crate::sim::climate::Season::Autumn, c.cloud) };
+    // Leaves blow about in storms, and on breezy days of the leaf-dropping season (autumn, or the rainforest's dry season).
+    let falling = if gaea.rainforest { c.season() == Season::Dry } else { c.season() == Season::Autumn };
+    let amount = blown_amount(storm_now(&sim), falling, c.cloud);
     let shown = (amount * BLOWN_COUNT as f32) as usize;
     let t = time.elapsed_secs();
     let half = GRID as f32 * CELL * 0.5;
@@ -581,7 +584,7 @@ fn drift_mist(
     mut q: Query<(&mut Transform, &mut Visibility, &Mist)>,
 ) {
     let c = &sim.0.climate;
-    let amount = mist_amount(clock.hour(), c.humidity, c.rain, gaea.rainforest);
+    let amount = mist_amount(clock.hour(), c.humidity, c.rain, gaea.rainforest && c.season() != Season::Dry);
     if let Some(mat) = mat {
         if let Some(mut m) = mats.get_mut(&mat.0) {
             let a = pal::MIST.alpha() * amount;
@@ -674,13 +677,14 @@ fn butterflies_out(season: Season, progress: f32, hour: f32, rain_mm: f32, temp:
         Season::Summer => true,
         Season::Autumn => progress < 0.3,
         Season::Winter => false,
+        Season::Wet | Season::Dry => true,
     };
     warm_part && (8.5..18.5).contains(&hour) && rain_mm < 1.0 && temp > 12.0
 }
 
-fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Butterfly)>) {
+fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Butterfly)>) {
     let c = &sim.0.climate;
-    let out = butterflies_out(if gaea.rainforest { Season::Summer } else { c.season() }, c.season_progress(), clock.hour(), c.rain, if gaea.rainforest { 25.0 } else { c.temp });
+    let out = butterflies_out(c.season(), c.season_progress(), clock.hour(), c.rain, c.temp);
     let t = time.elapsed_secs();
     for (mut tf, b) in &mut q {
         if !out {
@@ -704,13 +708,12 @@ fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, gaea
 
 /// Fireflies on warm summer nights.
 fn fireflies_out(season: Season, hour: f32, rain_mm: f32, temp: f32) -> bool {
-    season == Season::Summer && (hour > 21.5 || hour < 3.5) && rain_mm < 2.0 && temp > 14.0
+    matches!(season, Season::Summer | Season::Wet) && (hour > 21.5 || hour < 3.5) && rain_mm < 2.0 && temp > 14.0
 }
 
-fn blink_fireflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Firefly)>) {
+fn blink_fireflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Firefly)>) {
     let c = &sim.0.climate;
-    let season = if gaea.rainforest { Season::Summer } else { c.season() };
-    let out = fireflies_out(season, clock.hour(), c.rain, if gaea.rainforest { 25.0 } else { c.temp });
+    let out = fireflies_out(c.season(), clock.hour(), c.rain, c.temp);
     let t = time.elapsed_secs();
     for (mut tf, f) in &mut q {
         if !out {

@@ -52,6 +52,14 @@ pub const FOREST_FLOOR: Color = Color::srgb(0.27, 0.36, 0.20);
 pub const LATERITE: Color = Color::srgb(0.55, 0.32, 0.22);
 /// Ground cover tones in the rainforest.
 pub const RF_TUFTS: [Color; 4] = [Color::srgb(0.20, 0.42, 0.20), Color::srgb(0.27, 0.50, 0.22), Color::srgb(0.16, 0.36, 0.24), Color::srgb(0.32, 0.48, 0.18)];
+/// The rainforest floor deep in the dry season: brown, dusty, covered in dry leaves.
+pub const RF_DRY_FLOOR: Color = Color::srgb(0.50, 0.40, 0.26);
+/// Ground cover in the dry season, dulled and yellowed.
+pub const RF_DRY_TUFTS: Color = Color::srgb(0.52, 0.50, 0.30);
+/// Drought-deciduous crowns yellowing and browning as the dry season sets in.
+pub const RF_DRY_CROWN: Color = Color::srgb(0.70, 0.56, 0.26);
+/// The fresh, pale-bronze flush of new leaves when the rains return.
+pub const RF_FLUSH: Color = Color::srgb(0.70, 0.74, 0.36);
 
 // Sky and light
 pub const SKY_DAY: Color = Color::srgb(0.64, 0.79, 0.88);

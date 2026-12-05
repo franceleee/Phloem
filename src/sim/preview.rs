@@ -1,6 +1,8 @@
 //! Seed previews: grow a chosen DNA alone, in good weather, to show the player roughly what
-//! the seed tends to become. Same plant rules as the game; no rivals, no events.
+//! the seed tends to become. Same plant rules as the game; no rivals, no events. The weather is
+//! the chosen biome's good growing weather.
 
+use super::biome::{Biome, Rest};
 use super::dna::Dna;
 use super::light::LightField;
 use super::plant::Plant;
@@ -12,12 +14,17 @@ use rand_chacha::ChaCha8Rng;
 /// Days of good growing weather a preview shows (about one season).
 pub const PREVIEW_DAYS: u32 = 120;
 
-/// Grow `dna` alone in open ground for `days` days of mild, sunny, well-watered weather.
-pub fn grow_preview(dna: &Dna, days: u32) -> Plant {
+/// Grow `dna` alone in open ground for `days` days of the biome's sunny, well-watered growing
+/// weather (woodland: mild; rainforest: warm, humid, 12 h days).
+pub fn grow_preview(dna: &Dna, days: u32, biome: Biome) -> Plant {
     let mut rng = ChaCha8Rng::seed_from_u64(0xB1D);
     let mut p = Plant::new(dna.clone(), Vec3::ZERO);
     let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
-    let soil = Soil::generate(16, 16, 0.5, 1);
+    let soil = Soil::generate_with(16, 16, 0.5, 1, &biome.params().soil);
+    let (par, temp, vpd) = match biome {
+        Biome::Woodland => (35.0, 20.0, 1.0),
+        Biome::Rainforest => (32.0, 26.0, 0.8),
+    };
     for _ in 0..days {
         if !p.alive {
             break;
@@ -26,9 +33,9 @@ pub fn grow_preview(dna: &Dna, days: u32) -> Plant {
         p.refresh_geometry();
         p.deposit_leaves(&mut field);
         p.update_light(&field);
-        p.compute_demand(&soil, 1.0, 20.0);
+        p.compute_demand(&soil, vpd, temp);
         let (w, n) = (p.water_demand, p.n_demand);
-        p.step(w, n, 35.0, 20.0, false, &mut rng, &field);
+        p.step(w, n, par, temp, Rest::None, &mut rng, &field);
     }
     p.refresh_geometry();
     p
@@ -40,8 +47,10 @@ mod tests {
 
     #[test]
     fn previews_grow_and_differ() {
-        let a = grow_preview(&Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA"), PREVIEW_DAYS);
-        let b = grow_preview(&Dna::from_str("TTTTCCCCAAAAGGGGTTTTCCCCAAAAGGGGTTTTCCCCAA"), PREVIEW_DAYS);
+        let a = grow_preview(&Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA"), PREVIEW_DAYS, Biome::Woodland);
+        let b = grow_preview(&Dna::from_str("TTTTCCCCAAAAGGGGTTTTCCCCAAAAGGGGTTTTCCCCAA"), PREVIEW_DAYS, Biome::Woodland);
+        let c = grow_preview(&Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA"), PREVIEW_DAYS, Biome::Rainforest);
+        assert!(c.living().count() > 3 && c.height() > 0.0);
         assert!(a.living().count() > 3 && b.living().count() > 3);
         assert!(a.height() > 0.0 && b.height() > 0.0);
         assert!((a.height() - b.height()).abs() > 1e-4 || a.living().count() != b.living().count());

@@ -3,12 +3,17 @@
 //! A DNA string is written in the four letters A, C, G, T. Every 3 letters form one codon
 //! (a value 0..63); each gene reads one codon and maps it onto a trait range. The same string
 //! always gives the same plant species; random mutations change the letters.
+//!
+//! Strings may be shorter than today's genes (saved before a gene was added): a missing gene
+//! reads as the middle of its range, so old plants keep their traits and new genes stay neutral.
 
 use rand::Rng;
 
 pub const GENES: usize = 14;
 pub const DNA_LEN: usize = GENES * 3;
 const LETTERS: [char; 4] = ['A', 'C', 'G', 'T'];
+/// The codon a missing gene reads as: 32 of 0..63, the middle of every trait range.
+const NEUTRAL_CODON: &str = "GAA";
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Dna {
@@ -54,17 +59,31 @@ impl Dna {
         Self { code }
     }
 
+    /// Parse a DNA string. Letters other than A, C, G, T are skipped; a short string is padded
+    /// with neutral genes (a broken last codon is completed with A first).
     pub fn from_str(s: &str) -> Self {
         let mut code: String = s
             .chars()
             .map(|c| c.to_ascii_uppercase())
             .filter(|c| LETTERS.contains(c))
             .collect();
-        while code.len() < DNA_LEN {
+        while code.len() < DNA_LEN && code.len() % 3 != 0 {
             code.push('A');
+        }
+        while code.len() < DNA_LEN {
+            code.push_str(NEUTRAL_CODON);
         }
         code.truncate(DNA_LEN);
         Self { code }
+    }
+
+    /// A copy with gene `i` set to about `value` (0..1). Used to draw a biome's species.
+    pub fn with_gene(&self, i: usize, value: f32) -> Self {
+        let mut d = Dna::from_str(&self.code);
+        let v = (value.clamp(0.0, 1.0) * 63.0).round() as usize;
+        let codon: String = [v / 16, (v / 4) % 4, v % 4].iter().map(|&k| LETTERS[k]).collect();
+        d.code.replace_range(i * 3..i * 3 + 3, &codon);
+        d
     }
 
     /// A copy with each letter mutated at the given rate.
@@ -77,12 +96,15 @@ impl Dna {
         Self { code }
     }
 
-    /// Gene value in 0..=1.
+    /// Gene value in 0..=1. A gene the string is too short to hold reads as neutral (about 0.5).
     pub fn gene(&self, i: usize) -> f32 {
         let b = self.code.as_bytes();
+        if b.len() < i * 3 + 3 {
+            return 32.0 / 63.0;
+        }
         let mut v = 0u32;
         for k in 0..3 {
-            let l = b[(i * 3 + k) % b.len()];
+            let l = b[i * 3 + k];
             let d = match l {
                 b'A' => 0,
                 b'C' => 1,
@@ -183,6 +205,23 @@ mod tests {
         let b = Dna::from_str("acgtacgtacgt");
         assert_eq!(a, b);
         assert_eq!(a.traits().internode_len, b.traits().internode_len);
+    }
+
+    #[test]
+    fn short_dna_strings_read_as_neutral() {
+        // A string saved before more genes existed: missing genes are neutral, present ones kept.
+        let old: Dna = serde_json::from_str(r#"{"code":"TTTACG"}"#).expect("parses");
+        assert_eq!(old.gene(0), 1.0);
+        assert!((old.gene(5) - 0.5).abs() < 0.02);
+        let t = old.traits();
+        assert!(t.leaf_life.is_finite() && t.leaf_life > 200.0 && t.leaf_life < 300.0);
+        let parsed = Dna::from_str("TTTA");
+        assert_eq!(parsed.code.len(), DNA_LEN);
+        assert_eq!(parsed.gene(0), 1.0);
+        assert!((parsed.gene(9) - 0.5).abs() < 0.02);
+        let set = Dna::from_str("").with_gene(9, 1.0);
+        assert_eq!(set.gene(9), 1.0);
+        assert_eq!(set.code.len(), DNA_LEN);
     }
 
     #[test]

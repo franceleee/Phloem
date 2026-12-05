@@ -33,13 +33,13 @@ a material instead of rebuilding meshes (see rival crown materials, flower mater
 |---|---|
 | palette.rs | All colours. |
 | plant_render.rs | The player's plant: stems with bark ageing, leaves per species shape, aphid colonies (+ lime gizmo ring), shoot-tip buds (growing / hungry / winter), bud gizmos. Rebuilt when the plant changes. |
-| rival_render.rs | Neighbouring plants: crown + trunk entities per rival, crown materials by hue x deciduous x health (thirst counts), seasonal colours, snags of dead trees (240 days; storm-killed ones lie flat), Rainforest-look mesh swap, cut-away near the camera. |
+| rival_render.rs | Neighbouring plants: crown + trunk entities per rival, crown materials by hue x deciduous x health (thirst counts), seasonal colours (rainforest: dry-season yellowing, wet-season flush), snags of dead trees (240 days; storm-killed ones lie flat), rainforest mesh swap, cut-away near the camera. |
 | tree_shapes.rs | Crown styles (4 each: broadleaf, conifer, shrub, herb) and branching trunks (broadleaf forks, conifer stem, shrub stems; rainforest buttress, palm, tree fern). A rival picks style by `hash01(id, 31)` and a yaw by `hash01(id, 33)`. Branching trunks are scaled evenly by the bole height. |
 | rainforest.rs | Rainforest crowns: emergent umbrella with lianas, palm, tree fern, big-leaf herb, ground leaf tuft. |
 | scene.rs | Ground mesh (season grass, moss, wet soil, drought straw, frost, snow, litter from real organic matter, rainforest floor), diorama walls, rocks, decor spawn (tufts, ferns, dew, mushrooms, wildflowers, fallen logs, puddles), sun/sky/heat haze. |
 | ambience.rs | Everything that moves or comes and goes: grass sway (storm gusts), pollen, dew glint, rain/snow, settling snow, mushrooms (autumn), wildflower bloom, butterflies, fireflies, puddles filling, birds, ground mist, storm-blown leaves, seed fluff. |
 | below.rs | The Below layer (roots, soil cut-away). |
-| gaea.rs | Gaea (test) switches, including "Rainforest look" (index 6). |
+| gaea.rs | Gaea (test) switches, including "Rainforest" (index 6, sets the game's real biome); `GaeaView.rainforest` follows the biome. |
 | smoke.rs | Smoke test with screenshot plan. |
 
 ## 3. Rules and patterns that matter
@@ -54,8 +54,10 @@ a material instead of rebuilding meshes (see rival crown materials, flower mater
   floating things get `bevy::light::NotShadowCaster`.
 - **Share meshes and materials**: hundreds of rivals must batch into a few draw calls. Do not
   create a mesh per entity.
-- Rainforest look: when `GaeaView.rainforest` flips, meshes are swapped in place via
-  `meshes.get_mut(handle)`; temperate-only effects (snow, frost, seeding) are switched off.
+- Rainforest: `GaeaView.rainforest` follows `sim.0.biome()` (0.0.15). When it flips, meshes are
+  swapped in place via `meshes.get_mut(handle)`; temperate-only effects (snow, frost, seeding)
+  are switched off. The rainforest's seasons are `Season::Wet` and `Season::Dry`; dry-season
+  looks read `scene::rf_dry_look` (ground, ground cover) and the real leaf area (bare crowns).
 - Files use **CRLF** line endings; keep them.
 - **The Guide must change in the same commit** (AGENTS.md): describe what the player now sees in
   src/game/guide_text.rs ("ground_life" entry and the What's new line). Tests fail if a tip is over
@@ -108,6 +110,9 @@ storm-felled trees lying flat, rainforest emergent crowns from above. Worth a sh
 9. **Winter rival crowns**: bare deciduous trees still keep a small brown blob (leafiness floor
    0.15); with real limbs now, the floor could drop so winter trees are truly bare.
 
-## 8. Open question for Franz (do not build without his OK)
-The rainforest is a **look** (Gaea switch) only. Making it a real biome (own climate with no winter,
-own species) changes the simulation and VISION; Franz has not decided.
+## 8. Rainforest: resolved (0.0.15)
+Franz decided: the rainforest is a real biome, chosen on the seed screen (Place: Woodland or
+Rainforest). Its hard season is a dry season with aestivation, not winter. Other growth forms
+(lianas, creeping figs, epiphytes, carnivorous plants) come later and need new shapes then.
+Smoke shots for it: run `--smoke-test --biome rainforest --shots DIR` (rf1 to rf8, with
+rf3_dry_season and rf4_dry_season_plot in the dry season).

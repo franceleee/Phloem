@@ -72,6 +72,8 @@ pub enum Action {
     CancelSaveAs,
     LoadManual(usize),
     DeleteManual(usize),
+    /// Seed screen: the biome a new game starts in (index into `Biome::ALL`).
+    Biome(usize),
 }
 
 impl Action {
@@ -97,6 +99,8 @@ impl Action {
             Action::Guide | Action::GuideTopic(_) | Action::GuideEntry(_) => "guide",
             Action::Settings => "settings",
             Action::KeepSeed(_) => "keep_seed",
+            Action::Biome(0) => "woodland",
+            Action::Biome(_) => "rainforest",
             Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
         }

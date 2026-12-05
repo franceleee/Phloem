@@ -54,6 +54,12 @@ pub const LEAF_N_PER_M2: f32 = 2.0;
 pub const WOOD_C_PER_M3: f32 = 260_000.0;
 /// Carbon cost to grow 1 g C of fine root.
 pub const ROOT_COST: f32 = 1.3;
+/// Aestivation: in the dry-season rest, stems and roots breathe at this share of their usual rate.
+pub const AESTIVATION_SLOWDOWN: f32 = 0.6;
+/// Plants whose leaves live less than this many days drop them for winter or the dry season.
+pub const DECIDUOUS_BELOW: f32 = 300.0;
+/// Share of the leaves a drought-deciduous plant drops each day of the dry season.
+pub const DRY_LEAF_FALL_RATE: f32 = 0.08;
 
 #[cfg(test)]
 mod tests {

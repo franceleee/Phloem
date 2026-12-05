@@ -24,6 +24,7 @@ mod widgets;
 
 pub use below::Layer;
 use crate::files;
+use crate::sim::biome::Biome;
 use crate::sim::World;
 use widgets::{Action, Pressed};
 use bevy::prelude::*;
@@ -31,8 +32,9 @@ use bevy::window::{PresentMode, WindowPosition, WindowResolution};
 
 pub enum RunMode {
     Play,
-    Smoke { shots: Option<String>, saves: Option<String> },
-    Headless { days: u32, autopilot: bool },
+    /// `biome`: the smoke test picks this biome on the seed screen before planting.
+    Smoke { shots: Option<String>, saves: Option<String>, biome: Biome },
+    Headless { days: u32, autopilot: bool, biome: Biome },
 }
 
 /// Choosing a seed first, then playing.
@@ -133,10 +135,10 @@ fn file_log_layer(_app: &mut App) -> Option<bevy::log::BoxedLayer> {
 }
 
 pub fn run(mode: RunMode, seed: u64) -> i32 {
-    if let RunMode::Headless { days, autopilot } = mode {
-        return headless(days, seed, autopilot);
+    if let RunMode::Headless { days, autopilot, biome } = mode {
+        return headless(days, seed, autopilot, biome);
     }
-    let (shots, smoke_saves) = if let RunMode::Smoke { shots, saves } = &mode { (shots.clone(), saves.clone()) } else { (None, None) };
+    let (shots, smoke_saves, smoke_biome) = if let RunMode::Smoke { shots, saves, biome } = &mode { (shots.clone(), saves.clone(), *biome) } else { (None, None, Biome::Woodland) };
     let smoke = matches!(mode, RunMode::Smoke { .. });
     let mut window = Window {
         title: format!("Phloem {}", env!("CARGO_PKG_VERSION")),
@@ -195,7 +197,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         .add_plugins(manual::ManualPlugin)
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
-        app.insert_resource(smoke::ShotDir(shots)).add_plugins(smoke::SmokePlugin);
+        app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).add_plugins(smoke::SmokePlugin);
     }
     let code = match app.run() {
         AppExit::Success => 0,
@@ -337,17 +339,22 @@ fn keyboard_controls(
 }
 
 /// Simulation only, no window: for quick balance checks and tests.
-fn headless(days: u32, seed: u64, autopilot: bool) -> i32 {
-    let mut w = World::new(seed);
+fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
+    let mut w = World::new_in(seed, biome);
     w.autopilot = autopilot;
     let start = std::time::Instant::now();
-    println!("seed {seed}, player dna {}, autopilot {}", w.player.dna.code, if autopilot { "on" } else { "off" });
+    println!("seed {seed}, biome {}, player dna {}, autopilot {}", biome.name(), w.player.dna.code, if autopilot { "on" } else { "off" });
+    let mut died_on = None;
     for d in 1..=days {
         w.step_day();
+        if died_on.is_none() && !w.player.alive {
+            died_on = Some(d);
+            println!("day {:>5} the plant died ({}), stored sugar {:.2} gC, roots {:.2} gC", d, w.climate.season().name(), w.player.root_sugar, w.player.root_mass);
+        }
         if d % 30 == 0 || d == days {
             let p = &w.player;
             println!(
-                "day {:>5} y{} {:<6} | plant: alive {} h {:.2} m, phytomers {}, leaves {}, area {:.3} m2, roots {:.2} gC, stored sugar {:.2} gC, N {:.3} g, water {:.0}% | rivals {}",
+                "day {:>5} y{} {:<10} | plant: alive {} h {:.2} m, phytomers {}, leaves {}, area {:.3} m2, roots {:.2} gC, stored sugar {:.2} gC, N {:.3} g, water {:.0}% | rivals {}",
                 w.climate.day,
                 w.climate.year(),
                 w.climate.season().name(),
@@ -370,6 +377,8 @@ fn headless(days: u32, seed: u64, autopilot: bool) -> i32 {
     }
     let ms = start.elapsed().as_secs_f64() * 1000.0 / days.max(1) as f64;
     println!("average {:.2} ms per simulated day", ms);
+    let warnings = w.events.iter().filter(|e| e.text.contains("look thin")).count();
+    println!("plant {} after {} days{}; store warnings in the last log lines: {warnings}", if w.player.alive { "alive" } else { "dead" }, days, died_on.map(|d| format!(" (died on day {d})")).unwrap_or_default());
     let bad = w.rivals.iter().any(|r| !r.height.is_finite() || !r.reserve.is_finite()) || !w.player.height().is_finite();
     if bad {
         eprintln!("NaN detected in the simulation");

@@ -1,5 +1,6 @@
 //! The world: climate, soil, light, the player's plant and the rivals, stepped one day at a time.
 
+use super::biome::{Biome, Rest};
 use super::climate::Climate;
 use super::dna::Dna;
 use super::events::{HazardKind, Hazards};
@@ -7,6 +8,7 @@ use super::light::LightField;
 use super::plant::Plant;
 use super::autopilot::AutopilotState;
 use super::rival::{species_name, Rival};
+use super::seeds::SeedSource;
 use super::soil::{share_uptake, Soil};
 use bevy::math::Vec3;
 use rand::{Rng, SeedableRng};
@@ -70,9 +72,15 @@ pub struct World {
 }
 
 impl World {
+    /// A new woodland world.
     pub fn new(seed: u64) -> Self {
+        Self::new_in(seed, Biome::Woodland)
+    }
+
+    /// A new world in a biome: its climate, soil, species and events.
+    pub fn new_in(seed: u64, biome: Biome) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let soil = Soil::generate(GRID, GRID, CELL, rng.random());
+        let soil = Soil::generate_with(GRID, GRID, CELL, rng.random(), &biome.params().soil);
         let light = LightField::new(GRID, GRID, CELL, LIGHT_LAYERS, LIGHT_DY);
         let player_dna = Dna::random(&mut rng);
         // Find a non-rocky spot near the centre for the player.
@@ -91,7 +99,7 @@ impl World {
             gaea: Default::default(),
             seed,
             rng,
-            climate: Climate::new(),
+            climate: Climate::new_in(biome),
             soil,
             light,
             player,
@@ -107,16 +115,41 @@ impl World {
             hazards: Hazards::default(),
         };
         w.populate();
+        w.player.season_rest = biome.params().climate.rest;
         w.player.refresh_geometry();
         w.log(germination_text(&w.player_name));
         w
     }
 
-    /// Three seeds the player can choose from. `round` counts rerolls. Uses its own random
-    /// stream so the world itself stays the same whatever the player picks.
+    /// Three seeds the player can choose from. `round` counts rerolls. The world itself stays
+    /// the same whatever the player picks.
     pub fn seed_offers(&self, round: u32) -> Vec<Dna> {
-        let mut rng = ChaCha8Rng::seed_from_u64(self.seed ^ 0x5EED_5EED ^ (round as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        (0..3).map(|_| Dna::random(&mut rng)).collect()
+        SeedSource::default().offers(self.seed, round, 3)
+    }
+
+    pub fn biome(&self) -> Biome {
+        self.climate.biome
+    }
+
+    /// Names of the soil strata in this biome, top first.
+    pub fn layer_names(&self) -> [&'static str; 4] {
+        self.biome().params().soil.names
+    }
+
+    /// Change the biome of a running world (Gaea mode). From the next day on, the climate,
+    /// the events and how the soil weathers follow the new biome; the soil's layers, the plants
+    /// and the stores stay as they are.
+    pub fn set_biome(&mut self, biome: Biome) {
+        if biome == self.biome() {
+            return;
+        }
+        self.climate.biome = biome;
+        self.climate.dry_season = false;
+        self.climate.dry_year = self.climate.year();
+        self.player.season_rest = biome.params().climate.rest;
+        // A forecast made for the old climate may not fit the new one.
+        self.hazards.upcoming = None;
+        self.log(format!("The climate is now the {}'s, from tomorrow on.", biome.name().to_lowercase()));
     }
 
     /// Put the chosen seed in the ground. Only meant for day 0, before the first step.
@@ -145,9 +178,17 @@ impl World {
     }
 
     fn populate(&mut self) {
-        // A handful of species, each a lineage of mutated individuals.
+        // A handful of species, each a lineage of mutated individuals, drawn from the biome's pool.
+        let pool = &self.biome().params().rivals;
         for _ in 0..7 {
-            let dna = Dna::random(&mut self.rng);
+            let mut dna = Dna::random(&mut self.rng);
+            if let Some(share) = pool.evergreen_share {
+                let (lo, hi) = if self.rng.random::<f32>() < share { pool.evergreen_leaf_gene } else { pool.deciduous_leaf_gene };
+                dna = dna.with_gene(9, self.rng.random_range(lo..hi));
+            }
+            for &(gene, lo, hi) in pool.genes {
+                dna = dna.with_gene(gene, self.rng.random_range(lo..hi));
+            }
             let name = species_name(&dna);
             self.species.push(Species { name, dna });
         }
@@ -191,11 +232,16 @@ impl World {
         }
         // Gaea: with seasons off, the day of the year stays put.
         self.climate.locked_doy = if self.gaea.seasons { None } else { Some(self.climate.locked_doy.unwrap_or_else(|| self.climate.day_of_year())) };
+        let season_before = self.climate.season();
         self.climate.advance(&mut self.rng);
         let day = self.climate.day;
         let first_day = self.hazards.advance(day, &mut self.rng);
         self.apply_weather_events();
+        self.climate.settle_day();
         let c = self.climate.clone();
+        let rest = c.rest();
+        let biome = self.biome().params();
+        self.player.season_rest = biome.climate.rest;
 
         // Today's sun path: a few samples between sunrise and sunset, weighted by sun height.
         let mut samples = Vec::new();
@@ -221,7 +267,7 @@ impl World {
             }
         }
 
-        self.soil.step(c.rain, c.temp, c.vpd, &self.ground_light);
+        self.soil.step(c.rain, c.temp, c.vpd, &self.ground_light, &biome.soil);
 
         // Who updates today: near rivals every day, distant ones less often (they catch up with dt).
         let p = self.player.origin;
@@ -256,7 +302,7 @@ impl World {
 
         let was_alive = self.player.alive;
         let before = self.player.living().count();
-        self.player.step(got[0].0, got[0].1, c.par, c.temp, c.short_days(), &mut self.rng, &self.light);
+        self.player.step(got[0].0, got[0].1, c.par, c.temp, rest, &mut self.rng, &self.light);
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }
@@ -270,7 +316,7 @@ impl World {
             let dt = (day - self.rivals[i].last_update) as f32;
             let (wg, ng) = got[k + 1];
             let r = &mut self.rivals[i];
-            r.step(dt, wg, ng, c.par, c.temp, c.short_days());
+            r.step(dt, wg, ng, c.par, c.temp, rest);
             r.last_update = day;
             let (x, z, lit, dead) = (r.x, r.z, r.litter, !r.alive);
             self.return_litter(x, z, lit);
@@ -295,16 +341,22 @@ impl World {
         if self.hazards.upcoming.as_ref().is_some_and(|h| off(h.kind, &g)) {
             self.hazards.upcoming = None;
         }
-        if let Some(text) = self.hazards.roll(day, c.day_of_year(), &mut self.rng, g.weather_events, g.pests) {
+        if let Some(text) = self.hazards.roll(day, c.day_of_year(), c.dry_season, biome.events, &mut self.rng, g.weather_events, g.pests) {
             self.log(text);
         }
-        self.winter_warning();
+        self.rest_warning();
         if self.gaea.rivals {
             self.reproduce();
         }
-        // Season change notes.
-        if c.day_of_year() == 79 || c.day_of_year() == 172 || c.day_of_year() == 265 || c.day_of_year() == 355 {
-            self.log(format!("{} begins.", c.season().name()));
+        // Season change notes. The first dry season explains the plant's dry rest.
+        let season = c.season();
+        if season != season_before {
+            let text = match season {
+                super::climate::Season::Dry => "Dry season begins. Rain will be rare for about three months: plants stop growing and rest on their stored sugar (aestivation) until the rains return; those with short-lived leaves drop them.".to_string(),
+                super::climate::Season::Wet => "Wet season begins: the rains are back, and plants wake and grow.".to_string(),
+                s => format!("{} begins.", s.name()),
+            };
+            self.log(text);
         }
         if c.temp_min < -2.0 && self.events.last().is_none_or(|e| !e.text.starts_with("Frost")) {
             self.log(format!("Frost: {:.0} C tonight.", c.temp_min));
@@ -323,6 +375,8 @@ impl World {
             HazardKind::LateFrost => self.climate.modify(0.0, None, Some(h.strength), 1.0),
             HazardKind::Storm => self.climate.modify(-2.0, Some(22.0), None, 1.2),
             HazardKind::SoakingRain => self.climate.modify(-1.0, Some(h.strength), None, 1.2),
+            HazardKind::LateRains => self.climate.modify(1.5, Some(0.0), None, 0.7),
+            HazardKind::EarlyRains => self.climate.modify(-1.0, Some(h.strength), None, 1.25),
             HazardKind::Aphids => {}
         }
     }
@@ -368,22 +422,30 @@ impl World {
             HazardKind::DrySpell => self.log("The dry spell has begun.".into()),
             HazardKind::HeatWave => self.log("The heat wave has arrived.".into()),
             HazardKind::SoakingRain => self.log("Soaking rain is falling.".into()),
+            HazardKind::LateRains => self.log("The rains are late: the dry season goes on.".into()),
+            HazardKind::EarlyRains => self.log("The first rains are falling early.".into()),
         }
     }
 
-    /// In autumn, warn if the stores look too thin for winter: the player still has time to act.
-    fn winter_warning(&mut self) {
+    /// Before the biome's rest (autumn before winter, the weeks before the dry season), warn if
+    /// the stores look too thin for it: the player still has time to act.
+    fn rest_warning(&mut self) {
         let doy = self.climate.day_of_year();
-        if !(doy == 235 || doy == 265 || doy == 295) || !self.player.alive {
+        let p = self.biome().params();
+        if !p.climate.warn_doys.contains(&doy) || !self.player.alive {
             return;
         }
         let have = self.player.root_sugar + self.player.shoot_sugar();
-        let need = self.player.winter_need();
+        let need = self.player.rest_need();
         if have < need {
-            self.log(format!(
-                "Your stores ({:.1} g sugar) look thin for winter (about {:.1} g needed). Pruning bare or shaded branches cuts upkeep.",
-                have, need
-            ));
+            let text = match p.climate.rest.kind {
+                Rest::Dry => format!(
+                    "Your stores ({:.1} g sugar) look thin for the dry season (about {:.1} g needed). It is warm, so a resting plant still burns sugar. Pruning bare or shaded branches cuts upkeep; deeper roots reach water longer.",
+                    have, need
+                ),
+                _ => format!("Your stores ({:.1} g sugar) look thin for winter (about {:.1} g needed). Pruning bare or shaded branches cuts upkeep.", have, need),
+            };
+            self.log(text);
         }
     }
 
@@ -552,6 +614,103 @@ mod tests {
         w.gaea_fill_nitrogen();
         w.gaea_fill_water();
         assert_eq!(w.player.water_status, 1.0);
+    }
+
+    #[test]
+    fn rainforest_plant_aestivates_and_wakes_with_the_rains() {
+        let mut w = World::new_in(8, Biome::Rainforest);
+        // Through the first wet season to the dry season, with stores filled so the test is about
+        // the rest itself, not about one seedling's luck.
+        while !w.climate.dry_season {
+            w.step_day();
+        }
+        assert!(w.player.alive);
+        w.gaea_fill_sugar();
+        w.gaea.weather_events = false;
+        let mut dry_days = 0;
+        let mut grew_in_dry = 0;
+        while w.climate.dry_season {
+            w.step_day();
+            assert!(w.player.alive, "the plant survives the dry season with full stores");
+            if w.climate.dry_season {
+                dry_days += 1;
+                assert_eq!(w.player.rest, Rest::Dry);
+                grew_in_dry += w.player.report.new_phytomers;
+            }
+        }
+        assert!(dry_days > 60, "dry season of {dry_days} days");
+        assert_eq!(grew_in_dry, 0, "no new shoots while aestivating");
+        assert_eq!(w.climate.season(), super::super::climate::Season::Wet);
+        assert!(w.climate.wet_mm >= 30.0, "the rains ended it");
+        let mut grew = 0;
+        for _ in 0..40 {
+            w.step_day();
+            grew += w.player.report.new_phytomers;
+        }
+        assert_eq!(w.player.rest, Rest::None);
+        assert!(grew > 0, "growth resumes with the rains");
+        assert!(!w.events.iter().any(|e| e.text.starts_with("Frost")));
+    }
+
+    #[test]
+    fn drought_deciduous_rivals_drop_leaves_in_the_dry_season() {
+        let mut w = World::new_in(31, Biome::Rainforest);
+        let foliage = |w: &World| {
+            let d: Vec<f32> = w.rivals.iter().filter(|r| r.alive && r.deciduous()).map(|r| r.foliage()).collect();
+            (d.iter().sum::<f32>() / d.len().max(1) as f32, d.len())
+        };
+        let evergreen = w.rivals.iter().filter(|r| !r.deciduous()).count();
+        assert!(evergreen * 2 > w.rivals.len(), "mostly evergreen: {evergreen} of {}", w.rivals.len());
+        while w.climate.day_of_year() != 190 {
+            w.step_day();
+        }
+        let (wet, n) = foliage(&w);
+        assert!(n > 0, "this world has drought-deciduous neighbours");
+        while !(w.climate.dry_season && w.climate.season_progress() > 0.5) {
+            w.step_day();
+        }
+        let (dry, _) = foliage(&w);
+        assert!(wet > 0.5, "wet season foliage {wet}");
+        assert!(dry < 0.15, "dry season foliage {dry}");
+    }
+
+    #[test]
+    fn a_save_from_before_biomes_loads_as_woodland() {
+        let mut a = World::new(21);
+        for _ in 0..10 {
+            a.step_day();
+        }
+        // Take out every field added with biomes; put back the old one.
+        let mut v = serde_json::to_value(&a).expect("save");
+        let climate = v["climate"].as_object_mut().unwrap();
+        for k in ["biome", "dry_season", "dry_year", "wet_mm"] {
+            assert!(climate.remove(k).is_some(), "{k}");
+        }
+        let player = v["player"].as_object_mut().unwrap();
+        player.remove("rest");
+        player.remove("season_rest");
+        player.insert("short_days".into(), serde_json::Value::Bool(false));
+        let mut b: World = serde_json::from_value(v).expect("old save loads");
+        assert_eq!(b.biome(), Biome::Woodland);
+        assert_eq!(b.player.season_rest.kind, Rest::Cold);
+        for _ in 0..40 {
+            a.step_day();
+            b.step_day();
+        }
+        assert_eq!(a.player.living().count(), b.player.living().count());
+        assert_eq!(a.climate.day, b.climate.day);
+    }
+
+    #[test]
+    fn rainforest_world_has_its_own_soil_and_neighbours() {
+        let wood = World::new(5);
+        let rain = World::new_in(5, Biome::Rainforest);
+        let rocks = |w: &World| w.soil.rock.iter().filter(|r| **r).count();
+        assert!(rocks(&rain) < rocks(&wood), "fewer rocks: {} vs {}", rocks(&rain), rocks(&wood));
+        let n0 = |w: &World| w.soil.nitrogen.iter().map(|n| n[1] + n[2]).sum::<f32>();
+        assert!(n0(&rain) < n0(&wood) * 0.5, "poor mineral strata");
+        assert_eq!(rain.layer_names()[2], "Laterite");
+        assert_eq!(wood.seed_offers(0), rain.seed_offers(0), "the seeds do not depend on the biome");
     }
 
     #[test]

@@ -5,12 +5,17 @@ use super::camera::CameraRig;
 use super::choose::ChooseState;
 use super::widgets::{Action, Pressed};
 use super::{Clock, Layer, MapMode, Phase, Sim};
+use crate::sim::biome::Biome;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 
 /// Folder for smoke-test screenshots (from --shots DIR).
 #[derive(Resource, Clone)]
 pub struct ShotDir(pub Option<String>);
+
+/// The biome the smoke test picks on the seed screen (from --biome).
+#[derive(Resource, Clone, Copy)]
+pub struct SmokeBiome(pub Biome);
 
 pub struct SmokePlugin;
 
@@ -48,7 +53,9 @@ fn smoke_drive(
     save_as: Res<super::manual::SaveAsUi>,
     mut rig: Query<&mut CameraRig>,
     mut exit: MessageWriter<AppExit>,
+    biome: Res<SmokeBiome>,
 ) {
+    let rainforest = biome.0 == Biome::Rainforest;
     if st.started.is_none() {
         st.started = Some(std::time::Instant::now());
     }
@@ -59,8 +66,17 @@ fn smoke_drive(
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
     };
-    // The seed screen, then planting the first seed the way the player would.
+    // The seed screen, then planting the first seed the way the player would; a rainforest run
+    // picks Rainforest under Place first.
+    if st.frames == 10 && biome.0 != Biome::Woodland {
+        let i = Biome::ALL.iter().position(|b| *b == biome.0).unwrap_or(0);
+        press.write(Pressed(Action::Biome(i)));
+    }
     if st.frames == 14 {
+        if choose.biome != biome.0 || sim.0.biome() != biome.0 {
+            println!("SMOKE FAILED: the seed screen did not switch to the {}", biome.0.name());
+            exit.write(AppExit::error());
+        }
         shot(&mut commands, "0a_choose_seed");
     }
     if st.frames == 16 {
@@ -96,6 +112,10 @@ fn smoke_drive(
                     println!("SMOKE FAILED: Continue did not load the saved game");
                     exit.write(AppExit::error());
                 }
+            }
+            if !st.continued && sim.0.biome() != biome.0 {
+                println!("SMOKE FAILED: the game was not planted in the {}", biome.0.name());
+                exit.write(AppExit::error());
             }
             shot(&mut commands, "0b_start_paused_home");
         }
@@ -134,9 +154,13 @@ fn smoke_drive(
         press.write(Pressed(Action::Gaea));
         press.write(Pressed(Action::GaeaToggle(5)));
     }
-    // The rainforest look once (Gaea switch), between the whole-plot and light-map shots.
-    if st.frames == 302 || st.frames == 333 {
+    // The rainforest once (Gaea switch), between the whole-plot and light-map shots, in a woodland run.
+    if !rainforest && (st.frames == 302 || st.frames == 333) {
         press.write(Pressed(Action::GaeaToggle(6)));
+    }
+    if rainforest && (st.frames == 172 || st.frames == 230) {
+        let c = &sim.0.climate;
+        println!("SMOKE rainforest frame={} day={} season={} rest={:?} temp={:.1} wet_mm={:.0}", st.frames, c.day, c.season().name(), c.rest(), c.temp, c.wet_mm);
     }
     // Settings once.
     if st.frames == 380 || st.frames == 392 {
@@ -177,7 +201,7 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let plan: [(u32, f32, MapMode, &str, f32); 11] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 11] = [
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
             (150, 1.5, MapMode::Normal, "2_plant_summer", 0.54),
             (195, 22.0, MapMode::Normal, "2b_first_winter", 0.54),
@@ -190,7 +214,20 @@ fn smoke_drive(
             (172, 5.0, MapMode::Normal, "11_summer_night", 0.96),
             (286, 6.0, MapMode::Normal, "12_storm", 0.54),
         ];
-        for (frame, zoom, m, name, at) in plan {
+        // A rainforest game: the first wet season, the dry season (day of year 200 until the
+        // rains; early rains can come from day 240, about frame 170), and the next wet season.
+        let rain: [(u32, f32, MapMode, &str, f32); 8] = [
+            (115, 0.6, MapMode::Normal, "rf1_seedling_close", 0.54),
+            (140, 6.0, MapMode::Normal, "rf2_wet_season", 0.54),
+            (160, 22.0, MapMode::Normal, "rf4_dry_season_plot", 0.54),
+            (172, 6.0, MapMode::Normal, "rf3_dry_season", 0.54),
+            (230, 1.5, MapMode::Normal, "rf5_wet_again_close", 0.54),
+            (300, 22.0, MapMode::Normal, "rf6_wet_season_plot", 0.54),
+            (340, 22.0, MapMode::Light, "rf7_light_map", 0.54),
+            (286, 6.0, MapMode::Normal, "rf8_storm", 0.54),
+        ];
+        let plan: &[(u32, f32, MapMode, &str, f32)] = if rainforest { &rain } else { &woodland };
+        for &(frame, zoom, m, name, at) in plan {
             if st.frames == frame - 8 {
                 if let Ok(mut r) = rig.single_mut() {
                     r.view_height = zoom;

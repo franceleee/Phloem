@@ -6,6 +6,7 @@
 //! through a path whose resistance grows with length and falls with stem thickness (xylem
 //! tension). Growth follows the DNA's L-system rules, but only where the simulation can pay for it.
 
+use super::biome::{Rest, SeasonRest};
 use super::dna::{Dna, Traits};
 use super::light::LightField;
 use super::physiology::*;
@@ -135,8 +136,14 @@ pub struct Plant {
     pub litter: f32,
     pub water_demand: f32,
     pub n_demand: f32,
-    /// Set by the world each day: autumn storage mode.
-    pub short_days: bool,
+    /// Set by the world each day: why the plant rests today, if it does (winter or the dry season).
+    /// Saves from before rest cues load as not resting; the next day sets it.
+    #[serde(default)]
+    pub rest: Rest,
+    /// Set by the world: the rest this plant's biome brings each year and its length, for
+    /// working out how much sugar the stores need.
+    #[serde(default)]
+    pub season_rest: SeasonRest,
     /// Sugar taken by aphids today, g C.
     pub pest_drain: f32,
 }
@@ -190,7 +197,8 @@ impl Plant {
             litter: 0.0,
             water_demand: 0.0,
             n_demand: 0.0,
-            short_days: false,
+            rest: Rest::None,
+            season_rest: SeasonRest::default(),
             pest_drain: 0.0,
         };
         // Cotyledon-like first leaf.
@@ -323,13 +331,15 @@ impl Plant {
     }
 
     /// Phase 2: live through the day with the water and nitrogen the soil gave.
-    /// `short_days`: after midsummer, once days shorten, tips set bud and the plant stores sugar for winter.
+    /// `rest`: in the cold rest (after midsummer, once days shorten) and the dry rest
+    /// (aestivation), tips set bud, growth stops and the plant stores sugar in its roots.
     #[allow(clippy::too_many_arguments)]
-    pub fn step(&mut self, water_got: f32, n_got: f32, par: f32, temp: f32, short_days: bool, rng: &mut impl Rng, field: &LightField) {
+    pub fn step(&mut self, water_got: f32, n_got: f32, par: f32, temp: f32, rest: Rest, rng: &mut impl Rng, field: &LightField) {
         if !self.alive {
             return;
         }
-        self.short_days = short_days;
+        self.rest = rest;
+        let short_days = rest != Rest::None;
         let mut rep = DayReport { water_demand: self.report.water_demand, water_got, n_got, ..Default::default() };
         self.litter = 0.0;
         self.n_pool += n_got;
@@ -338,10 +348,10 @@ impl Plant {
         self.water_status = self.water_status * 0.4 + ws_today * 0.6;
         let tf = temp_factor(temp);
         let density = self.traits.wood_density;
-        // Winter dormancy slows metabolism.
-        let dormancy = if temp < 4.0 { 0.5 } else { 1.0 };
-        // Leafless stems in winter rest deeply.
-        let stem_rest = if temp < 4.0 && self.leaf_count() == 0 { 0.25 } else { dormancy };
+        // Winter dormancy and dry-season aestivation slow metabolism.
+        let dormancy = if temp < 4.0 { 0.5 } else if rest == Rest::Dry { AESTIVATION_SLOWDOWN } else { 1.0 };
+        // Leafless stems in winter or the dry season rest deeply.
+        let stem_rest = if (temp < 4.0 || rest == Rest::Dry) && self.leaf_count() == 0 { 0.25 } else { dormancy };
 
         // 1. Leaves: earn, pay upkeep, age.
         let resist_ref = 2.5e-1;
@@ -374,6 +384,20 @@ impl Plant {
                     harm += 0.06;
                 }
                 l.health = (l.health - harm + if harm == 0.0 { 0.01 } else { 0.0 }).clamp(0.0, 1.0);
+            }
+        }
+        // Drought-deciduous: a plant with short-lived leaves drops them through the dry season,
+        // taking back part of the sugar first (like autumn leaf fall). Long-lived leaves stay and
+        // the plant manages its water with stomata and roots.
+        if rest == Rest::Dry && self.traits.leaf_life < DECIDUOUS_BELOW {
+            for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+                if let Some(l) = &mut ph.leaf {
+                    if rng.random::<f32>() < DRY_LEAF_FALL_RATE {
+                        self.root_sugar += l.area * LEAF_COST_PER_M2 * 0.25;
+                        self.litter -= l.area * LEAF_COST_PER_M2 * 0.25; // the dropped leaf below counts its full cost
+                        l.health = 0.0;
+                    }
+                }
             }
         }
         // Drop dead leaves; take back half their nitrogen.
@@ -475,8 +499,9 @@ impl Plant {
             .iter()
             .map(|p| if p.dead { 1.0 } else { 0.02 + p.stem_mass_c(density) * 0.3 + p.leaf.as_ref().map(|l| l.area * 8.0).unwrap_or(0.0) })
             .collect();
-        // Root node at index n. In autumn the roots become a strong sink: sugar is stored for winter.
-        let store = if self.short_days { 5.0 } else { 1.0 };
+        // Root node at index n. In autumn and in the dry season the roots become a strong sink:
+        // sugar is stored for the rest.
+        let store = if self.rest != Rest::None { 5.0 } else { 1.0 };
         size.push((0.1 + self.root_mass * 0.8) * store);
         let mut sugar: Vec<f32> = self.phytomers.iter().map(|p| p.sugar.max(0.0)).collect();
         sugar.push(self.root_sugar.max(0.0));
@@ -513,8 +538,8 @@ impl Plant {
         let density = t.wood_density;
         let shoot_drive = (2.0 - 2.0 * self.root_priority).clamp(0.2, 2.0);
         let n_now = self.phytomers.len();
-        // Thrift: when the stored sugar is below half the winter need, new shoots come slowly.
-        let thrift = if self.root_sugar < self.winter_need() * 0.5 { 0.35 } else { 1.0 };
+        // Thrift: when the stored sugar is below half of what the coming rest needs, new shoots come slowly.
+        let thrift = if self.root_sugar < self.rest_need() * 0.5 { 0.35 } else { 1.0 };
 
         // Leaf expansion and internode elongation.
         for i in 0..n_now {
@@ -970,6 +995,24 @@ impl Plant {
         150.0 * (stems * 0.003 * 0.25 * 0.3 + self.root_mass * 0.012 * 0.5 * 0.3) + 0.5 + self.living().count() as f32 * 0.004
     }
 
+    /// Sugar the plant will need to get through a dry season of `days` at rest (rough estimate),
+    /// g C. It is warm, so stems and roots keep breathing much faster than in winter, even slowed.
+    pub fn aestivation_need(&self, days: f32) -> f32 {
+        let density = self.traits.wood_density;
+        let stems: f32 = self.living().map(|(_, p)| p.stem_mass_c(density) * 0.25).sum();
+        // About 27 C: upkeep 1.6x that at 20 C, slowed by aestivation.
+        let warm = respiration(1.0, 27.0, 1.0) * AESTIVATION_SLOWDOWN;
+        days * warm * (stems * 0.003 * 0.5 + self.root_mass * 0.012) * 0.5 + 0.5 + self.living().count() as f32 * 0.004
+    }
+
+    /// Sugar needed for the coming rest of this plant's biome: the winter or the dry season.
+    pub fn rest_need(&self) -> f32 {
+        match self.season_rest.kind {
+            Rest::Dry => self.aestivation_need(self.season_rest.days),
+            _ => self.winter_need(),
+        }
+    }
+
     /// Player action: wake or pinch a dormant axillary bud.
     pub fn toggle_bud(&mut self, i: usize) -> Option<&'static str> {
         let ph = self.phytomers.get_mut(i)?;
@@ -1015,7 +1058,7 @@ mod tests {
             p.compute_demand(&soil, 1.0, 20.0);
             let w = p.water_demand;
             let n = p.n_demand;
-            p.step(w, n, 35.0, 20.0, false, &mut rng, &field);
+            p.step(w, n, 35.0, 20.0, Rest::None, &mut rng, &field);
         }
         assert!(p.alive);
         assert!(p.living().count() > 5, "phytomers {}", p.living().count());
@@ -1034,7 +1077,7 @@ mod tests {
             p.compute_demand(&soil, 1.0, 20.0);
             let w = p.water_demand;
             let n = p.n_demand;
-            p.step(w, n, 0.0, 20.0, false, &mut rng, &field);
+            p.step(w, n, 0.0, 20.0, Rest::None, &mut rng, &field);
         }
         assert!(!p.alive || p.leaf_count() == 0);
     }

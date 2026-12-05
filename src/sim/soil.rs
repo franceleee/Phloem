@@ -3,13 +3,14 @@
 //! Every cell layer holds water (mm) and mineral nitrogen (g/m2). Texture (from noise) sets how
 //! much water a layer can hold; rocks hold none. Water infiltrates from rain, percolates down,
 //! evaporates from the top, and diffuses sideways between neighbouring cells.
+//! What the strata hold and how fast they weather comes from the biome (`biome::SoilParams`).
 
+use super::biome::{SoilParams, WOODLAND};
 use noise::{NoiseFn, Perlin};
 
 pub const LAYERS: usize = 4;
-/// Thickness of each stratum in metres (topsoil, subsoil, clay, deep).
+/// Thickness of each stratum in metres. Their names come from the biome.
 pub const LAYER_DEPTH: [f32; LAYERS] = [0.2, 0.3, 0.4, 0.6];
-pub const LAYER_NAMES: [&str; LAYERS] = ["Topsoil", "Subsoil", "Clay", "Deep"];
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Soil {
@@ -31,7 +32,12 @@ pub struct Soil {
 }
 
 impl Soil {
+    /// The woodland's soil.
     pub fn generate(nx: usize, nz: usize, cell: f32, seed: u32) -> Self {
+        Self::generate_with(nx, nz, cell, seed, &WOODLAND.soil)
+    }
+
+    pub fn generate_with(nx: usize, nz: usize, cell: f32, seed: u32, sp: &SoilParams) -> Self {
         let tex = Perlin::new(seed);
         let fert = Perlin::new(seed.wrapping_add(17));
         let rocky = Perlin::new(seed.wrapping_add(33));
@@ -55,31 +61,20 @@ impl Soil {
                 let t = (tex.get([fx, fz]) as f32 * 0.5 + 0.5).clamp(0.0, 1.0); // 0 sandy .. 1 loamy
                 let f = (fert.get([fx * 0.8, fz * 0.8]) as f32 * 0.5 + 0.5).clamp(0.0, 1.0);
                 let r = rocky.get([x as f64 * 0.23, z as f64 * 0.23]) as f32;
-                s.rock[i] = r > 0.42;
+                s.rock[i] = r > sp.rock_above;
                 s.height[i] = hill.get([x as f64 * 0.05, z as f64 * 0.05]) as f32 * 0.25;
                 for l in 0..LAYERS {
-                    // mm of plant-available water per metre of soil: sand ~70, loam ~170, clay ~150.
-                    let per_m = match l {
-                        0 => 80.0 + 110.0 * t,
-                        1 => 70.0 + 100.0 * t,
-                        2 => 140.0,
-                        _ => 90.0,
-                    };
+                    // mm of plant-available water per metre of soil (woodland: sand ~70, loam ~170, clay ~150).
+                    let per_m = sp.water_per_m[l].0 + sp.water_per_m[l].1 * t;
                     let mut cap = per_m * LAYER_DEPTH[l];
                     if s.rock[i] && l < 2 {
                         cap *= 0.1;
                     }
                     s.capacity[i][l] = cap;
                     s.water[i][l] = cap * 0.7;
-                    let n_l = match l {
-                        0 => 4.0 + 8.0 * f,
-                        1 => 2.0 + 3.0 * f,
-                        2 => 1.0,
-                        _ => 0.4,
-                    };
-                    s.nitrogen[i][l] = n_l;
+                    s.nitrogen[i][l] = sp.nitrogen[l].0 + sp.nitrogen[l].1 * f;
                 }
-                s.organic[i] = 150.0 + 250.0 * f;
+                s.organic[i] = sp.organic.0 + sp.organic.1 * f;
             }
         }
         s
@@ -131,7 +126,7 @@ impl Soil {
     }
 
     /// One day of soil processes. `ground_light` is the fraction of open sky reaching the ground per cell.
-    pub fn step(&mut self, rain: f32, temp: f32, vpd: f32, ground_light: &[f32]) {
+    pub fn step(&mut self, rain: f32, temp: f32, vpd: f32, ground_light: &[f32], sp: &SoilParams) {
         let n = self.nx * self.nz;
         for i in 0..n {
             // Rain infiltrates and percolates down; what the deepest layer cannot hold drains away.
@@ -144,7 +139,7 @@ impl Soil {
                     incoming = *w - cap;
                     *w = cap;
                     // Drainage leaches a little nitrogen downward.
-                    let leach = (self.nitrogen[i][l] * 0.02 * (incoming / 20.0).min(1.0)).max(0.0);
+                    let leach = (self.nitrogen[i][l] * 0.02 * sp.leaching * (incoming / 20.0).min(1.0)).clamp(0.0, self.nitrogen[i][l].max(0.0) * 0.5);
                     self.nitrogen[i][l] -= leach;
                     if l + 1 < LAYERS {
                         self.nitrogen[i][l + 1] += leach;
@@ -169,7 +164,7 @@ impl Soil {
             // Mineralization: organic matter releases nitrogen when warm and moist.
             if temp > 2.0 {
                 let moist = self.water[i][0] / self.capacity[i][0].max(0.01);
-                let rate = 0.00012 * ((temp - 2.0) / 20.0).min(1.5) * moist;
+                let rate = 0.00012 * sp.mineralization * ((temp - 2.0) / 20.0).min(1.5) * moist;
                 let rel = self.organic[i] * rate;
                 self.organic[i] -= rel;
                 self.nitrogen[i][0] += rel;
@@ -320,7 +315,7 @@ mod tests {
         for w in &mut s.water {
             *w = [0.0; LAYERS];
         }
-        s.step(30.0, 15.0, 0.5, &vec![1.0; 64]);
+        s.step(30.0, 15.0, 0.5, &vec![1.0; 64], &WOODLAND.soil);
         let i = s.idx(4, 4);
         assert!(s.water[i][0] > 0.0);
         for l in 0..LAYERS {

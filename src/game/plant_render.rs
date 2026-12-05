@@ -260,9 +260,9 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
         }
 
         // The growing tip: a fresh green point while it grows, a brown shrivelled one when it has
-        // gone hungry for days, a fat red-brown winter bud once the days are short.
+        // gone hungry for days, a fat red-brown resting bud once the days are short or the dry season comes.
         if ph.tip {
-            let (col, len, fat) = tip_look(ph.starved, p.short_days);
+            let (col, len, fat) = tip_look(ph.starved, p.rest != crate::sim::biome::Rest::None);
             let base_r = r * fat;
             let tip = b + axis * (r * len).max(0.006);
             let cl = lin(col);
@@ -313,8 +313,8 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
 }
 
 /// Colour, length and width (in stem radii) of a shoot tip.
-fn tip_look(starved: f32, short_days: bool) -> (Color, f32, f32) {
-    if short_days {
+fn tip_look(starved: f32, resting: bool) -> (Color, f32, f32) {
+    if resting {
         (pal::WINTER_BUD, 4.5, 1.25)
     } else if starved >= 3.0 {
         (pal::TIP_STARVED, 2.5, 0.8)

@@ -264,9 +264,13 @@ fn sync_rivals(
                     _ => mix(col, pal::LEAF_DEAD, 0.7),
                 };
                 let deciduous = d == 1;
-                // The rainforest look is evergreen all year.
-                let season = if rf { Season::Summer } else { c.season() };
-                col = match season {
+                // Rainforest: drought-deciduous crowns yellow and drop in the dry season and
+                // flush pale when the rains return; evergreen ones only dull a little.
+                col = match c.season() {
+                    Season::Dry if deciduous => mix(col, pal::RF_DRY_CROWN, (t * 2.5).min(1.0)),
+                    Season::Dry => mix(col, pal::LEAF_DRY, 0.15 + 0.15 * t),
+                    Season::Wet if deciduous => mix(pal::RF_FLUSH, col, (t * 5.0).min(1.0)),
+                    Season::Wet => col,
                     Season::Autumn if deciduous => mix(col, Color::srgb(0.85, 0.42, 0.12), (t * 1.2).min(1.0) * (0.55 + 0.45 * h as f32 / HUES as f32)),
                     Season::Autumn => mix(col, Color::srgb(0.20, 0.32, 0.18), t * 0.25),
                     Season::Winter if deciduous => BARE,
@@ -286,7 +290,7 @@ fn sync_rivals(
     for r in w.rivals.iter().filter(|r| r.alive) {
         alive_ids.insert(r.id);
         let ground = w.soil.ground_height(r.x, r.z);
-        let (ct, tt) = transforms(r, ground, if rf { 1.0 } else { leafiness(r) });
+        let (ct, tt) = transforms(r, ground, leafiness(r));
         let mat = assets.crown_mats[mat_index(r)].clone();
         match assets.shown.get(&r.id) {
             Some(&(ce, te)) => {

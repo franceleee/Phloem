@@ -414,6 +414,19 @@ fn season_grass(sim: &Sim) -> Color {
         Season::Summer => mix(spring, summer, t),
         Season::Autumn => mix(summer, autumn, t),
         Season::Winter => mix(autumn, winter, (t * 3.0).min(1.0)),
+        Season::Wet => summer,
+        Season::Dry => mix(summer, autumn, t),
+    }
+}
+
+/// How far the dry season has browned the rainforest floor (0..1): it builds over the first half
+/// of the dry season and is gone soon after the rains return.
+pub fn rf_dry_look(sim: &Sim) -> f32 {
+    let c = &sim.0.climate;
+    match c.season() {
+        Season::Dry => (c.season_progress() * 2.0).min(1.0),
+        Season::Wet => (1.0 - c.season_progress() * 10.0).max(0.0),
+        _ => 0.0,
     }
 }
 
@@ -467,7 +480,8 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
     let half = GRID as f32 * CELL * 0.5;
     // Rainforest look: dark green floor all year, red soil where bare, plenty of litter.
     let grass = if rf { pal::FOREST_FLOOR } else { season_grass(sim) };
-    let fall = if rf { 0.8 } else { leaf_fall(sim) };
+    let fall = leaf_fall(sim);
+    let dry_look = if rf { rf_dry_look(sim) } else { 0.0 };
     // Where plants actually dropped their leaves and wood (the soil's organic matter), more litter lies.
     let mean_org = (s.organic.iter().sum::<f32>() / s.organic.len().max(1) as f32).max(1e-3);
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
@@ -486,6 +500,9 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
                 let mut f = mix(pal::FOREST_FLOOR, pal::MOSS, shade * 0.5);
                 f = mix(f, pal::LATERITE, ((1.0 - shade) - 0.6).max(0.0) * 0.5);
                 f = mix(f, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);
+                // The dry season browns the floor, most in the open and where the topsoil is dry.
+                let dry = (dry_look * (0.55 + 0.45 * (1.0 - shade)) + dryness(moist) * 0.5).min(1.0);
+                f = mix(f, pal::RF_DRY_FLOOR, dry * 0.8);
                 base = if s.rock[i] { mix(f, pal::ROCK_DARK, 0.45) } else { f };
             }
             if mode == MapMode::Normal && !rf && snow < 0.3 {
@@ -534,7 +551,8 @@ pub fn frost_amount(temp_min: f32) -> f32 {
 }
 
 /// How much of the year's leaf fall is still lying on the ground (0..1): builds up through autumn,
-/// stays over winter, rots away through spring and summer.
+/// stays over winter, rots away through spring and summer. In the rainforest there is always
+/// plenty; it piles up through the dry season and rots fast once the rains are back.
 fn leaf_fall(sim: &Sim) -> f32 {
     let c = &sim.0.climate;
     let t = c.season_progress();
@@ -543,6 +561,8 @@ fn leaf_fall(sim: &Sim) -> f32 {
         Season::Winter => 1.0,
         Season::Spring => 1.0 - 0.6 * t,
         Season::Summer => 0.4 - 0.15 * t,
+        Season::Dry => 0.6 + 0.4 * (t * 1.5).min(1.0),
+        Season::Wet => (1.0 - 2.0 * t).max(0.6),
     }
 }
 
@@ -815,9 +835,10 @@ fn tint_ground_cover(
     }
     *first = true;
     let (tones, grass, k_mix) = if rf { (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2) } else { (pal::TUFTS, season_grass(&sim), 0.55) };
+    let dry = if rf { rf_dry_look(&sim) * 0.7 } else { 0.0 };
     for (k, h) in cover.mats.iter().enumerate() {
         if let Some(mut m) = mats.get_mut(h) {
-            m.base_color = mix(tones[k], grass, k_mix);
+            m.base_color = mix(mix(tones[k], grass, k_mix), pal::RF_DRY_TUFTS, dry);
         }
     }
 }

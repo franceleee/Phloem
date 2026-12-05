@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use phloem::game::{run, RunMode};
+use phloem::sim::biome::Biome;
 
 /// Let a windowed program print to the terminal that started it (when not already piped).
 #[cfg(windows)]
@@ -35,16 +36,28 @@ fn main() {
     let mut seed: u64 = 0;
     let mut autopilot = false;
     let mut smoke_saves: Option<String> = None;
+    let mut biome = Biome::Woodland;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "--smoke-test" => {
                 if !matches!(mode, RunMode::Smoke { .. }) {
-                    mode = RunMode::Smoke { shots: None, saves: None };
+                    mode = RunMode::Smoke { shots: None, saves: None, biome: Biome::Woodland };
                 }
             }
             "--shots" => {
-                mode = RunMode::Smoke { shots: args.get(i + 1).cloned(), saves: None };
+                mode = RunMode::Smoke { shots: args.get(i + 1).cloned(), saves: None, biome: Biome::Woodland };
+                i += 1;
+            }
+            "--biome" => {
+                let name = args.get(i + 1).map(|s| s.to_lowercase()).unwrap_or_default();
+                match Biome::ALL.iter().find(|b| b.name().to_lowercase() == name) {
+                    Some(b) => biome = *b,
+                    None => {
+                        eprintln!("Unknown biome: {name} (woodland or rainforest)");
+                        std::process::exit(2);
+                    }
+                }
                 i += 1;
             }
             "--saves" => {
@@ -53,7 +66,7 @@ fn main() {
             }
             "--sim-days" => {
                 let days = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(365);
-                mode = RunMode::Headless { days, autopilot: false };
+                mode = RunMode::Headless { days, autopilot: false, biome: Biome::Woodland };
                 i += 1;
             }
             "--autopilot" => autopilot = true,
@@ -62,7 +75,8 @@ fn main() {
                 i += 1;
             }
             "--help" | "-h" => {
-                println!("phloem [--seed N] [--smoke-test [--shots DIR] [--saves DIR]] [--sim-days N [--autopilot]]");
+                println!("phloem [--seed N] [--biome woodland|rainforest] [--smoke-test [--shots DIR] [--saves DIR]] [--sim-days N [--autopilot]]");
+                println!("  --biome B      with --smoke-test or --sim-days: start in this biome (default woodland)");
                 println!("  --smoke-test   run hidden off-screen, simulate ~2 years, print a report, exit 0 if healthy");
                 println!("  --saves DIR    with --smoke-test: save there on exit; if a game is there, continue it first");
                 println!("  --sim-days N   run the simulation only (no window) for N days and print a summary");
@@ -76,11 +90,13 @@ fn main() {
         }
         i += 1;
     }
-    if let RunMode::Headless { autopilot: a, .. } = &mut mode {
+    if let RunMode::Headless { autopilot: a, biome: b, .. } = &mut mode {
         *a = autopilot;
+        *b = biome;
     }
-    if let RunMode::Smoke { saves, .. } = &mut mode {
+    if let RunMode::Smoke { saves, biome: b, .. } = &mut mode {
         *saves = smoke_saves;
+        *b = biome;
     }
     if seed == 0 {
         seed = std::time::SystemTime::now()

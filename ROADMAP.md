@@ -55,8 +55,22 @@ From Franz's first play: he was lost on entering the game.
 - [x] Art pass (palette, leaf shapes, bark, ground), grass sway, dew and pollen particles
 - [x] Leaf sway on your own plant (0.0.9)
 
-## 0.0.10: Real winter and manual saves (current)
+## 0.0.10: Real winter and manual saves
 - [x] Deciduous rivals drop their leaves; better autopilot; Save as with manual saves
+
+## 0.0.11 to 0.0.14: Art
+- [x] Wildflowers, rain and snow, mushrooms, butterflies, fireflies, branching trees, puddles, mist, birds; the rainforest art (Gaea look switch); bare winter trees
+
+## 0.0.15: Rainforest biome (current)
+- [x] Biomes as data (climate, soil, species pool, events); the place is chosen on the seed screen (Woodland or Rainforest); old saves load as Woodland
+- [x] Rainforest climate: about 5 degrees from the equator, 12 h days, warm, no frost; one dry season of about three months that ends when the rains return
+- [x] Rest cue for plants (none, cold, dry): aestivation in the dry season, drought-deciduous leaves, a store warning before the dry season, an autopilot that knows the dry season
+- [x] Laterite soil, mostly evergreen neighbours, Late rains and Early rains, dry-season look; the Gaea switch turns a game into a rainforest
+- [x] DNA strings tolerate future genes; seeds come from a separate source (ready for fixed species later)
+
+## Later: Rainforest growth forms
+- Lianas, creeping figs, epiphytes, carnivorous plants as new growth forms (rivals first, then perhaps as the player's plant)
+- Choosing the player's plant or character (fixed species, mixed sources)
 
 ## Next: Feel and look, continued
 - Concept art and textures from Gemini
@@ -87,6 +101,6 @@ From Franz's first play: he was lost on entering the game.
 - Crop and coconut imperialism
 
 ## 0.5: The world
-- Multiple biomes
+- More biomes (desert, alpine, wetland)
 - Music system (generative arrangement of a human-made theme)
 - Vegetable Garden beginner mode with the Gardener NPC

@@ -34,7 +34,7 @@ This file is the yardstick. Every feature is checked against it.
 ## 5. The plant is the dashboard
 - State is read from the plant first: drooping = water stress, yellowing = nitrogen shortage, pale/stretched = shade.
 - Detail on demand: hover a leaf for its balance; a ledger for whole-plant flows; EU4-style **map modes** (light, moisture, nitrogen, root claims, rival influence).
-- Systems are revealed when they matter (first winter → frost and storage; first tall rival → canopy war; roots meet fungi → diplomacy).
+- Systems are revealed when they matter (first winter → frost and storage; first dry season → aestivation and storage; first tall rival → canopy war; roots meet fungi → diplomacy).
 
 ## 6. Pacing (EU4-like)
 - 1 tick = 1 in-game day. Pause plus speeds 1-5. Normal speed (3) is about 2 s per day, about 12 minutes per in-game year.
@@ -43,7 +43,8 @@ This file is the yardstick. Every feature is checked against it.
 - All numbers are starting points for tuning.
 
 ## 7. Look and sound
-- **Lush first.** You are one plant in a crowded, living place: dense ground cover, rivals on every side, canopy overhead. The starting world is a temperate woodland edge; other biomes (desert, tropical, alpine, wetland) come later and are designed with this in mind (biome = climate + soil + species pool).
+- **Lush first.** You are one plant in a crowded, living place: dense ground cover, rivals on every side, canopy overhead. The player picks the biome when starting a new game, on the seed screen: a temperate woodland edge or a lowland tropical rainforest. A biome is data (climate + soil + species pool + events), so more (desert, alpine, wetland) can join as new table rows.
+- **Rainforest (0.0.15).** Warm all year (24-30 C), 12-hour days, no frost. Its hard time is one dry season of about three months, not winter: plants aestivate (rest through the drought on stored sugar) and drought-deciduous neighbours drop their leaves. The soil is thin laterite; the nitrogen sits in the litter. Climbing and odd growth forms (lianas, creeping figs, epiphytes, carnivorous plants) come later; the rival species list and the seed source are open lists so they can join without rework.
 - Stylized low-poly, soft palette: a diorama or terrarium, not photorealism.
 - Warm mornings, golden afternoons, blue nights, gentle seasons. Small life: sway, dew, pollen in light.
 - Music: one distinctive, pleasant earworm theme, arranged generatively from game state (time of day picks instruments, season picks key and mood, plant health adds or thins layers) so it never repeats exactly. The theme itself is human-made or licensed.
@@ -58,7 +59,8 @@ This file is the yardstick. Every feature is checked against it.
 - Damage is capped. No event kills the plant outright; storms take at most a modest share of branches, aphids at most a tenth of a day's sugar.
 - How much it hurts depends on the player's choices: roots, stomata, stem thickness, pruning, stored sugar. A plant fails from its own management, not from dice.
 - Some events are opportunities: soaking rain, a storm toppling the rival that shaded you.
-- In autumn the game warns when stores look too thin for winter, while there is still time to act.
+- In autumn the game warns when stores look too thin for winter, while there is still time to act. In the rainforest the same warning comes before the dry season.
+- The rainforest has no frost. Its surprises follow the dry season: heat waves inside it, rains that come early or late, and storms and aphids at any time of year.
 
 ## 10. Progression: the game grows up with the plant
 - **Early (seedling):** survival basics. Light, water, nitrogen, stomata, which buds to grow. Every leaf matters.
@@ -85,4 +87,4 @@ Keep these when changing the game:
 - The core loop works: growth versus sugar versus water. Players find out by playing that low nitrogen means focusing on roots.
 
 ## 13. Later systems (not in 0.0.1)
-Frost stress, allometric stem buckling, broken branches and leaf wear, self-thinning, mycorrhizal broker networks, allelopathy, parasitic espionage, pest recruitment and mercenary ants, floral deception, nitrogen fixation, crop and coconut imperialism, multiple biomes, Vegetable Garden beginner mode with a Gardener NPC, music system.
+Frost stress, allometric stem buckling, broken branches and leaf wear, self-thinning, mycorrhizal broker networks, allelopathy, parasitic espionage, pest recruitment and mercenary ants, floral deception, nitrogen fixation, crop and coconut imperialism, more biomes (desert, alpine, wetland) and rainforest growth forms (lianas, creeping figs, epiphytes, carnivorous plants), Vegetable Garden beginner mode with a Gardener NPC, music system.

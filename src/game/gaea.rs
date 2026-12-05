@@ -1,9 +1,11 @@
 //! Gaea mode: a developer panel to switch the game's systems on and off and nudge things while
-//! testing. Gaea button in the top bar or F2. Nothing here is saved; every switch starts on.
+//! testing. Gaea button in the top bar or F2. Nothing here is saved and every switch starts on,
+//! except Rainforest: it changes the game's biome, which is saved with the game.
 
 use super::scene::ramp;
 use super::widgets::*;
 use super::{DayTicked, Phase, Sim};
+use crate::sim::biome::Biome;
 use crate::sim::events::HazardKind;
 use bevy::prelude::*;
 
@@ -11,7 +13,7 @@ pub struct GaeaPlugin;
 
 impl Plugin for GaeaPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GaeaView>().add_systems(Update, (gaea_input, gaea_rebuild.after(gaea_input), gaea_looks, light_grid));
+        app.init_resource::<GaeaView>().add_systems(Update, (gaea_input, follow_biome.after(gaea_input), gaea_rebuild.after(gaea_input), gaea_looks, light_grid));
     }
 }
 
@@ -23,7 +25,7 @@ pub struct GaeaView {
     pub noon: bool,
     /// Draw the shared light grid: every cell holding leaves, coloured by its light.
     pub light_grid: bool,
-    /// Draw the world with the rainforest assets (look only; the simulation is unchanged).
+    /// The world is drawn with the rainforest assets. Follows the game's biome (`follow_biome`).
     pub rainforest: bool,
     dirty: bool,
     grid: Vec<(Vec3, f32)>,
@@ -33,13 +35,15 @@ pub struct GaeaView {
 #[derive(Component)]
 struct GaeaPanel;
 
-pub const EVENTS: [(HazardKind, &str); 6] = [
+pub const EVENTS: [(HazardKind, &str); 8] = [
     (HazardKind::DrySpell, "Dry spell"),
     (HazardKind::HeatWave, "Heat wave"),
     (HazardKind::LateFrost, "Late frost"),
     (HazardKind::Storm, "Storm"),
     (HazardKind::Aphids, "Aphids"),
     (HazardKind::SoakingRain, "Soaking rain"),
+    (HazardKind::LateRains, "Late rains"),
+    (HazardKind::EarlyRains, "Early rains"),
 ];
 
 /// Switch names and tooltips, by index (GaeaToggle).
@@ -50,7 +54,7 @@ const SWITCHES: [(&str, &str); 7] = [
     ("Seasons", "The calendar moves through the year. Off: the day of the year stays where it is (weather and sun stay seasonal)."),
     ("Always noon", "The sun stays at noon, for looking at things. The simulation is not changed."),
     ("Light grid", "Draws the shared light grid: each cell holding leaves, dark purple for deep shade to yellow for full sun."),
-    ("Rainforest look", "Draws the world with the rainforest art: palms, tree ferns, giant canopy trees with lianas, big-leaved herbs, red soil. Only the look changes; the climate and plants are still the woodland's."),
+    ("Rainforest", "Turns this game into a rainforest game: from tomorrow the climate (warm, a wet and a dry season), the events and how the soil weathers are the rainforest's, and it is drawn with the rainforest art. The plants and soil layers already there stay. Off: back to the woodland. Saved with the game."),
 ];
 
 fn switch(sim: &Sim, view: &GaeaView, i: usize) -> bool {
@@ -62,7 +66,15 @@ fn switch(sim: &Sim, view: &GaeaView, i: usize) -> bool {
         3 => g.seasons,
         4 => view.noon,
         5 => view.light_grid,
-        _ => view.rainforest,
+        _ => sim.0.biome() == Biome::Rainforest,
+    }
+}
+
+/// The rainforest look follows the game's biome (a new game, a loaded game, or the Gaea switch).
+fn follow_biome(sim: Res<Sim>, mut view: ResMut<GaeaView>) {
+    let rf = sim.0.biome() == Biome::Rainforest;
+    if view.rainforest != rf {
+        view.rainforest = rf;
     }
 }
 
@@ -83,7 +95,10 @@ fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: M
                         view.light_grid = !view.light_grid;
                         view.grid_stale = true;
                     }
-                    _ => view.rainforest = !view.rainforest,
+                    _ => {
+                        let to = if sim.0.biome() == Biome::Rainforest { Biome::Woodland } else { Biome::Rainforest };
+                        sim.0.set_biome(to);
+                    }
                 }
             }
             Action::GaeaFill(i) => match i {
@@ -148,7 +163,7 @@ fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<E
             section(p, "Your plant");
             p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
                 row.spawn(button("Fill water", Action::GaeaFill(0), "Fill water\nFills every soil layer with water and tops up your plant's water."));
-                row.spawn(button("Fill sugar", Action::GaeaFill(1), "Fill sugar\nFills your plant's stored sugar: enough for the meter and for winter."));
+                row.spawn(button("Fill sugar", Action::GaeaFill(1), "Fill sugar\nFills your plant's stored sugar: enough for the meter and for the coming winter or dry season."));
                 row.spawn(button("Fill nitrogen", Action::GaeaFill(2), "Fill nitrogen\nGives your plant the nitrogen its leaves need."));
             });
             section(p, "Faster speeds");

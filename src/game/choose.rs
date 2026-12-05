@@ -8,6 +8,7 @@ use super::widgets::*;
 use super::saves::{self, CurrentGame, Listed, SaveDir, WorldGen};
 use super::{Clock, CrashNote, HomeRequest, Phase, Sim, Toast, DAY_SECONDS, MORNING};
 use crate::files;
+use crate::sim::biome::Biome;
 use crate::sim::dna::Dna;
 use crate::sim::plant::Plant;
 use crate::sim::preview::{grow_preview, PREVIEW_DAYS};
@@ -47,6 +48,8 @@ pub struct ChooseState {
     manual: Vec<(u64, String, std::path::PathBuf)>,
     /// A manual save whose Delete was clicked once; the second click deletes it.
     confirm_delete: Option<usize>,
+    /// The biome the new game starts in.
+    pub biome: Biome,
 }
 
 #[derive(Component)]
@@ -65,9 +68,9 @@ const ABOVE_SHARE: f32 = 0.66;
 
 fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = sim.0.seed_offers(0);
-    let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS)).collect();
+    let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome() });
 }
 
 impl ChooseState {
@@ -144,6 +147,13 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     row.spawn((Text::new("Choose your seed"), font(TYPE_FIGURE), TextColor(TEXT)));
                     row.spawn(Node { flex_grow: 1.0, ..default() });
                     row.spawn((Text::new(format!("Version {}", env!("CARGO_PKG_VERSION"))), font(TYPE_BODY), TextColor(MUTED)));
+                });
+                // Where the new game is: one button per biome, the chosen one lit.
+                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                    row.spawn((Text::new("Place"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
+                    for (i, b) in Biome::ALL.iter().enumerate() {
+                        row.spawn(gbutton(b.name(), Action::Biome(i)));
+                    }
                 });
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
                     for (i, dna) in st.offers.iter().enumerate() {
@@ -449,6 +459,12 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                     b.on = st.kept[i];
                 }
             }
+            Action::Biome(i) => {
+                let on = Biome::ALL.get(i) == Some(&st.biome);
+                if b.on != on {
+                    b.on = on;
+                }
+            }
             Action::Reroll => {
                 let any = st.kept.iter().any(|k| !k);
                 if b.enabled != any {
@@ -505,7 +521,7 @@ fn actions(
                 let fresh = sim.0.seed_offers(st.round);
                 for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                     if !st.kept[i] {
-                        st.previews[i] = grow_preview(&dna, PREVIEW_DAYS);
+                        st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
                         st.offers[i] = dna;
                     }
                 }
@@ -516,6 +532,21 @@ fn actions(
             }
             Action::KeepSeed(i) => {
                 st.kept[i] = !st.kept[i];
+            }
+            Action::Biome(i) => {
+                let Some(&biome) = Biome::ALL.get(i) else { continue };
+                if biome != sim.0.biome() {
+                    // A new world in that biome, from the same seed: the same seeds stay on offer,
+                    // their previews grow in the new biome's weather.
+                    let autopilot = sim.0.autopilot;
+                    sim.0 = crate::sim::World::new_in(sim.0.seed, biome);
+                    sim.0.autopilot = autopilot;
+                    world_gen.0 += 1;
+                    st.biome = biome;
+                    let previews = st.offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, biome)).collect();
+                    st.previews = previews;
+                    st.dirty = true;
+                }
             }
             Action::Load => {
                 st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();

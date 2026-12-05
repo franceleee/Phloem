@@ -6,7 +6,10 @@
 //! - How much an event hurts depends on the player's own choices (roots, stomata, stem
 //!   thickness, pruning, stored sugar). Plants fail from their own management, not from dice.
 //! - Some events are opportunities (soaking rain, a storm toppling a rival that shaded you).
+//!
+//! Which events can come, and when, is part of the biome (`biome::BiomeParams::events`).
 
+use super::biome::EventRule;
 use rand::Rng;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +20,10 @@ pub enum HazardKind {
     Storm,
     Aphids,
     SoakingRain,
+    /// Biomes with a dry season: the rains come late and the dry season goes on.
+    LateRains,
+    /// Biomes with a dry season: the rains come early and end the dry season.
+    EarlyRains,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -43,6 +50,8 @@ impl Hazard {
             HazardKind::Storm => format!("Forecast: a windstorm {lead}. Long limbs on thin stems may snap; pruning lanky branches lowers the risk."),
             HazardKind::Aphids => format!("Ants are farming aphids nearby. Expect them on your juiciest young tips {lead}; pruning infested shoots stops the spread."),
             HazardKind::SoakingRain => format!("Forecast: soaking rain {lead}. A good time to grow."),
+            HazardKind::LateRains => format!("Forecast: the rains are late this year. The dry season will last about {} days longer. Stored sugar carries a resting plant; partly closed stomata save water.", self.days),
+            HazardKind::EarlyRains => format!("Forecast: early rains {lead}. They can end the dry season early, and growth starts again with them."),
         }
     }
 }
@@ -56,6 +65,8 @@ pub fn make(kind: HazardKind, rng: &mut impl Rng) -> (u32, f32) {
         HazardKind::Storm => (1, rng.random_range(0.6..1.4)),
         HazardKind::Aphids => (rng.random_range(12..25), rng.random_range(2.0..5.0)),
         HazardKind::SoakingRain => (rng.random_range(2..4), rng.random_range(15.0..30.0)),
+        HazardKind::LateRains => (rng.random_range(12..25), 1.0),
+        HazardKind::EarlyRains => (rng.random_range(3..6), rng.random_range(18.0..32.0)),
     }
 }
 
@@ -67,8 +78,9 @@ pub struct Hazards {
 }
 
 impl Hazards {
-    /// Maybe schedule the next event. Returns the forecast text when one is announced.
-    pub fn roll(&mut self, day: u32, doy: u32, rng: &mut impl Rng, weather: bool, pests: bool) -> Option<String> {
+    /// Maybe schedule the next event from the biome's rules. Returns the forecast text when one is announced.
+    #[allow(clippy::too_many_arguments)]
+    pub fn roll(&mut self, day: u32, doy: u32, dry_season: bool, rules: &[EventRule], rng: &mut impl Rng, weather: bool, pests: bool) -> Option<String> {
         if self.cooldown > 0 {
             self.cooldown -= 1;
             return None;
@@ -76,19 +88,7 @@ impl Hazards {
         if day < 25 || self.upcoming.is_some() || self.current.is_some() || rng.random::<f32>() > 0.05 {
             return None;
         }
-        let mut options: Vec<HazardKind> = Vec::new();
-        if (85..=130).contains(&doy) {
-            options.push(HazardKind::LateFrost);
-        }
-        if (150..=250).contains(&doy) {
-            options.extend([HazardKind::DrySpell, HazardKind::HeatWave]);
-        }
-        if (120..=230).contains(&doy) {
-            options.push(HazardKind::Aphids);
-        }
-        if (90..=330).contains(&doy) {
-            options.extend([HazardKind::Storm, HazardKind::SoakingRain]);
-        }
+        let mut options: Vec<HazardKind> = rules.iter().filter(|r| r.fits(doy, dry_season)).map(|r| r.kind).collect();
         options.retain(|k| if *k == HazardKind::Aphids { pests } else { weather });
         if options.is_empty() {
             return None;
