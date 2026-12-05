@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.12: version shown
+Franz asked how to tell which version he is on. Done in a git worktree (E:\dev\Programs\Phloem-v12) from origin/0.0.11, because another session had uncommitted graphics work in the main folder (Franz OK'd working around it).
+- Window title: "Phloem <version>". Seed screen: muted "Version <version>" at the right of the title.
+- What's new 0.0.12. Cargo version 0.0.12.
+
+### Checked
+- `cargo build` no warnings; `cargo test --lib` 38 passed; smoke SMOKE OK; seed-screen screenshot shows "Version 0.0.12".
+
 ## 2026-12-05 [Claude], branch 0.0.11: art assets
 - Rival crowns by kind (rival_render.rs): evergreen trees are tiered conifers, deciduous trees keep the blob crowns, shrubs are low mounds of small blobs, herbs a clump of strap leaves. Checked: build OK no warnings, smoke OK (37 ms/frame), screenshots look right.
 Franz freed the other session and asked for as many art assets as possible until he says stop; each piece is committed and pushed as it lands. Real folder, branch 0.0.11 from origin/0.0.10.

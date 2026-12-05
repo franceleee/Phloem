@@ -140,7 +140,11 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     spawn_games(panel, &st);
                     return;
                 }
-                panel.spawn((Text::new("Choose your seed"), font(TYPE_FIGURE), TextColor(TEXT)));
+                panel.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                    row.spawn((Text::new("Choose your seed"), font(TYPE_FIGURE), TextColor(TEXT)));
+                    row.spawn(Node { flex_grow: 1.0, ..default() });
+                    row.spawn((Text::new(format!("Version {}", env!("CARGO_PKG_VERSION"))), font(TYPE_BODY), TextColor(MUTED)));
+                });
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
                     for (i, dna) in st.offers.iter().enumerate() {
                         spawn_card(row, i, dna, &st.previews[i], scale, st.kept[i]);

@@ -137,7 +137,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
     let (shots, smoke_saves) = if let RunMode::Smoke { shots, saves } = &mode { (shots.clone(), saves.clone()) } else { (None, None) };
     let smoke = matches!(mode, RunMode::Smoke { .. });
     let mut window = Window {
-        title: "Phloem".into(),
+        title: format!("Phloem {}", env!("CARGO_PKG_VERSION")),
         resolution: WindowResolution::new(1600, 900),
         present_mode: PresentMode::AutoVsync,
         ..default()
