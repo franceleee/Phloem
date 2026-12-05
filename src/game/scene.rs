@@ -1,5 +1,6 @@
 //! The diorama: ground slab with visible soil strata, rocks, sun, sky and seasons.
 
+use super::below::{Decor, GroundCut};
 use super::{Clock, DayTicked, MapMode, Sim};
 use crate::sim::climate::Season;
 use crate::sim::soil::{LAYERS, LAYER_DEPTH};
@@ -36,7 +37,9 @@ struct GroundCover {
 #[derive(Resource)]
 struct GroundState {
     mode: MapMode,
+    cut: GroundCut,
     handle: Handle<Mesh>,
+    walls: Handle<Mesh>,
 }
 
 /// Mesh helper: append a flat-shaded triangle with one colour per vertex.
@@ -90,12 +93,14 @@ fn spawn_scene(
     let vertex_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() });
 
     // Top surface.
-    let top = meshes.add(ground_mesh(&sim, *mode));
+    let none = GroundCut(None);
+    let top = meshes.add(ground_mesh(&sim, *mode, &none));
     commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(vertex_mat.clone()), GroundTop));
-    commands.insert_resource(GroundState { mode: *mode, handle: top });
 
     // Side walls showing the strata, like a cut-away terrarium.
-    commands.spawn((Mesh3d(meshes.add(walls_mesh(&sim))), MeshMaterial3d(vertex_mat.clone())));
+    let walls = meshes.add(walls_mesh(&sim, &none));
+    commands.spawn((Mesh3d(walls.clone()), MeshMaterial3d(vertex_mat.clone())));
+    commands.insert_resource(GroundState { mode: *mode, cut: none, handle: top, walls });
 
     // Ground cover: dense grass and fern tufts make the plot lush. Tufts avoid the player's clearing.
     let blade = meshes.add(tuft_mesh(false));
@@ -123,6 +128,7 @@ fn spawn_scene(
                 let is_fern = crng.random::<f32>() < 0.25;
                 let s = if is_fern { crng.random_range(0.12..0.3) } else { crng.random_range(0.06..0.16) };
                 commands.spawn((
+                    Decor(Vec3::new(px, 0.0, pz)),
                     Mesh3d(if is_fern { fern.clone() } else { blade.clone() }),
                     MeshMaterial3d(cover_mats[crng.random_range(0..4)].clone()),
                     Transform::from_xyz(px, w.soil.height[i], pz)
@@ -149,6 +155,7 @@ fn spawn_scene(
             let s = rng.random_range(0.08..0.24);
             let jitter = Vec3::new(rng.random_range(-0.15..0.15), 0.0, rng.random_range(-0.15..0.15));
             commands.spawn((
+                Decor(Vec3::new(cx, 0.0, cz) + jitter),
                 Mesh3d(rock_mesh.clone()),
                 MeshMaterial3d(rock_mat.clone()),
                 Transform::from_translation(Vec3::new(cx, w.soil.height[i] + s * 0.25, cz) + jitter)
@@ -231,7 +238,7 @@ pub fn ramp(stops: &[(f32, Color)], t: f32) -> Color {
     stops.last().unwrap().1
 }
 
-fn ground_mesh(sim: &Sim, mode: MapMode) -> Mesh {
+fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
     let grass = season_grass(sim);
@@ -239,6 +246,10 @@ fn ground_mesh(sim: &Sim, mode: MapMode) -> Mesh {
     for z in 0..s.nz {
         for x in 0..s.nx {
             let i = s.idx(x, z);
+            let (wx, wz) = s.cell_centre(x, z);
+            if cut.removes(Vec3::new(wx, 0.0, wz)) {
+                continue;
+            }
             let c = lin(cell_colour(sim, mode, i, grass));
             let x0 = x as f32 * CELL - half;
             let z0 = z as f32 * CELL - half;
@@ -253,7 +264,7 @@ fn ground_mesh(sim: &Sim, mode: MapMode) -> Mesh {
     build_mesh(pos, nor, col)
 }
 
-fn walls_mesh(sim: &Sim) -> Mesh {
+fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
     let strata = [Color::srgb(0.36, 0.26, 0.17), Color::srgb(0.48, 0.36, 0.24), Color::srgb(0.58, 0.44, 0.33), Color::srgb(0.44, 0.42, 0.40)];
@@ -269,6 +280,9 @@ fn walls_mesh(sim: &Sim) -> Mesh {
         for k in 0..GRID {
             let (ax, az, acx, acz) = f(k);
             let (bx, bz, bcx, bcz) = f(k + 1);
+            if cut.removes(Vec3::new((ax + bx) * 0.5, 0.0, (az + bz) * 0.5)) {
+                continue;
+            }
             let ha = corner_height(sim, acx, acz);
             let hb = corner_height(sim, bcx, bcz);
             let mut top_a = ha;
@@ -340,13 +354,20 @@ fn tint_ground_cover(sim: Res<Sim>, ticked: Res<DayTicked>, cover: Option<Res<Gr
     }
 }
 
-fn update_ground(sim: Res<Sim>, mode: Res<MapMode>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
-    if !ticked.0 && state.mode == *mode {
+fn update_ground(sim: Res<Sim>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
+    let cut_changed = state.cut != *cut;
+    if !ticked.0 && state.mode == *mode && !cut_changed {
         return;
     }
     state.mode = *mode;
+    state.cut = *cut;
     if let Some(mut m) = meshes.get_mut(&state.handle) {
-        *m = ground_mesh(&sim, *mode);
+        *m = ground_mesh(&sim, *mode, &cut);
+    }
+    if cut_changed {
+        if let Some(mut m) = meshes.get_mut(&state.walls) {
+            *m = walls_mesh(&sim, &cut);
+        }
     }
 }
 

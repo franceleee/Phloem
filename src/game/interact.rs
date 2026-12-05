@@ -3,7 +3,7 @@
 
 use super::camera::CameraRig;
 use super::ui::PointerOverUi;
-use super::{Sim, Toast};
+use super::{Layer, Phase, Sim, Toast};
 use crate::sim::plant::Bud;
 use bevy::prelude::*;
 
@@ -35,13 +35,15 @@ fn pick(
     windows: Query<&Window>,
     cams: Query<(&Camera, &GlobalTransform), With<CameraRig>>,
     over_ui: Res<PointerOverUi>,
+    phase: Res<Phase>,
+    layer: Res<Layer>,
     mut hover: ResMut<Hover>,
 ) {
     hover.target = HoverTarget::None;
     let Ok(window) = windows.single() else { return };
     let Some(cursor) = window.cursor_position() else { return };
     hover.cursor = cursor;
-    if over_ui.0 {
+    if over_ui.0 || *phase != Phase::Playing || *layer == Layer::Below {
         return;
     }
     let Ok((cam, ct)) = cams.single() else { return };
@@ -96,6 +98,8 @@ fn click(
         _ => return,
     };
     let w = &mut sim.0;
+    // Touching a control yourself hands the plant back to you.
+    w.autopilot = false;
     if ctrl {
         if w.player.prune(i) {
             w.version += 1;

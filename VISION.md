@@ -69,5 +69,20 @@ This file is the yardstick. Every feature is checked against it.
   - **Propagation as a fork:** you can choose to play on as one of your seeds, starting small again, while your original plant stays alive in the world. If the new seedling dies, you can return to the original.
   - **Asexual reproduction:** stem cuttings, rhizomes, runners, or any piece cut off from the main plant. Little DNA change, but the new plant starts more mature.
 
-## 11. Later systems (not in 0.0.1)
+## 11. Interface (Franz, 2026-12-05)
+- Same design language as Franz's other apps (Lalim's DESIGN_GUIDE.md): real buttons, a tooltip on every control (its name, what it does, its key), short plain labels, square corners, no hint text or key characters printed on panels. Explanations live in tooltips.
+- The game opens on the seed choice, then starts paused at the slowest speed. A fast start is the fastest way to lose a new player.
+- The player always knows where their plant is: a ring and its name mark it, Home brings the view back.
+- Two layers: Above (shoot, leaves, the plot) and Below (a cut-away of the soil with the roots). Roots are half of the plant's life.
+- Your plant has no species name and no herb / shrub / tree label: what it becomes stays open.
+- Autopilot plays the daily choices for a player who wants to watch, and explains each one in the log. Touching a control hands the plant back.
+
+## 12. What already works (Franz's play, 2026-12-05)
+Keep these when changing the game:
+- The amount of micromanagement versus automation feels right.
+- Weather events are a good addition.
+- The stomata look after themselves (they close on their own under water stress), but the player can still close them by hand for a heat wave.
+- The core loop works: growth versus sugar versus water. Players find out by playing that low nitrogen means focusing on roots.
+
+## 13. Later systems (not in 0.0.1)
 Frost stress, allometric stem buckling, broken branches and leaf wear, self-thinning, mycorrhizal broker networks, allelopathy, parasitic espionage, pest recruitment and mercenary ants, floral deception, nitrogen fixation, crop and coconut imperialism, multiple biomes, Vegetable Garden beginner mode with a Gardener NPC, music system.

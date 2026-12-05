@@ -116,6 +116,63 @@ impl Dna {
     }
 }
 
+/// One readable tendency of a seed, for the seed-choice screen: a value 0..1 between two words.
+#[derive(Clone, Debug)]
+pub struct Tendency {
+    pub name: &'static str,
+    pub low: &'static str,
+    pub high: &'static str,
+    pub value: f32,
+}
+
+impl Dna {
+    /// The seed's tendencies in plain words. They describe how it grows, never what kind of
+    /// plant it is: what it becomes is left to its DNA and the player's choices.
+    pub fn tendencies(&self) -> Vec<Tendency> {
+        let g = |i| self.gene(i);
+        let t = |name, low, high, value: f32| Tendency { name, low, high, value: value.clamp(0.0, 1.0) };
+        vec![
+            t("Growth", "compact", "leggy", g(0)),
+            t("Leaves", "small", "large", g(1)),
+            t("Branching", "one leader", "bushy", (g(4) + 1.0 - g(5)) * 0.5),
+            t("Roots", "shoots first", "roots first", g(7)),
+            t("Thirst", "bold", "cautious", g(10)),
+            t("Wood", "soft, quick", "dense, strong", g(11)),
+            t("Leaf life", "short", "long", g(9)),
+            t("In shade", "stays put", "stretches", g(6)),
+            t("Leaf power", "modest", "strong", g(8)),
+        ]
+    }
+
+    /// Two or three words for the seed's strongest tendencies, e.g. "Bushy, cautious".
+    pub fn summary(&self) -> String {
+        let mut ts = self.tendencies();
+        ts.sort_by(|a, b| (b.value - 0.5).abs().partial_cmp(&(a.value - 0.5).abs()).unwrap_or(std::cmp::Ordering::Equal));
+        let words: Vec<String> = ts
+            .iter()
+            .take(2)
+            .map(|t| {
+                let high = t.value >= 0.5;
+                match (t.name, high) {
+                    ("Growth", _) | ("Branching", _) | ("Thirst", _) => (if high { t.high } else { t.low }).to_string(),
+                    ("Leaves", _) => format!("{} leaves", if high { "large" } else { "small" }),
+                    ("Roots", _) => (if high { "roots first" } else { "shoots first" }).to_string(),
+                    ("Wood", _) => (if high { "dense wood" } else { "soft wood" }).to_string(),
+                    ("Leaf life", _) => (if high { "long-lived leaves" } else { "short-lived leaves" }).to_string(),
+                    ("In shade", _) => (if high { "stretches in shade" } else { "stays put in shade" }).to_string(),
+                    _ => (if high { "strong leaves" } else { "modest leaves" }).to_string(),
+                }
+            })
+            .collect();
+        let s = words.join(", ");
+        let mut c = s.chars();
+        match c.next() {
+            Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+            None => s,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +192,14 @@ mod tests {
             assert!((0.0..=1.0).contains(&d.gene(i)));
         }
         assert_eq!(d.gene(0), 1.0);
+    }
+
+    #[test]
+    fn tendencies_in_range_and_summary_not_empty() {
+        let d = Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA");
+        for t in d.tendencies() {
+            assert!((0.0..=1.0).contains(&t.value), "{} {}", t.name, t.value);
+        }
+        assert!(!d.summary().is_empty());
     }
 }

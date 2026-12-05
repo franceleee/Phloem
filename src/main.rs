@@ -1,9 +1,39 @@
+// A normal windowed program: no console window opens behind the game. The test commands
+// (--help, --sim-days, --smoke-test) still print to the terminal they were started from.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use phloem::game::{run, RunMode};
+
+/// Let a windowed program print to the terminal that started it (when not already piped).
+#[cfg(windows)]
+fn attach_parent_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process_id: u32) -> i32;
+        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
+    }
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // SAFETY: plain Win32 calls with constant arguments.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() > 1 {
+        attach_parent_console();
+    }
+    phloem::files::install_panic_hook();
     let mut mode = RunMode::Play;
     let mut seed: u64 = 0;
+    let mut autopilot = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -18,22 +48,30 @@ fn main() {
             }
             "--sim-days" => {
                 let days = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(365);
-                mode = RunMode::Headless { days };
+                mode = RunMode::Headless { days, autopilot: false };
                 i += 1;
             }
+            "--autopilot" => autopilot = true,
             "--seed" => {
                 seed = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(0);
                 i += 1;
             }
             "--help" | "-h" => {
-                println!("phloem [--seed N] [--smoke-test [--shots DIR]] [--sim-days N]");
+                println!("phloem [--seed N] [--smoke-test [--shots DIR]] [--sim-days N [--autopilot]]");
                 println!("  --smoke-test   run hidden off-screen, simulate ~2 years, print a report, exit 0 if healthy");
                 println!("  --sim-days N   run the simulation only (no window) for N days and print a summary");
+                println!("  --autopilot    with --sim-days: the autopilot makes the player's choices");
                 return;
             }
-            other => eprintln!("Unknown argument: {other}"),
+            other => {
+                eprintln!("Unknown argument: {other}");
+                phloem::files::log_line(&format!("Unknown argument: {}", phloem::files::anonymize(other)));
+            }
         }
         i += 1;
+    }
+    if let RunMode::Headless { autopilot: a, .. } = &mut mode {
+        *a = autopilot;
     }
     if seed == 0 {
         seed = std::time::SystemTime::now()

@@ -11,13 +11,16 @@ Double-click `install.cmd`: it asks only for the install folder, then downloads 
 - Rust (stable, 2024 edition) and Bevy 0.20.1.
 - `cargo run` to play (first build takes 15-20 minutes; later builds about 30 seconds).
 - `cargo test --lib` runs the simulation unit tests.
-- `phloem --sim-days 730 --seed 5` runs the simulation only, no window, and prints a summary every 30 days.
+- `phloem --sim-days 730 --seed 5 [--autopilot]` runs the simulation only, no window, and prints a summary every 30 days; `--autopilot` lets the autopilot play.
 - `phloem --smoke-test [--shots DIR]` runs off-screen for about two simulated years and exits 0 if healthy; with `--shots` it saves screenshots.
 
-## Controls
-- Space: pause. 1-5: speed (speed 3 is about 2 seconds per day).
-- Q/E or right-drag: rotate. Wheel: zoom. WASD or middle-drag: pan. F: follow your plant.
-- Tab, L, M, N: map modes (light, moisture, nitrogen).
-- `[` `]`: stomata. `;` `'`: roots vs shoots. Or drag the sliders.
-- Click a node: wake or pinch its bud. Ctrl+click: prune there.
-- Hover leaves, nodes and rivals for details. H: hide help.
+## Playing
+The game opens on the seed choice: three seeds, each with a preview of a season's growth and its tendencies. Pick one, name it if you like, and Plant it. The game then starts paused at the slowest speed, looking at your plant (a green ring and its name mark where it is).
+
+Every control is a button or slider in the HUD with a tooltip that says what it does and its key:
+- Top bar: Play (Space), speeds 1-5 (keys 1-5), Home (Home key), Autopilot (P), Above / Below (G), map views Normal / Light / Water / Nitrogen (Tab, L, M, N).
+- Left panel: your plant's numbers, the Water / Sugar / Nitrogen meters, and the Stomata and Roots sliders (also `[` `]` and `;` `'`).
+- Camera: Q/E or right-drag rotate, wheel zooms, WASD or middle-drag pans, F follows your plant.
+- In the world: click a node to wake or pinch its bud, Ctrl+click to prune there; hover leaves, nodes and rivals for details.
+
+The game has no console window. Warnings, errors and crashes go to `phloem.log` next to Phloem.exe (with user and folder names removed); the autopilot setting is kept in `phloem-settings.txt` there.

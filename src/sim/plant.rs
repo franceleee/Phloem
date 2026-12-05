@@ -113,7 +113,7 @@ pub struct Plant {
     pub phytomers: Vec<Phytomer>,
     /// Fine root mass, g C.
     pub root_mass: f32,
-    /// Sugar and starch stored in the roots (the plant's treasury), g C.
+    /// Sugar and starch stored in the roots (its stored sugar), g C.
     pub root_sugar: f32,
     /// Mineral nitrogen held in the plant, g.
     pub n_pool: f32,
@@ -401,10 +401,10 @@ impl Plant {
             self.grow(tf, short_days, rng, field, &mut rep);
         }
 
-        // 5. Roots grow from the root treasury.
+        // 5. Roots grow from the stored sugar.
         let root_drive = (self.traits.root_share * 2.0 * self.root_priority).clamp(0.05, 1.5);
         // Functional balance: roots grow toward a size set by the leaf area they must supply,
-        // the DNA's root share and the player's priority. A small floor stays as the winter treasury.
+        // the DNA's root share and the player's priority. A small floor stays as the winter store.
         let target_root = 0.3 + self.leaf_area() * LEAF_COST_PER_M2 * root_drive * 0.8;
         let floor = 0.05 + self.leaf_area() * 0.3;
         if tf > 0.05 && self.root_sugar > floor && !short_days && self.root_mass < target_root {
@@ -428,7 +428,7 @@ impl Plant {
         // 5c. Aphids feed on infested phytomers and spread along the stem.
         self.pests_step(temp, rng);
 
-        // 5d. Emergency: in the growing season with no treasury and almost no leaves, the plant
+        // 5d. Emergency: in the growing season with no stored sugar and almost no leaves, the plant
         // burns part of its roots to push out new leaves instead of collapsing.
         if !short_days && temp > 5.0 && self.root_sugar < 0.05 && self.leaf_count() < 5 && self.root_mass > 0.2 {
             let burn = self.root_mass * 0.03;
@@ -508,7 +508,7 @@ impl Plant {
         let density = t.wood_density;
         let shoot_drive = (2.0 - 2.0 * self.root_priority).clamp(0.2, 2.0);
         let n_now = self.phytomers.len();
-        // Thrift: when the treasury is below half the winter need, new shoots come slowly.
+        // Thrift: when the stored sugar is below half the winter need, new shoots come slowly.
         let thrift = if self.root_sugar < self.winter_need() * 0.5 { 0.35 } else { 1.0 };
 
         // Leaf expansion and internode elongation.

@@ -1,7 +1,8 @@
 //! Isometric camera: orthographic, orbit with Q/E or right-drag, zoom with the wheel,
-//! pan with WASD or middle-drag, F to refocus on your plant.
+//! pan with WASD or middle-drag, F to refocus on your plant, Home (key or button) to glide back
+//! to the starting view. In the Below layer the view follows the roots instead of the shoot.
 
-use super::Sim;
+use super::{HomeRequest, Layer, Phase, Sim};
 use bevy::camera::ScalingMode;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
@@ -22,6 +23,31 @@ pub struct CameraRig {
     /// Height of the view in world units (orthographic zoom).
     pub view_height: f32,
     pub follow: bool,
+    /// Gliding back to the home view.
+    pub homing: bool,
+}
+
+pub const HOME_YAW: f32 = 45.0;
+pub const HOME_PITCH: f32 = 32.0;
+const HOME_PITCH_BELOW: f32 = 16.0;
+pub const HOME_VIEW: f32 = 1.2;
+
+/// Where the camera looks at your plant: the middle of the shoot, or of the roots.
+fn plant_focus(sim: &Sim, layer: Layer) -> Vec3 {
+    let p = &sim.0.player;
+    match layer {
+        Layer::Above => p.origin + Vec3::Y * (p.height() * 0.45).max(0.08),
+        Layer::Below => p.origin - Vec3::Y * (p.root_depth() * 0.45).max(0.08),
+    }
+}
+
+/// The home view: angle and zoom that fit the plant (or its roots).
+fn home_view(sim: &Sim, layer: Layer) -> (f32, f32, f32) {
+    let p = &sim.0.player;
+    match layer {
+        Layer::Above => (HOME_YAW.to_radians(), HOME_PITCH.to_radians(), HOME_VIEW.max(p.height() * 1.8)),
+        Layer::Below => (HOME_YAW.to_radians(), HOME_PITCH_BELOW.to_radians(), HOME_VIEW.max(p.root_depth() * 2.6).max(p.root_radius() * 1.6)),
+    }
 }
 
 const DISTANCE: f32 = 60.0;
@@ -29,11 +55,12 @@ const DISTANCE: f32 = 60.0;
 fn spawn_camera(mut commands: Commands, sim: Res<Sim>) {
     let o = sim.0.player.origin;
     let rig = CameraRig {
-        yaw: 45f32.to_radians(),
-        pitch: 32f32.to_radians(),
+        yaw: HOME_YAW.to_radians(),
+        pitch: HOME_PITCH.to_radians(),
         focus: o + Vec3::Y * 0.1,
-        view_height: 1.2,
+        view_height: HOME_VIEW,
         follow: true,
+        homing: false,
     };
     let t = rig_transform(&rig);
     commands.spawn((
@@ -61,20 +88,37 @@ fn control_camera(
     scroll: Res<AccumulatedMouseScroll>,
     time: Res<Time>,
     sim: Res<Sim>,
+    phase: Res<Phase>,
+    layer: Res<Layer>,
+    mut home: ResMut<HomeRequest>,
     ui_hover: Res<super::ui::PointerOverUi>,
     mut q: Query<(&mut CameraRig, &mut Transform, &mut Projection)>,
 ) {
     let Ok((mut rig, mut tf, mut proj)) = q.single_mut() else { return };
     let dt = time.delta_secs();
+    if home.0 || layer.is_changed() && !layer.is_added() {
+        home.0 = false;
+        rig.homing = true;
+        rig.follow = true;
+    }
+    if *phase != Phase::Playing {
+        // While the seed is chosen, the view rests on the plot; no keys move it.
+        *tf = rig_transform(&rig);
+        return;
+    }
+    let mut manual = false;
     if keys.pressed(KeyCode::KeyQ) {
         rig.yaw += 1.4 * dt;
+        manual = true;
     }
     if keys.pressed(KeyCode::KeyE) {
         rig.yaw -= 1.4 * dt;
+        manual = true;
     }
-    if buttons.pressed(MouseButton::Right) {
+    if buttons.pressed(MouseButton::Right) && motion.delta != Vec2::ZERO {
         rig.yaw -= motion.delta.x * 0.006;
-        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(10f32.to_radians(), 75f32.to_radians());
+        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(5f32.to_radians(), 75f32.to_radians());
+        manual = true;
     }
     if !ui_hover.0 {
         let lines = match scroll.unit {
@@ -83,6 +127,7 @@ fn control_camera(
         };
         if lines != 0.0 {
             rig.view_height = (rig.view_height * (1.0 - lines * 0.12)).clamp(0.25, 34.0);
+            manual = true;
         }
     }
     // Pan in the ground plane, relative to the view.
@@ -108,24 +153,39 @@ fn control_camera(
         if drag != Vec3::ZERO {
             rig.follow = false;
             rig.focus += drag;
+            manual = true;
         }
     }
     if pan != Vec3::ZERO {
         rig.follow = false;
         rig.focus += pan.normalize() * speed;
+        manual = true;
+    }
+    if manual {
+        rig.homing = false; // the player took the camera
     }
     if keys.just_pressed(KeyCode::KeyF) {
         rig.follow = true;
     }
+    if rig.homing {
+        let (yaw, pitch, view) = home_view(&sim, *layer);
+        let k = (dt * 3.0).min(1.0);
+        let dyaw = (yaw - rig.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        rig.yaw += dyaw * k;
+        rig.pitch += (pitch - rig.pitch) * k;
+        rig.view_height += (view - rig.view_height) * k;
+        if dyaw.abs() < 0.002 && (pitch - rig.pitch).abs() < 0.002 && (view - rig.view_height).abs() < 0.005 {
+            rig.homing = false;
+        }
+    }
     if rig.follow {
-        let p = &sim.0.player;
-        let target = p.origin + Vec3::Y * (p.height() * 0.45).max(0.08);
+        let target = plant_focus(&sim, *layer);
         rig.focus = rig.focus.lerp(target, (dt * 2.0).min(1.0));
     }
     let lim = sim.0.half_extent();
     rig.focus.x = rig.focus.x.clamp(-lim, lim);
     rig.focus.z = rig.focus.z.clamp(-lim, lim);
-    rig.focus.y = rig.focus.y.clamp(-1.0, 12.0);
+    rig.focus.y = rig.focus.y.clamp(-2.0, 12.0);
     *tf = rig_transform(&rig);
     if let Projection::Orthographic(o) = proj.as_mut() {
         o.scaling_mode = ScalingMode::FixedVertical { viewport_height: rig.view_height };

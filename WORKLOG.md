@@ -2,6 +2,28 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.2: first contact
+Franz's first play: lost on entering the game, it started running fast, he could not find his seed. He asked for a start paused at the slowest speed, a way to find his plant, Home, autopilot, a seed choice screen with previews and an open species, no console window, the UI approach of his other apps, a Below layer for roots, and no "treasury".
+- Seed choice (src/game/choose.rs): three seeds from `World::seed_offers` (own random stream, so the world is the same whatever is picked), previews from `sim::preview::grow_preview` (120 days alone in good weather, drawn as a side view with roots, one scale for all three), `Dna::tendencies` / `summary` in plain words, Reroll, name box (typed straight in, Enter plants). `World::plant_player` swaps in the chosen seed on day 0. `player_species` is gone; `player_name` defaults to "Your plant".
+- Start: `Phase` (Choosing / Playing); the clock starts paused at speed 1 at about 8 am.
+- Marker (src/game/marker.rs): green ring and name over your plant, constant size on screen, fades when zoomed in close.
+- Camera: Home (button and key) glides back to the starting angle and a zoom that fits the plant; any manual camera move stops the glide. F still only follows.
+- Below layer (src/game/below.rs): G or the Above / Below buttons. A cut plane just behind your roots, facing the camera (3 degree steps), removes the near half of the ground, walls, grass, rocks and rivals; the soil cross-section shows the four layers (plain, or coloured per layer by the Water / Nitrogen map views); roots drawn from root mass, spread and depth with a DNA-seeded layout that grows steadily. Rivals' roots are not drawn yet.
+- Autopilot (src/sim/autopilot.rs): stomata, roots or shoots, waking buds in good light, pinching buds in deep shade, pruning aphid-infested shoots and branches that lost sugar for weeks (every two weeks). Logs only changes, with the reason. Any slider, key or click on the plant turns it off. Saved in phloem-settings.txt next to the exe (not in the smoke test).
+- HUD (src/game/ui.rs, widgets.rs): Lalim's colours, type scale and square corners; real buttons (Play, 1-5, Home, Autopilot, Above, Below, map views) lit green when on; tooltip on every control with its key; the help panel and the "[ ] ; '" hint lines are gone; Stored sugar replaces Treasury (also in comments, headless and smoke output).
+- No console (src/main.rs `windows_subsystem`; the test commands attach to the starting terminal). src/files.rs: phloem.log (warnings and errors from Bevy, crashes with backtrace, all anonymized: user folder, game folder, user and computer names replaced), phloem.running marker for "the last session ended unexpectedly" in the log at the next start.
+
+### Checked
+- `cargo build`: OK, no warnings. `cargo test --lib`: 23 passed (new: autopilot, preview, seed choice/planting, tendencies, roots, anonymizer).
+- `phloem --smoke-test --shots` (off-screen, now 1600x900): SMOKE OK, 400 frames, seed screen planted through the Plant button, autopilot on, Below layer shown once. Screenshots checked: seed screen with previews, start view paused with ring and name, Below cross-section with roots, HUD buttons.
+- Autopilot against hands-off, 3 years, 6 seeds (5, 7, 11, 23, 31, 42): all plants alive both ways. With autopilot the plants end shorter (1.6-3.3 m against 1.8-4.1 m); stored sugar higher on 3 seeds, lower on 3. A first version pruned almost weekly and starved the plant (7 g stored against 68 g); fixed by pruning every two weeks only clear losers and milder settings.
+- Not tested: real mouse and keyboard play of the new screens (Franz's part); that the console stays hidden when started by double-click (the build is a windowed program; the test commands still printed through pipes); a real crash writing to phloem.log.
+
+### Known issues and next
+- Rivals have no roots drawn in Below.
+- The autopilot plays safe; its plants grow less tall than hands-off ones.
+- The toast messages after waking, pinching or pruning a bud are still shown (Franz's other apps show no message for the player's own actions); not changed in this task.
+
 ## Open items for the next session (2026-12-05)
 - Franz to play 0.0.1 and give feedback (visuals, feel, pacing, balance).
 - Decision pending: faster first install. Options: (1) prebuilt Phloem.exe on GitHub Releases, installer just downloads it (recommended); (2) lighter release settings (drop lto/codegen-units=1); (3) both.

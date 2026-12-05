@@ -1,6 +1,6 @@
 //! Rival plants, simulated in summary.
 //!
-//! A rival is a handful of numbers (height, crown, leaf area, wood, roots, treasury, health) but it
+//! A rival is a handful of numbers (height, crown, leaf area, wood, roots, stored sugar, health) but it
 //! lives by exactly the same rules as the player's plant: it is lit through the same light field,
 //! drinks from the same soil cells, pays the same upkeep, and starves or thrives the same way.
 
@@ -224,7 +224,7 @@ impl Rival {
         self.root_c -= root_loss;
         self.litter += root_loss;
 
-        // Allocation: spend part of the treasury on roots, leaves, and height.
+        // Allocation: spend part of the stored sugar on roots, leaves, and height.
         if tf > 0.05 && self.water_status > 0.35 && self.reserve > 0.0 && !short_days {
             let keep = 0.3 + self.leaf_area * 15.0 + self.stem_c.powf(0.75) * 0.5;
             let spend = ((self.reserve - keep).max(0.0) * 0.25 * tf * dt.min(3.0)).max(0.0);

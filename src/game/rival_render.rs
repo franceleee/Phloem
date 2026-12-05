@@ -51,6 +51,7 @@ fn cutaway(
     sim: Res<Sim>,
     assets: Res<RivalAssets>,
     cam: Query<(&GlobalTransform, &super::camera::CameraRig)>,
+    cut: Res<super::below::GroundCut>,
     mut vis: Query<&mut Visibility, With<RivalVisual>>,
 ) {
     let Ok((ct, rig)) = cam.single() else { return };
@@ -65,7 +66,8 @@ fn cutaway(
         let along = rel.dot(back);
         // Distance from the crown centre to the sight line through the focus.
         let perp = (rel - back * along).length();
-        let blocking = along > 0.0 && perp < r.crown_r + rig.view_height * 0.18;
+        // In the Below layer, plants on the cut-away side are hidden with the ground they stand on.
+        let blocking = (along > 0.0 && perp < r.crown_r + rig.view_height * 0.18) || cut.removes(Vec3::new(r.x, 0.0, r.z));
         let v = if blocking { Visibility::Hidden } else { Visibility::Inherited };
         for e in [ce, te] {
             if let Ok(mut cur) = vis.get_mut(e) {

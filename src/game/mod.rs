@@ -1,22 +1,51 @@
 //! The Bevy front end: camera, scene, plant and rival drawing, UI, input.
 
+mod below;
 mod camera;
+mod choose;
 mod interact;
+mod marker;
 mod plant_render;
 mod rival_render;
 mod scene;
 mod smoke;
 mod ui;
+mod widgets;
 
+pub use below::Layer;
+use crate::files;
 use crate::sim::World;
+use widgets::{Action, Pressed};
 use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowPosition, WindowResolution};
 
 pub enum RunMode {
     Play,
     Smoke { shots: Option<String> },
-    Headless { days: u32 },
+    Headless { days: u32, autopilot: bool },
 }
+
+/// Choosing a seed first, then playing.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    Choosing,
+    Playing,
+}
+
+/// The camera should glide back to the home view (Home button or key).
+#[derive(Resource, Default)]
+pub struct HomeRequest(pub bool);
+
+/// Settings are saved only in a real game (not in the smoke test), and only when they change.
+#[derive(Resource)]
+struct SettingsSync {
+    enabled: bool,
+    saved: files::Settings,
+}
+
+/// The previous session did not end normally: say so in the log once the seed is planted.
+#[derive(Resource, Default)]
+pub struct CrashNote(pub bool);
 
 /// The simulated world, owned by Bevy as a resource.
 #[derive(Resource)]
@@ -30,6 +59,9 @@ pub struct Clock {
     /// Seconds elapsed in the current in-game day.
     pub into_day: f32,
 }
+
+/// The game starts at this fraction of the first day (about 8 in the morning), in daylight.
+pub const MORNING: f32 = 0.34;
 
 /// Real seconds per in-game day for speeds 1..=5.
 pub const DAY_SECONDS: [f32; 5] = [4.0, 3.0, 2.0, 1.0, 0.4];
@@ -83,9 +115,16 @@ pub struct Toast {
     pub timer: f32,
 }
 
+/// In a real game, warnings and errors also go to phloem.log (anonymized): there is no console.
+fn file_log_layer(_app: &mut App) -> Option<bevy::log::BoxedLayer> {
+    use bevy::log::tracing_subscriber::{filter::LevelFilter, fmt, Layer};
+    let w = files::LogWriter::open()?;
+    Some(fmt::layer().with_ansi(false).with_writer(std::sync::Mutex::new(w)).with_filter(LevelFilter::WARN).boxed())
+}
+
 pub fn run(mode: RunMode, seed: u64) -> i32 {
-    if let RunMode::Headless { days } = mode {
-        return headless(days, seed);
+    if let RunMode::Headless { days, autopilot } = mode {
+        return headless(days, seed, autopilot);
     }
     let shots = if let RunMode::Smoke { shots } = &mode { shots.clone() } else { None };
     let smoke = matches!(mode, RunMode::Smoke { .. });
@@ -99,37 +138,108 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         // Never show a test window over the user's work: off-screen and not focused.
         window.position = WindowPosition::At(IVec2::new(-6000, -6000));
         window.focused = false;
-        window.resolution = WindowResolution::new(960, 540);
+        window.resolution = WindowResolution::new(1600, 900);
         window.title = "Phloem smoke test".into();
     }
+    // A real game remembers its settings and notices a session that ended badly.
+    let (settings, crashed) = if smoke { (files::Settings::default(), false) } else { (files::load_settings(), files::begin_session()) };
+    let mut world = World::new(seed);
+    world.autopilot = settings.autopilot;
+    let mut plugins = DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() });
+    if !smoke {
+        plugins = plugins.set(bevy::log::LogPlugin { custom_layer: file_log_layer, ..default() });
+    }
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
-        .insert_resource(Sim(World::new(seed)))
-        .insert_resource(Clock { paused: false, speed: 3, into_day: 0.0 })
+    app.add_plugins(plugins)
+        .insert_resource(Sim(world))
+        // Start paused at the slowest speed: the player starts time when ready.
+        .insert_resource(Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING })
+        .insert_resource(Phase::Choosing)
+        .insert_resource(SettingsSync { enabled: !smoke, saved: settings })
+        .insert_resource(CrashNote(crashed))
         .init_resource::<MapMode>()
+        .init_resource::<Layer>()
         .init_resource::<DayTicked>()
         .init_resource::<Toast>()
+        .init_resource::<HomeRequest>()
         .add_plugins((
+            widgets::WidgetsPlugin,
             camera::CameraPlugin,
             scene::ScenePlugin,
             plant_render::PlantRenderPlugin,
             rival_render::RivalRenderPlugin,
+            below::BelowPlugin,
             ui::UiPlugin,
             interact::InteractPlugin,
+            choose::ChoosePlugin,
+            marker::MarkerPlugin,
         ))
-        .add_systems(Update, (keyboard_controls, advance_clock.after(keyboard_controls)));
+        .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
         app.insert_resource(smoke::ShotDir(shots)).add_plugins(smoke::SmokePlugin);
     }
-    match app.run() {
+    let code = match app.run() {
         AppExit::Success => 0,
         AppExit::Error(code) => code.get() as i32,
+    };
+    if !smoke {
+        files::end_session();
+    }
+    code
+}
+
+/// Save the settings the player expects to be remembered (the autopilot) whenever they change.
+fn save_settings(sim: Res<Sim>, mut sync: ResMut<SettingsSync>, mut toast: ResMut<Toast>) {
+    if !sync.enabled || sync.saved.autopilot == sim.0.autopilot {
+        return;
+    }
+    let s = files::Settings { autopilot: sim.0.autopilot };
+    if let Err(e) = files::save_settings(&s) {
+        toast.text = e;
+        toast.timer = 5.0;
+    }
+    sync.saved = s; // do not retry every frame; the log has the error
+}
+
+fn toggle_pause(clock: &mut Clock) {
+    clock.paused = !clock.paused;
+}
+
+fn set_speed(clock: &mut Clock, n: usize) {
+    let frac = clock.into_day / clock.day_seconds();
+    clock.speed = n.clamp(1, 5);
+    clock.into_day = frac * clock.day_seconds();
+    clock.paused = false;
+}
+
+fn button_actions(
+    mut pressed: MessageReader<Pressed>,
+    phase: Res<Phase>,
+    mut clock: ResMut<Clock>,
+    mut mode: ResMut<MapMode>,
+    mut layer: ResMut<Layer>,
+    mut sim: ResMut<Sim>,
+    mut home: ResMut<HomeRequest>,
+) {
+    for Pressed(a) in pressed.read() {
+        if *phase != Phase::Playing {
+            continue;
+        }
+        match *a {
+            Action::Pause => toggle_pause(&mut clock),
+            Action::Speed(n) => set_speed(&mut clock, n),
+            Action::Map(m) => *mode = m,
+            Action::Layer(l) => *layer = l,
+            Action::Home => home.0 = true,
+            Action::Autopilot => sim.0.autopilot = !sim.0.autopilot,
+            _ => {}
+        }
     }
 }
 
-fn advance_clock(time: Res<Time>, mut clock: ResMut<Clock>, mut sim: ResMut<Sim>, mut ticked: ResMut<DayTicked>) {
+fn advance_clock(time: Res<Time>, phase: Res<Phase>, mut clock: ResMut<Clock>, mut sim: ResMut<Sim>, mut ticked: ResMut<DayTicked>) {
     ticked.0 = false;
-    if clock.paused {
+    if clock.paused || *phase != Phase::Playing {
         return;
     }
     clock.into_day += time.delta_secs();
@@ -145,18 +255,36 @@ fn advance_clock(time: Res<Time>, mut clock: ResMut<Clock>, mut sim: ResMut<Sim>
     }
 }
 
-fn keyboard_controls(keys: Res<ButtonInput<KeyCode>>, mut clock: ResMut<Clock>, mut mode: ResMut<MapMode>, mut sim: ResMut<Sim>) {
+#[allow(clippy::too_many_arguments)]
+fn keyboard_controls(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<Phase>,
+    mut clock: ResMut<Clock>,
+    mut mode: ResMut<MapMode>,
+    mut layer: ResMut<Layer>,
+    mut sim: ResMut<Sim>,
+    mut home: ResMut<HomeRequest>,
+) {
+    if *phase != Phase::Playing {
+        return;
+    }
     if keys.just_pressed(KeyCode::Space) {
-        clock.paused = !clock.paused;
+        toggle_pause(&mut clock);
     }
     let speeds = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
     for (i, k) in speeds.iter().enumerate() {
         if keys.just_pressed(*k) {
-            let frac = clock.into_day / clock.day_seconds();
-            clock.speed = i + 1;
-            clock.into_day = frac * clock.day_seconds();
-            clock.paused = false;
+            set_speed(&mut clock, i + 1);
         }
+    }
+    if keys.just_pressed(KeyCode::Home) {
+        home.0 = true;
+    }
+    if keys.just_pressed(KeyCode::KeyP) {
+        sim.0.autopilot = !sim.0.autopilot;
+    }
+    if keys.just_pressed(KeyCode::KeyG) {
+        *layer = if *layer == Layer::Above { Layer::Below } else { Layer::Above };
     }
     if keys.just_pressed(KeyCode::Tab) {
         *mode = mode.next();
@@ -169,6 +297,10 @@ fn keyboard_controls(keys: Res<ButtonInput<KeyCode>>, mut clock: ResMut<Clock>, 
     }
     if keys.just_pressed(KeyCode::KeyN) {
         *mode = if *mode == MapMode::Nitrogen { MapMode::Normal } else { MapMode::Nitrogen };
+    }
+    let manual = [KeyCode::BracketLeft, KeyCode::BracketRight, KeyCode::Semicolon, KeyCode::Quote].iter().any(|k| keys.just_pressed(*k));
+    if manual && sim.0.autopilot {
+        sim.0.autopilot = false; // touching a control yourself hands the plant back to you
     }
     let p = &mut sim.0.player;
     if keys.just_pressed(KeyCode::BracketLeft) {
@@ -186,16 +318,17 @@ fn keyboard_controls(keys: Res<ButtonInput<KeyCode>>, mut clock: ResMut<Clock>, 
 }
 
 /// Simulation only, no window: for quick balance checks and tests.
-fn headless(days: u32, seed: u64) -> i32 {
+fn headless(days: u32, seed: u64, autopilot: bool) -> i32 {
     let mut w = World::new(seed);
+    w.autopilot = autopilot;
     let start = std::time::Instant::now();
-    println!("seed {seed}, player species {}", w.player_species);
+    println!("seed {seed}, player dna {}, autopilot {}", w.player.dna.code, if autopilot { "on" } else { "off" });
     for d in 1..=days {
         w.step_day();
         if d % 30 == 0 || d == days {
             let p = &w.player;
             println!(
-                "day {:>5} y{} {:<6} | plant: alive {} h {:.2} m, phytomers {}, leaves {}, area {:.3} m2, roots {:.2} gC, treasury {:.2} gC, N {:.3} g, water {:.0}% | rivals {}",
+                "day {:>5} y{} {:<6} | plant: alive {} h {:.2} m, phytomers {}, leaves {}, area {:.3} m2, roots {:.2} gC, stored sugar {:.2} gC, N {:.3} g, water {:.0}% | rivals {}",
                 w.climate.day,
                 w.climate.year(),
                 w.climate.season().name(),

@@ -5,6 +5,7 @@ use super::dna::Dna;
 use super::events::{HazardKind, Hazards};
 use super::light::LightField;
 use super::plant::Plant;
+use super::autopilot::AutopilotState;
 use super::rival::{species_name, Rival};
 use super::soil::{share_uptake, Soil};
 use bevy::math::Vec3;
@@ -16,6 +17,12 @@ pub const CELL: f32 = 0.5;
 pub const LIGHT_LAYERS: usize = 60;
 pub const LIGHT_DY: f32 = 0.25;
 pub const MAX_RIVALS: usize = 400;
+/// The player's plant has no species name: what it becomes is open.
+pub const DEFAULT_NAME: &str = "Your plant";
+
+fn germination_text(name: &str) -> String {
+    if name == DEFAULT_NAME { "Your seed germinates in a clearing.".to_string() } else { format!("{name} germinates in a clearing.") }
+}
 
 #[derive(Clone, Debug)]
 pub struct Species {
@@ -42,7 +49,11 @@ pub struct World {
     /// Fraction of open-sky light reaching the ground, per soil cell (for the light map mode).
     pub ground_light: Vec<f32>,
     pub events: Vec<Event>,
-    pub player_species: String,
+    /// What the player calls their plant ("Your plant" unless they named it).
+    pub player_name: String,
+    /// The autopilot makes the player's daily choices while this is on.
+    pub autopilot: bool,
+    pub autopilot_state: AutopilotState,
     /// Bumped whenever the player plant changed shape (render rebuild hint).
     pub version: u64,
     pub hazards: Hazards,
@@ -54,7 +65,6 @@ impl World {
         let soil = Soil::generate(GRID, GRID, CELL, rng.random());
         let light = LightField::new(GRID, GRID, CELL, LIGHT_LAYERS, LIGHT_DY);
         let player_dna = Dna::random(&mut rng);
-        let player_species = species_name(&player_dna);
         // Find a non-rocky spot near the centre for the player.
         let mut origin = Vec3::ZERO;
         for k in 0..20 {
@@ -79,17 +89,40 @@ impl World {
             next_id: 1,
             ground_light: vec![1.0; GRID * GRID],
             events: Vec::new(),
-            player_species,
+            player_name: DEFAULT_NAME.to_string(),
+            autopilot: false,
+            autopilot_state: AutopilotState::default(),
             version: 0,
             hazards: Hazards::default(),
         };
         w.populate();
         w.player.refresh_geometry();
-        w.log(format!("A seed of {} germinates in a clearing.", w.player_species));
+        w.log(germination_text(&w.player_name));
         w
     }
 
-    fn log(&mut self, text: String) {
+    /// Three seeds the player can choose from. `round` counts rerolls. Uses its own random
+    /// stream so the world itself stays the same whatever the player picks.
+    pub fn seed_offers(&self, round: u32) -> Vec<Dna> {
+        let mut rng = ChaCha8Rng::seed_from_u64(self.seed ^ 0x5EED_5EED ^ (round as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        (0..3).map(|_| Dna::random(&mut rng)).collect()
+    }
+
+    /// Put the chosen seed in the ground. Only meant for day 0, before the first step.
+    pub fn plant_player(&mut self, dna: Dna, name: &str) {
+        let origin = self.player.origin;
+        self.player = Plant::new(dna, origin);
+        self.player.refresh_geometry();
+        let name = name.trim();
+        self.player_name = if name.is_empty() { DEFAULT_NAME.to_string() } else { name.to_string() };
+        self.events.clear();
+        let text = germination_text(&self.player_name);
+        self.log(text);
+        self.version += 1;
+    }
+
+    /// Add a line to the event log.
+    pub fn log(&mut self, text: String) {
         self.events.push(Event { day: self.climate.day, text });
         if self.events.len() > 60 {
             self.events.remove(0);
@@ -142,6 +175,9 @@ impl World {
 
     /// Advance one day.
     pub fn step_day(&mut self) {
+        if self.autopilot {
+            self.autopilot_day();
+        }
         self.climate.advance(&mut self.rng);
         let day = self.climate.day;
         let first_day = self.hazards.advance(day, &mut self.rng);
@@ -424,5 +460,21 @@ mod tests {
         }
         assert_eq!(a.player.living().count(), b.player.living().count());
         assert_eq!(a.alive_rivals(), b.alive_rivals());
+    }
+
+    #[test]
+    fn planting_a_chosen_seed() {
+        let mut w = World::new(3);
+        let offers = w.seed_offers(0);
+        assert_eq!(offers.len(), 3);
+        assert_ne!(offers, w.seed_offers(1));
+        let rivals = w.alive_rivals();
+        w.plant_player(offers[1].clone(), "  ");
+        assert_eq!(w.player.dna, offers[1]);
+        assert_eq!(w.player_name, DEFAULT_NAME);
+        assert_eq!(w.alive_rivals(), rivals);
+        w.plant_player(offers[0].clone(), "Fern");
+        assert_eq!(w.player_name, "Fern");
+        assert!(w.events.last().unwrap().text.starts_with("Fern"));
     }
 }

@@ -2,13 +2,13 @@
 
 Milestones are small enough to play and test after each one. Checked items are done; see WORKLOG.md for what happened when.
 
-## 0.0.1: Playable base (current)
+## 0.0.1: Playable base
 - [x] Repo, VISION.md, ROADMAP.md, WORKLOG.md
 - [x] Simulation core (pure Rust, headless, unit tested)
   - [x] Climate: days, seasons, sun path, temperature, rain, humidity, VPD, daylight PAR
   - [x] Soil: generated grid with 4 strata, water capacity from texture, rocks, nitrogen, organic matter; rain, percolation, evaporation, sideways moisture diffusion, mineralization
   - [x] Light: shared leaf-area voxel grid; Beer-Lambert extinction along the sun's path through the day plus diffuse sky
-  - [x] Player plant: phytomer by phytomer; DNA-driven L-system growth (phyllotaxis, branch angle, apical dominance, shade avoidance); per-phytomer sugar with phloem flow; xylem path resistance; leaf aging and shedding; pipe-model stem thickening; roots and root treasury; nitrogen pool
+  - [x] Player plant: phytomer by phytomer; DNA-driven L-system growth (phyllotaxis, branch angle, apical dominance, shade avoidance); per-phytomer sugar with phloem flow; xylem path resistance; leaf aging and shedding; pipe-model stem thickening; roots and stored sugar; nitrogen pool
   - [x] Rivals: summarized plants (herb, shrub, tree) on the same rules; shared light and root competition; seeding, death, self-thinning
 - [x] 3D view (Bevy): isometric camera (rotate, zoom, pan), diorama ground slab with visible soil strata, day/night sun with shadows, seasonal colours
 - [x] Player plant drawn in detail; health shown on the plant (droop = water, yellow = nitrogen/age, pale = shade)
@@ -21,7 +21,18 @@ Milestones are small enough to play and test after each one. Checked items are d
 - [x] Lush ground cover (grass and fern tufts)
 - [x] Smoke test (`phloem --smoke-test`): runs hidden, simulates, exits 0
 
-## 0.0.2: Feel and look
+## 0.0.2: First contact (current)
+From Franz's first play: he was lost on entering the game.
+- [x] Seed choice screen: three seeds from random DNA, a preview of each one's first season above and below ground, tendencies in plain words, Reroll, optional name. No species name or plant-type label for your plant
+- [x] Starts paused at the slowest speed, in the morning, looking at your plant
+- [x] Your plant marked by a ring and its name; Home button and key glide back to the starting view
+- [x] Two layers: Above, and Below (cut-away soil cross-section with your roots)
+- [x] Autopilot: makes the daily choices and explains each in the log; touching a control hands the plant back; remembered between sessions
+- [x] HUD rebuilt in the design language of Franz's other apps: real buttons, tooltips on every control, no hint text
+- [x] No console window; warnings, errors and crashes go to an anonymized phloem.log; a crash is mentioned at the next start
+- [x] "Treasury" renamed Stored sugar
+
+## 0.0.3: Feel and look
 - Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play
@@ -32,7 +43,7 @@ Milestones are small enough to play and test after each one. Checked items are d
 - Allometric stem buckling, structural weight limits, broken branches, leaf wear
 
 ## 0.2: Underground diplomacy
-- Root architecture for the player (explore the soil, visible root map mode)
+- Root architecture for the player (explore the soil). 0.0.2 draws the roots in the Below layer from root mass, spread and depth; here they become a real, steerable system
 - Mycorrhizal fungi as diplomacy and trade: negotiate terms (sugar for nitrogen, phosphorus, water), keep or break deals, compete with rivals for the same fungus
 - The fungal network as trade routes and intelligence between plants
 - Nitrogen fixation
