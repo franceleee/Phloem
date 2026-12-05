@@ -266,9 +266,28 @@ fn sync_rivals(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut q: Query<&mut Transform, With<RivalVisual>>,
     mut drawn_day: Local<Option<u32>>,
+    gaea: Res<super::gaea::GaeaView>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut look: Local<bool>,
 ) {
     // Redraw whenever the simulated day moved on (by the clock or otherwise) or a world loaded.
     let day = sim.0.climate.day;
+    let rf = gaea.rainforest;
+    if rf != *look {
+        // Swap what each crown shape looks like; every rival keeps its shape slot.
+        *look = rf;
+        let new = if rf {
+            [super::rainforest::emergent_mesh(), super::rainforest::palm_mesh(), super::rainforest::tree_fern_mesh(), super::rainforest::big_leaf_mesh()]
+        } else {
+            [crown_mesh(), conifer_mesh(), shrub_mesh(), herb_mesh()]
+        };
+        for (h, m) in assets.crowns.clone().iter().zip(new) {
+            if let Some(mut slot) = meshes.get_mut(h) {
+                *slot = m;
+            }
+        }
+        assets.first = true;
+    }
     if !ticked.0 && !assets.first && *drawn_day == Some(day) {
         return;
     }
@@ -290,7 +309,9 @@ fn sync_rivals(
                     _ => mix(col, pal::LEAF_DEAD, 0.7),
                 };
                 let deciduous = d == 1;
-                col = match c.season() {
+                // The rainforest look is evergreen all year.
+                let season = if rf { Season::Summer } else { c.season() };
+                col = match season {
                     Season::Autumn if deciduous => mix(col, Color::srgb(0.85, 0.42, 0.12), (t * 1.2).min(1.0) * (0.55 + 0.45 * h as f32 / HUES as f32)),
                     Season::Autumn => mix(col, Color::srgb(0.20, 0.32, 0.18), t * 0.25),
                     Season::Winter if deciduous => BARE,
@@ -310,7 +331,7 @@ fn sync_rivals(
     for r in w.rivals.iter().filter(|r| r.alive) {
         alive_ids.insert(r.id);
         let ground = w.soil.ground_height(r.x, r.z);
-        let (ct, tt) = transforms(r, ground, leafiness(r));
+        let (ct, tt) = transforms(r, ground, if rf { 1.0 } else { leafiness(r) });
         let mat = assets.crown_mats[mat_index(r)].clone();
         match assets.shown.get(&r.id) {
             Some(&(ce, te)) => {

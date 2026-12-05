@@ -23,6 +23,8 @@ pub struct GaeaView {
     pub noon: bool,
     /// Draw the shared light grid: every cell holding leaves, coloured by its light.
     pub light_grid: bool,
+    /// Draw the world with the rainforest assets (look only; the simulation is unchanged).
+    pub rainforest: bool,
     dirty: bool,
     grid: Vec<(Vec3, f32)>,
     grid_stale: bool,
@@ -41,13 +43,14 @@ pub const EVENTS: [(HazardKind, &str); 6] = [
 ];
 
 /// Switch names and tooltips, by index (GaeaToggle).
-const SWITCHES: [(&str, &str); 6] = [
+const SWITCHES: [(&str, &str); 7] = [
     ("Weather events", "Dry spells, heat waves, late frosts, storms and soaking rain. Off: none are forecast, and a running one ends."),
     ("Pests", "Aphids. Off: none come, and a running infestation ends."),
     ("Rivals", "The other plants grow, compete, seed and die. Off: they stand still as they are."),
     ("Seasons", "The calendar moves through the year. Off: the day of the year stays where it is (weather and sun stay seasonal)."),
     ("Always noon", "The sun stays at noon, for looking at things. The simulation is not changed."),
     ("Light grid", "Draws the shared light grid: each cell holding leaves, dark purple for deep shade to yellow for full sun."),
+    ("Rainforest look", "Draws the world with the rainforest art: palms, tree ferns, giant canopy trees with lianas, big-leaved herbs, red soil. Only the look changes; the climate and plants are still the woodland's."),
 ];
 
 fn switch(sim: &Sim, view: &GaeaView, i: usize) -> bool {
@@ -58,7 +61,8 @@ fn switch(sim: &Sim, view: &GaeaView, i: usize) -> bool {
         2 => g.rivals,
         3 => g.seasons,
         4 => view.noon,
-        _ => view.light_grid,
+        5 => view.light_grid,
+        _ => view.rainforest,
     }
 }
 
@@ -75,10 +79,11 @@ fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: M
                     2 => g.rivals = !g.rivals,
                     3 => g.seasons = !g.seasons,
                     4 => view.noon = !view.noon,
-                    _ => {
+                    5 => {
                         view.light_grid = !view.light_grid;
                         view.grid_stale = true;
                     }
+                    _ => view.rainforest = !view.rainforest,
                 }
             }
             Action::GaeaFill(i) => match i {

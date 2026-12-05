@@ -91,7 +91,7 @@ fn spawn_scene(
 
     // Top surface.
     let none = GroundCut(None);
-    let top = meshes.add(ground_mesh(&sim, *mode, &none, 0.0));
+    let top = meshes.add(ground_mesh(&sim, *mode, &none, 0.0, false));
     commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(vertex_mat.clone()), GroundTop));
 
     // Side walls showing the strata, like a cut-away terrarium.
@@ -109,7 +109,9 @@ fn spawn_scene(
     let rock_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, ..default() });
     let dew_mesh = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
     let dew_mat = materials.add(StandardMaterial { base_color: pal::DEW, emissive: LinearRgba::from(pal::DEW) * 0.6, perceptual_roughness: 0.1, ..default() });
-    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat };
+    let mushroom_mesh = meshes.add(mushroom_mesh());
+    let mushroom_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() });
+    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat };
     spawn_decor(&mut commands, w, &assets, &cover_mats);
     commands.insert_resource(assets);
     commands.insert_resource(GroundCover { mats: cover_mats });
@@ -123,6 +125,14 @@ struct DecorAssets {
     rock_mat: Handle<StandardMaterial>,
     dew_mesh: Handle<Mesh>,
     dew_mat: Handle<StandardMaterial>,
+    mushroom_mesh: Handle<Mesh>,
+    mushroom_mat: Handle<StandardMaterial>,
+}
+
+/// A mushroom in damp shade: shows in autumn (and after soaking rain), gone the rest of the year.
+#[derive(Component)]
+pub struct Mushroom {
+    pub size: f32,
 }
 
 /// A grass or fern tuft that sways in the breeze: its resting turn and a phase so neighbours differ.
@@ -183,6 +193,31 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                         Dew { size, phase: crng.random_range(0.0..6.28) },
                     ));
                 }
+            }
+        }
+    }
+    // Mushrooms in small clusters on damp, shaded cells (sized 0 until the season comes).
+    let mut mrng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0xF0F1);
+    for z in 0..GRID {
+        for x in 0..GRID {
+            let i = w.soil.idx(x, z);
+            if w.soil.rock[i] || w.soil.capacity[i][0] < 25.0 || mrng.random::<f32>() > 0.06 {
+                continue;
+            }
+            let (cx, cz) = w.soil.cell_centre(x, z);
+            if (cx - po.x).powi(2) + (cz - po.z).powi(2) < 0.5 * 0.5 {
+                continue;
+            }
+            for _ in 0..mrng.random_range(1..5) {
+                let p = Vec3::new(cx + mrng.random_range(-0.2..0.2), w.soil.height[i], cz + mrng.random_range(-0.2..0.2));
+                commands.spawn((
+                    Decor(Vec3::new(p.x, 0.0, p.z)),
+                    Mesh3d(a.mushroom_mesh.clone()),
+                    MeshMaterial3d(a.mushroom_mat.clone()),
+                    Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(mrng.random_range(0.0..6.28))),
+                    bevy::light::NotShadowCaster,
+                    Mushroom { size: mrng.random_range(0.025..0.06) },
+                ));
             }
         }
     }
@@ -337,11 +372,12 @@ pub fn ramp(stops: &[(f32, Color)], t: f32) -> Color {
     stops.last().unwrap().1
 }
 
-fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32) -> Mesh {
+fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
-    let grass = season_grass(sim);
-    let fall = leaf_fall(sim);
+    // Rainforest look: dark green floor all year, red soil where bare, plenty of litter.
+    let grass = if rf { pal::FOREST_FLOOR } else { season_grass(sim) };
+    let fall = if rf { 0.8 } else { leaf_fall(sim) };
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
     for z in 0..s.nz {
         for x in 0..s.nx {
@@ -351,6 +387,15 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32) -> Mesh {
                 continue;
             }
             let mut base = cell_colour(sim, mode, i, grass);
+            if rf && mode == MapMode::Normal {
+                // Dark green floor, mossier in shade; a little red soil only in sunny gaps; rocks stay grey.
+                let shade = 1.0 - sim.0.ground_light[i];
+                let moist = s.moisture(i);
+                let mut f = mix(pal::FOREST_FLOOR, pal::MOSS, shade * 0.5);
+                f = mix(f, pal::LATERITE, ((1.0 - shade) - 0.6).max(0.0) * 0.5);
+                f = mix(f, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);
+                base = if s.rock[i] { mix(f, pal::ROCK_DARK, 0.45) } else { f };
+            }
             if mode == MapMode::Normal && snow > 0.0 {
                 // Snow lies thinner under trees (the crowns catch some).
                 let open = sim.0.ground_light[i].clamp(0.0, 1.0);
@@ -481,6 +526,37 @@ fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
     build_mesh(pos, nor, col)
 }
 
+/// A unit-height mushroom: pale stem, domed brown cap with a lighter rim.
+fn mushroom_mesh() -> Mesh {
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let sides = 7;
+    let stem = lin(pal::MUSHROOM_STEM);
+    let cap_top = lin(pal::MUSHROOM_CAP);
+    let cap_rim = lin(mix(pal::MUSHROOM_CAP, pal::MUSHROOM_STEM, 0.45));
+    let gills = lin(shade(pal::MUSHROOM_STEM, 0.75));
+    let ring = |r: f32, y: f32, k: usize| {
+        let a = k as f32 / sides as f32 * std::f32::consts::TAU;
+        Vec3::new(a.cos() * r, y, a.sin() * r)
+    };
+    for k in 0..sides {
+        // Stem
+        let (a0, a1, b0, b1) = (ring(0.12, 0.0, k), ring(0.12, 0.0, k + 1), ring(0.09, 0.62, k), ring(0.09, 0.62, k + 1));
+        tri(&mut pos, &mut nor, &mut col, a0, b1, b0, stem, stem, stem);
+        tri(&mut pos, &mut nor, &mut col, a0, a1, b1, stem, stem, stem);
+        // Cap: rim, then dome to the top
+        let (r0, r1) = (ring(0.5, 0.55, k), ring(0.5, 0.55, k + 1));
+        let (m0, m1) = (ring(0.36, 0.82, k), ring(0.36, 0.82, k + 1));
+        let top = Vec3::new(0.0, 0.95, 0.0);
+        tri(&mut pos, &mut nor, &mut col, r0, m1, m0, cap_rim, cap_top, cap_top);
+        tri(&mut pos, &mut nor, &mut col, r0, r1, m1, cap_rim, cap_rim, cap_top);
+        tri(&mut pos, &mut nor, &mut col, m0, m1, top, cap_top, cap_top, cap_top);
+        // Underside (gills)
+        let under = Vec3::new(0.0, 0.6, 0.0);
+        tri(&mut pos, &mut nor, &mut col, r0, under, r1, gills, gills, gills);
+    }
+    build_mesh(pos, nor, col)
+}
+
 /// A unit-height tuft: thin grass blades, or broader arching fern fronds.
 fn tuft_mesh(fern: bool) -> Mesh {
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
@@ -510,30 +586,58 @@ fn tuft_mesh(fern: bool) -> Mesh {
     build_mesh(pos, nor, col)
 }
 
-fn tint_ground_cover(sim: Res<Sim>, ticked: Res<DayTicked>, cover: Option<Res<GroundCover>>, mut mats: ResMut<Assets<StandardMaterial>>, mut first: Local<bool>) {
+#[allow(clippy::too_many_arguments)]
+fn tint_ground_cover(
+    sim: Res<Sim>,
+    ticked: Res<DayTicked>,
+    cover: Option<Res<GroundCover>>,
+    decor: Option<Res<DecorAssets>>,
+    gaea: Res<super::gaea::GaeaView>,
+    mut look: Local<bool>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut first: Local<bool>,
+) {
     let Some(cover) = cover else { return };
-    if !ticked.0 && *first {
+    let rf = gaea.rainforest;
+    let look_changed = rf != *look;
+    if look_changed {
+        // Grass blades become small broad-leaved ground cover; ferns stay ferns.
+        *look = rf;
+        if let Some(d) = &decor {
+            if let Some(mut m) = meshes.get_mut(&d.blade) {
+                *m = if rf { super::rainforest::ground_leaf_tuft() } else { tuft_mesh(false) };
+            }
+        }
+    }
+    if !ticked.0 && *first && !look_changed {
         return;
     }
     *first = true;
-    let grass = season_grass(&sim);
-    let tones = pal::TUFTS;
+    let (tones, grass, k_mix) = if rf { (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2) } else { (pal::TUFTS, season_grass(&sim), 0.55) };
     for (k, h) in cover.mats.iter().enumerate() {
         if let Some(mut m) = mats.get_mut(h) {
-            m.base_color = mix(tones[k], grass, 0.55);
+            m.base_color = mix(tones[k], grass, k_mix);
         }
     }
 }
 
-fn update_ground(sim: Res<Sim>, snow: Res<super::ambience::SnowCover>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
+#[allow(clippy::too_many_arguments)]
+fn update_ground(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut look: Local<bool>, mut seen_day: Local<Option<u32>>, snow: Res<super::ambience::SnowCover>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
     let cut_changed = state.cut != *cut;
-    if !ticked.0 && state.mode == *mode && !cut_changed {
+    let rf = gaea.rainforest;
+    let look_changed = rf != *look;
+    *look = rf;
+    // Also once per simulated day however the day moved on (snow and litter change daily).
+    let new_day = *seen_day != Some(sim.0.climate.day);
+    *seen_day = Some(sim.0.climate.day);
+    if !ticked.0 && !new_day && state.mode == *mode && !cut_changed && !look_changed {
         return;
     }
     state.mode = *mode;
     state.cut = *cut;
     if let Some(mut m) = meshes.get_mut(&state.handle) {
-        *m = ground_mesh(&sim, *mode, &cut, snow.0);
+        *m = ground_mesh(&sim, *mode, &cut, if rf { 0.0 } else { snow.0 }, rf);
     }
     if cut_changed {
         if let Some(mut m) = meshes.get_mut(&state.walls) {

@@ -45,6 +45,14 @@ pub const TUFTS: [Color; 4] = [Color::srgb(0.32, 0.56, 0.24), Color::srgb(0.42, 
 /// Fallen leaves on the ground.
 pub const LITTER: [Color; 4] = [Color::srgb(0.60, 0.42, 0.22), Color::srgb(0.72, 0.52, 0.24), Color::srgb(0.52, 0.34, 0.22), Color::srgb(0.66, 0.60, 0.34)];
 
+// Rainforest
+/// Dark, damp forest floor.
+pub const FOREST_FLOOR: Color = Color::srgb(0.27, 0.36, 0.20);
+/// Red tropical soil where the floor is bare.
+pub const LATERITE: Color = Color::srgb(0.55, 0.32, 0.22);
+/// Ground cover tones in the rainforest.
+pub const RF_TUFTS: [Color; 4] = [Color::srgb(0.20, 0.42, 0.20), Color::srgb(0.27, 0.50, 0.22), Color::srgb(0.16, 0.36, 0.24), Color::srgb(0.32, 0.48, 0.18)];
+
 // Sky and light
 pub const SKY_DAY: Color = Color::srgb(0.64, 0.79, 0.88);
 pub const SKY_DUSK: Color = Color::srgb(0.95, 0.68, 0.48);
@@ -54,6 +62,11 @@ pub const SKY_OVERCAST: Color = Color::srgb(0.72, 0.74, 0.76);
 // Small things in the air
 pub const POLLEN: Color = Color::srgb(1.0, 0.92, 0.55);
 pub const DEW: Color = Color::srgb(0.85, 0.95, 1.0);
+pub const MUSHROOM_STEM: Color = Color::srgb(0.92, 0.88, 0.80);
+pub const MUSHROOM_CAP: Color = Color::srgb(0.62, 0.38, 0.24);
+/// Butterfly wings (four kinds).
+pub const BUTTERFLY: [Color; 4] = [Color::srgb(0.98, 0.78, 0.25), Color::srgb(0.95, 0.95, 0.88), Color::srgb(0.90, 0.48, 0.20), Color::srgb(0.35, 0.55, 0.95)];
+pub const FIREFLY: Color = Color::srgb(0.85, 1.0, 0.45);
 pub const RAIN: Color = Color::srgb(0.72, 0.80, 0.90);
 pub const SNOW: Color = Color::srgb(0.96, 0.97, 1.0);
 /// Snow lying on the ground (a little blue in the shade of the scene).

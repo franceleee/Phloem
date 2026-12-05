@@ -11,6 +11,7 @@ mod interact;
 mod manual;
 mod marker;
 pub mod palette;
+mod rainforest;
 mod plant_render;
 mod rival_render;
 mod saves;
