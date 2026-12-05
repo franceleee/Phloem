@@ -12,6 +12,7 @@ mod manual;
 mod marker;
 pub mod palette;
 mod rainforest;
+mod tree_shapes;
 mod plant_render;
 mod rival_render;
 mod saves;

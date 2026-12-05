@@ -1,0 +1,444 @@
+//! Tree shapes for the neighbouring plants: several crown styles per kind and real branching
+//! trunks, so no two trees in the plot look alike and bare winter trees show their limbs.
+//! Every mesh is built once at start and shared; a rival picks one by its id.
+//! Units: crowns span about -1..1 (scaled by the crown size); trunks span y -0.5..0.5 for the bole
+//! (scaled uniformly by the trunk height), with limbs reaching above into the crown.
+
+use super::palette::{self as pal, hash01, shade};
+use super::scene::{build_mesh, lin, tri};
+use bevy::prelude::*;
+use rand::{Rng, SeedableRng};
+use std::f32::consts::{PI, TAU};
+
+/// How many styles each kind has.
+pub const VARIANTS: usize = 4;
+
+#[derive(Default)]
+struct Parts {
+    pos: Vec<[f32; 3]>,
+    nor: Vec<[f32; 3]>,
+    col: Vec<[f32; 4]>,
+}
+
+impl Parts {
+    /// One triangle, wound so it faces away from `inside`.
+    fn face(&mut self, a: Vec3, b: Vec3, c: Vec3, inside: Vec3, ca: [f32; 4], cb: [f32; 4], cc: [f32; 4]) {
+        let n = (b - a).cross(c - a);
+        let g = (a + b + c) / 3.0;
+        if n.dot(g - inside) >= 0.0 {
+            tri(&mut self.pos, &mut self.nor, &mut self.col, a, b, c, ca, cb, cc);
+        } else {
+            tri(&mut self.pos, &mut self.nor, &mut self.col, a, c, b, ca, cc, cb);
+        }
+    }
+
+    /// A tapered tube from a (radius ra) to b (radius rb), in bark tones with a few dark furrows.
+    fn tube(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize, c: Color, seed: u32) {
+        let axis = (b - a).normalize_or_zero();
+        if axis == Vec3::ZERO {
+            return;
+        }
+        let side = if axis.y.abs() < 0.95 { axis.cross(Vec3::Y).normalize() } else { axis.cross(Vec3::X).normalize() };
+        let up2 = axis.cross(side);
+        let ring = |cen: Vec3, r: f32, k: usize| {
+            let t = k as f32 / sides as f32 * TAU;
+            cen + (side * t.cos() + up2 * t.sin()) * r
+        };
+        for k in 0..sides {
+            let mut tone = shade(c, 0.86 + hash01(seed, k as u32) * 0.24);
+            if (k as u32 + seed) % 3 == 0 {
+                tone = pal::mix(tone, pal::BARK_FURROW, 0.3);
+            }
+            let hi = lin(tone);
+            let lo = lin(shade(tone, 0.82));
+            let (a0, a1, b0, b1) = (ring(a, ra, k), ring(a, ra, k + 1), ring(b, rb, k), ring(b, rb, k + 1));
+            self.face(a0, b0, b1, axis_point(a, b, (a0 + b0 + b1) / 3.0), lo, hi, hi);
+            self.face(a0, b1, a1, axis_point(a, b, (a0 + b1 + a1) / 3.0), lo, hi, lo);
+        }
+        // Close the far end so cut limbs never show a hole.
+        if rb > 0.0 {
+            let tip = lin(shade(c, 0.8));
+            for k in 0..sides {
+                self.face(b, ring(b, rb, k), ring(b, rb, k + 1), b - axis, tip, tip, tip);
+            }
+        }
+    }
+
+    /// A faceted blob (ellipsoid with radii r) of foliage, darker underneath.
+    fn blob(&mut self, ico: &(Vec<Vec3>, Vec<[usize; 3]>), centre: Vec3, r: Vec3, seed: u32) {
+        let (pts, tris) = ico;
+        for (f, t) in tris.iter().enumerate() {
+            let p = [pts[t[0]], pts[t[1]], pts[t[2]]].map(|v| centre + v * r);
+            let h = ((p[0].y + p[1].y + p[2].y) / 3.0).clamp(-1.0, 1.0);
+            let cl = crown_light(h, seed * 131 + f as u32);
+            self.face(p[0], p[1], p[2], centre, cl, cl, cl);
+        }
+    }
+
+    fn mesh(self) -> Mesh {
+        build_mesh(self.pos, self.nor, self.col)
+    }
+}
+
+/// The point on segment a-b nearest p (to orient tube faces outward).
+fn axis_point(a: Vec3, b: Vec3, p: Vec3) -> Vec3 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+    a + ab * t
+}
+
+/// White, shaded by height (-1 bottom .. 1 top): the crown material gives the colour.
+fn crown_light(h: f32, seed: u32) -> [f32; 4] {
+    lin(shade(Color::WHITE, 0.68 + (h + 1.0) * 0.17 + hash01(seed, 9) * 0.09))
+}
+
+fn ico(subdiv: u32) -> (Vec<Vec3>, Vec<[usize; 3]>) {
+    let m = Sphere::new(1.0).mesh().ico(subdiv).expect("icosphere");
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        return (Vec::new(), Vec::new());
+    };
+    let pts: Vec<Vec3> = ps.iter().map(|p| Vec3::from_array(*p)).collect();
+    let tris: Vec<[usize; 3]> = match m.indices() {
+        Some(ix) => ix.iter().collect::<Vec<_>>().chunks(3).map(|c| [c[0], c[1], c[2]]).collect(),
+        None => (0..pts.len() / 3).map(|k| [k * 3, k * 3 + 1, k * 3 + 2]).collect(),
+    };
+    (pts, tris)
+}
+
+fn rng(seed: u64) -> rand_chacha::ChaCha8Rng {
+    rand_chacha::ChaCha8Rng::seed_from_u64(seed)
+}
+
+fn rand_dir(r: &mut impl Rng) -> Vec3 {
+    let y: f32 = r.random_range(-1.0..1.0);
+    let a: f32 = r.random_range(0.0..TAU);
+    let s = (1.0 - y * y).sqrt();
+    Vec3::new(a.cos() * s, y, a.sin() * s)
+}
+
+// ---------------------------------------------------------------- crowns
+
+/// Broadleaf crowns: 0 round and full, 1 tall and oval, 2 wide and flat-topped (spreading),
+/// 3 loose and lobed with gaps.
+pub fn broadleaf_crown(v: usize) -> Mesh {
+    let ico = ico(1);
+    let mut r = rng(0xB1EAF + v as u64);
+    let mut m = Parts::default();
+    match v % VARIANTS {
+        0 => {
+            m.blob(&ico, Vec3::new(0.0, 0.05, 0.0), Vec3::splat(0.62), 1);
+            for b in 0..8u32 {
+                let d = rand_dir(&mut r) * Vec3::new(1.0, 0.75, 1.0);
+                let rad = r.random_range(0.36..0.5);
+                m.blob(&ico, d * (0.92 - rad), Vec3::splat(rad), 2 + b);
+            }
+        }
+        1 => {
+            for b in 0..7u32 {
+                let y = -0.7 + 1.35 * b as f32 / 6.0;
+                let a = b as f32 * 2.4;
+                let rad = 0.5 - y.abs() * 0.2;
+                m.blob(&ico, Vec3::new(a.cos() * 0.18, y, a.sin() * 0.18), Vec3::new(rad, rad * 0.8, rad), 10 + b);
+            }
+        }
+        2 => {
+            m.blob(&ico, Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.55, 0.32, 0.55), 20);
+            let n = 7;
+            for b in 0..n {
+                let a = b as f32 / n as f32 * TAU + r.random_range(-0.3..0.3);
+                let rr = r.random_range(0.5..0.68);
+                let rad = r.random_range(0.3..0.4);
+                m.blob(&ico, Vec3::new(a.cos() * rr, r.random_range(0.0..0.3), a.sin() * rr), Vec3::new(rad, rad * 0.5, rad), 21 + b);
+            }
+        }
+        _ => {
+            for b in 0..10u32 {
+                let d = rand_dir(&mut r);
+                let rad = r.random_range(0.24..0.42);
+                m.blob(&ico, d * r.random_range(0.25..(0.95 - rad)), Vec3::new(rad, rad * r.random_range(0.7..1.0), rad), 40 + b);
+            }
+        }
+    }
+    m.mesh()
+}
+
+/// Conifer crowns: 0 spruce (tiers), 1 narrow column (cypress-like), 2 pine (few broad, drooping
+/// tiers with gaps), 3 fir (many tidy tiers).
+pub fn conifer_crown(v: usize) -> Mesh {
+    let (tiers, base_r, narrow, droop, sides) = match v % VARIANTS {
+        0 => (4, 1.0, 0.68, 0.15, 9),
+        1 => (7, 0.55, 0.45, 0.04, 7),
+        2 => (3, 1.0, 0.55, 0.32, 11),
+        _ => (6, 0.9, 0.78, 0.18, 9),
+    };
+    let mut m = Parts::default();
+    let step = 1.75 / tiers as f32;
+    for k in 0..tiers {
+        let f = k as f32 / tiers as f32;
+        let base_y = -1.0 + f * 1.6;
+        let apex_y = (base_y + step * 1.7).min(1.0);
+        let rad = base_r * (1.0 - f * narrow);
+        let apex = Vec3::new(0.0, apex_y, 0.0);
+        let centre = Vec3::new(0.0, base_y + 0.12, 0.0);
+        let rim = |s: usize| {
+            let a = s as f32 / sides as f32 * TAU + k as f32 * 0.5;
+            let rr = rad * if s % 2 == 0 { 1.0 } else { 0.8 };
+            Vec3::new(a.cos() * rr, base_y - if s % 2 == 0 { droop } else { droop * 0.4 }, a.sin() * rr)
+        };
+        for s in 0..sides {
+            let (r0, r1) = (rim(s), rim(s + 1));
+            let top = crown_light(apex_y, (k * 31 + s) as u32);
+            let edge = crown_light(base_y - 0.3, (k * 31 + s) as u32 + 7);
+            m.face(apex, r0, r1, Vec3::new(0.0, (apex_y + base_y) * 0.5 - 0.2, 0.0), top, edge, edge);
+            let under = crown_light(-1.0, 5);
+            m.face(r0, r1, centre, Vec3::new(0.0, base_y + 1.0, 0.0), under, under, under);
+        }
+    }
+    m.mesh()
+}
+
+/// Shrub crowns: a low mound of blobs, varied in spread and height.
+pub fn shrub_crown(v: usize) -> Mesh {
+    let ico = ico(1);
+    let mut r = rng(0x5A2B + v as u64);
+    let mut m = Parts::default();
+    let (n, flat) = match v % VARIANTS {
+        0 => (6, 0.75),
+        1 => (9, 0.6),
+        2 => (5, 0.95),
+        _ => (8, 0.7),
+    };
+    for b in 0..n {
+        let a = b as f32 / n as f32 * TAU + r.random_range(-0.4..0.4);
+        let rr = if b == 0 { 0.0 } else { r.random_range(0.3..0.55) };
+        let rad = r.random_range(0.35..0.5);
+        m.blob(&ico, Vec3::new(a.cos() * rr, r.random_range(-0.3..0.2), a.sin() * rr), Vec3::new(rad, rad * flat, rad), 60 + b as u32);
+    }
+    m.mesh()
+}
+
+/// Herb crowns: a clump of strap leaves, arched; styles differ in number, length and spread.
+pub fn herb_crown(v: usize) -> Mesh {
+    let mut r = rng(0x4E2B + v as u64);
+    let mut m = Parts::default();
+    let (n, spread) = match v % VARIANTS {
+        0 => (7, 0.8),
+        1 => (11, 0.6),
+        2 => (5, 1.0),
+        _ => (9, 0.9),
+    };
+    for b in 0..n {
+        let a = b as f32 / n as f32 * TAU + r.random_range(-0.3..0.3);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let side = Vec3::new(-a.sin(), 0.0, a.cos());
+        let len = r.random_range(0.8..1.0) * spread;
+        let w = r.random_range(0.08..0.14);
+        let base = Vec3::new(0.0, -1.0, 0.0);
+        let mid = base + out * len * 0.45 + Vec3::Y * 1.4;
+        let tip = base + out * len + Vec3::Y * r.random_range(0.6..1.2);
+        let c0 = crown_light(-0.6, b as u32);
+        let c1 = crown_light(0.6, b as u32 + 50);
+        // Two-sided: both windings, so the leaf shows from either side.
+        for s in [1.0f32, -1.0] {
+            let inside = mid - side.cross(out).normalize_or_zero() * s;
+            m.face(base - side * w * 0.5, base + side * w * 0.5, mid + side * w, inside, c0, c0, c1);
+            m.face(base - side * w * 0.5, mid + side * w, mid - side * w, inside, c0, c1, c1);
+            m.face(mid - side * w, mid + side * w, tip, inside, c1, c1, c1);
+        }
+    }
+    m.mesh()
+}
+
+// ---------------------------------------------------------------- trunks
+
+/// Bark colour multiplier: the bark material brings the colour; vertices only shade it.
+const BARK: Color = Color::WHITE;
+/// Trunk radius at the foot, as a share of the bole height.
+const BOLE_R: f32 = 0.04;
+
+/// A broadleaf trunk: a flared foot, a bole that forks into 2-4 limbs reaching up into the crown,
+/// each limb with a side branch or two. Bare in winter, these are what you see.
+pub fn broadleaf_trunk(v: usize) -> Mesh {
+    let mut r = rng(0x7B0E + v as u64);
+    let mut m = Parts::default();
+    let foot = Vec3::new(0.0, -0.5, 0.0);
+    // Root flare: four short buttresses.
+    for k in 0..4 {
+        let a = k as f32 / 4.0 * TAU + 0.4;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        m.tube(foot + out * BOLE_R * 2.4 - Vec3::Y * 0.01, foot + Vec3::Y * 0.12, BOLE_R * 0.5, BOLE_R * 0.5, 4, BARK, 70 + k);
+    }
+    let fork_y = match v % VARIANTS {
+        0 => 0.15,
+        1 => 0.35,
+        2 => -0.05,
+        _ => 0.2,
+    };
+    let fork = Vec3::new(r.random_range(-0.02..0.02), fork_y, r.random_range(-0.02..0.02));
+    m.tube(foot, fork, BOLE_R, BOLE_R * 0.75, 7, BARK, 1);
+    let limbs = match v % VARIANTS {
+        0 => 3,
+        1 => 2,
+        2 => 4,
+        _ => 3,
+    };
+    let reach = match v % VARIANTS {
+        2 => 0.38, // spreading
+        1 => 0.12, // tall and narrow
+        _ => 0.24,
+    };
+    for k in 0..limbs {
+        let a = k as f32 / limbs as f32 * TAU + r.random_range(-0.4..0.4);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let end = fork + out * reach * r.random_range(0.8..1.2) + Vec3::Y * r.random_range(0.6..0.8) - Vec3::Y * fork_y.max(0.0) * 0.6;
+        let mid = fork.lerp(end, 0.5) + out * 0.03;
+        m.tube(fork, mid, BOLE_R * 0.6, BOLE_R * 0.42, 6, BARK, 10 + k);
+        m.tube(mid, end, BOLE_R * 0.42, BOLE_R * 0.15, 5, BARK, 20 + k);
+        // Side branches.
+        for j in 0..2u32 {
+            let from = mid.lerp(end, 0.2 + j as f32 * 0.4);
+            let sa = a + if j == 0 { 0.9 } else { -0.9 };
+            let sdir = Vec3::new(sa.cos(), 0.0, sa.sin());
+            let to = from + sdir * reach * 0.45 + Vec3::Y * 0.18;
+            m.tube(from, to, BOLE_R * 0.2, BOLE_R * 0.07, 4, BARK, 30 + k * 4 + j);
+        }
+    }
+    m.mesh()
+}
+
+/// A conifer trunk: one straight, tapering stem running up through the crown, with a few short
+/// dead stubs low down.
+pub fn conifer_trunk(v: usize) -> Mesh {
+    let mut r = rng(0xC0F + v as u64);
+    let mut m = Parts::default();
+    let top = Vec3::new(0.0, 0.7, 0.0);
+    m.tube(Vec3::new(0.0, -0.5, 0.0), top, BOLE_R * 0.9, BOLE_R * 0.15, 7, BARK, 3);
+    for k in 0..4u32 {
+        let y = r.random_range(-0.2..0.4);
+        let a = r.random_range(0.0..TAU);
+        let from = Vec3::new(0.0, y, 0.0);
+        let to = from + Vec3::new(a.cos(), -0.15, a.sin()) * 0.12;
+        m.tube(from, to, BOLE_R * 0.18, BOLE_R * 0.05, 4, BARK, 40 + k);
+    }
+    m.mesh()
+}
+
+/// A shrub's stems: several thin stems fanning out from one root crown.
+pub fn shrub_stems(v: usize) -> Mesh {
+    let mut r = rng(0x5E3 + v as u64);
+    let mut m = Parts::default();
+    let n = 3 + v % VARIANTS;
+    let foot = Vec3::new(0.0, -0.5, 0.0);
+    for k in 0..n {
+        let a = k as f32 / n as f32 * TAU + r.random_range(-0.3..0.3);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let end = foot + out * r.random_range(0.25..0.45) + Vec3::Y * r.random_range(0.9..1.15);
+        let mid = foot.lerp(end, 0.5) + out * 0.05;
+        m.tube(foot + out * 0.02, mid, BOLE_R * 0.9, BOLE_R * 0.6, 5, BARK, 50 + k as u32);
+        m.tube(mid, end, BOLE_R * 0.6, BOLE_R * 0.2, 5, BARK, 60 + k as u32);
+    }
+    m.mesh()
+}
+
+// ---------------------------------------------------------------- rainforest trunks
+
+/// A rainforest giant: tall, straight and pale, with big plank buttresses at the foot and a
+/// few heavy limbs at the top holding the umbrella crown.
+pub fn buttress_trunk(v: usize) -> Mesh {
+    let mut r = rng(0xB077 + v as u64);
+    let mut m = Parts::default();
+    let foot = Vec3::new(0.0, -0.5, 0.0);
+    let crown_base = Vec3::new(0.0, 0.5, 0.0);
+    m.tube(foot, crown_base, BOLE_R * 0.9, BOLE_R * 0.7, 8, BARK, 2);
+    // Plank buttresses: thin triangular fins, both faces drawn.
+    let fins = 4 + v % 2;
+    for k in 0..fins {
+        let a = k as f32 / fins as f32 * TAU + r.random_range(-0.25..0.25);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let side = Vec3::new(-a.sin(), 0.0, a.cos()) * BOLE_R * 0.18;
+        let root = foot + out * r.random_range(0.13..0.2) - Vec3::Y * 0.01;
+        let up = foot + Vec3::Y * r.random_range(0.14..0.22);
+        let inner = foot;
+        let c = lin(shade(BARK, 0.9 + hash01(k as u32, 3) * 0.15));
+        let d = lin(shade(BARK, 0.75));
+        // Two faces of the fin and its top edge.
+        m.face(inner + side, root + side, up + side, inner + side - side * 4.0, d, c, c);
+        m.face(inner - side, up - side, root - side, inner - side + side * 4.0, d, c, c);
+        m.face(up + side, root + side, root - side, inner, c, c, c);
+        m.face(up + side, root - side, up - side, inner, c, c, c);
+    }
+    for k in 0..3u32 {
+        let a = k as f32 / 3.0 * TAU + r.random_range(-0.3..0.3);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let end = crown_base + out * 0.3 + Vec3::Y * 0.22;
+        m.tube(crown_base - Vec3::Y * 0.05, end, BOLE_R * 0.45, BOLE_R * 0.15, 5, BARK, 80 + k);
+    }
+    m.mesh()
+}
+
+/// A palm stem: slender, gently curved, banded with old leaf scars.
+pub fn palm_trunk(v: usize) -> Mesh {
+    let mut m = Parts::default();
+    let bend = [0.06, 0.12, -0.08, 0.0][v % VARIANTS];
+    let segs = 9;
+    let at = |t: f32| Vec3::new((t * PI * 0.5).sin() * bend, -0.5 + t * 1.15, 0.0);
+    for k in 0..segs {
+        let (t0, t1) = (k as f32 / segs as f32, (k + 1) as f32 / segs as f32);
+        let ra = BOLE_R * (0.7 - t0 * 0.2);
+        let rb = BOLE_R * (0.7 - t1 * 0.2);
+        // Leaf scar: each segment flares a little at its base.
+        let tone = if k % 2 == 0 { BARK } else { shade(BARK, 0.86) };
+        m.tube(at(t0), at(t1), ra * 1.12, rb, 6, tone, 90 + k as u32);
+    }
+    m.mesh()
+}
+
+/// A tree fern's stem: short, thick and shaggy with old frond bases.
+pub fn fern_trunk(v: usize) -> Mesh {
+    let mut r = rng(0xFE2 + v as u64);
+    let mut m = Parts::default();
+    let top = Vec3::new(0.0, 0.6, 0.0);
+    m.tube(Vec3::new(0.0, -0.5, 0.0), top, BOLE_R * 1.3, BOLE_R * 1.1, 7, shade(BARK, 0.7), 4);
+    for k in 0..14u32 {
+        let y = r.random_range(-0.3..0.55);
+        let a = r.random_range(0.0..TAU);
+        let from = Vec3::new(a.cos() * BOLE_R, y, a.sin() * BOLE_R);
+        let to = from + Vec3::new(a.cos() * 0.06, -0.08, a.sin() * 0.06);
+        m.tube(from, to, BOLE_R * 0.3, BOLE_R * 0.05, 3, shade(BARK, 0.6), 100 + k);
+    }
+    m.mesh()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extent(m: &Mesh) -> (Vec3, Vec3, usize) {
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no positions") };
+        let mut lo = Vec3::splat(f32::MAX);
+        let mut hi = Vec3::splat(f32::MIN);
+        for p in ps {
+            let v = Vec3::from_array(*p);
+            assert!(v.is_finite(), "NaN vertex");
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        (lo, hi, ps.len())
+    }
+
+    #[test]
+    fn every_shape_builds_with_sane_size() {
+        for v in 0..VARIANTS {
+            for m in [broadleaf_crown(v), conifer_crown(v), shrub_crown(v), herb_crown(v)] {
+                let (lo, hi, n) = extent(&m);
+                assert!(n > 30);
+                assert!(lo.min_element() > -1.6 && hi.max_element() < 1.6, "crown {v}: {lo} {hi}");
+            }
+            for m in [broadleaf_trunk(v), conifer_trunk(v), shrub_stems(v), buttress_trunk(v), palm_trunk(v), fern_trunk(v)] {
+                let (lo, hi, n) = extent(&m);
+                assert!(n > 30);
+                assert!(lo.y > -0.6 && hi.y < 1.4 && lo.x > -0.8 && hi.x < 0.8, "trunk {v}: {lo} {hi}");
+            }
+        }
+    }
+}
