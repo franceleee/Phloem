@@ -145,9 +145,10 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let plan: [(u32, f32, MapMode, &str); 5] = [
+        let plan: [(u32, f32, MapMode, &str); 6] = [
             (115, 0.6, MapMode::Normal, "1_seedling_close"),
             (150, 1.5, MapMode::Normal, "2_plant_summer"),
+            (195, 22.0, MapMode::Normal, "2b_first_winter"),
             (230, 6.0, MapMode::Normal, "3_neighbourhood_autumn"),
             (300, 22.0, MapMode::Normal, "4_whole_plot"),
             (340, 22.0, MapMode::Light, "5_light_map"),

@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.7: improvements chosen by Claude
+Franz invited improvements toward the game's goal. Three items from the known-issues list:
+- No messages for the player's own actions (Franz's rule): waking, pinching and pruning no longer show a message (the bud colour and the plant show it). Messages stay for what could not be done (spent bud, seedling base, nothing there).
+- Below: the roots of up to 12 nearby rivals (roots within 2 m of your stem) are drawn in grey next to your cream roots, so the competition underground can be seen. Same root drawing as the player (`root_system`), from `Rival::root_reach` (now shared with the simulation) and part of the rival's root mass.
+- Rivals through the year: plants with leaf life under 300 days are deciduous (most trees and shrubs in practice): autumn orange-red, a small grey-brown knot in winter with the trunk showing, light green leaf-out in spring. Evergreens darken slightly in winter. Rival visuals now redraw whenever the simulated day changes, not only on clock ticks.
+- Guide: Below and Other plants entries, What's new 0.0.7.
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 31 passed. Smoke SMOKE OK; screenshots checked: winter plot (bare deciduous, green evergreens), Below with a neighbour's grey roots.
+- Visual only: the simulation is unchanged (rivals still keep their leaf area in winter; only the drawing changed).
+- Not tested by mouse: Franz's part.
+
 ## 2026-12-05 [Claude], branch 0.0.6: Gaea mode and Keep on seeds
 Franz asked for a developer mode ("Gaea mode") to switch things on and off for testing, and a way to keep a good seed when rerolling.
 - Gaea mode (src/game/gaea.rs, src/sim/gaea.rs; Gaea button in the top bar, F2): switches for Weather events, Pests, Rivals (off: they stand still), Seasons (off: the day of the year is held), Always noon (sun only) and Light grid (gizmo lines per light cell holding leaves, purple to yellow); Fill water / sugar / nitrogen; speeds 6 (0.15 s a day) and 7 (0.05 s; up to 8 days per frame); Weather tomorrow for each of the six events. Nothing is saved; switches start on. No log lines for these (Franz's own actions).

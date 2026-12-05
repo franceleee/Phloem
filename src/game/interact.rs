@@ -101,24 +101,22 @@ fn click(
     // Touching a control yourself hands the plant back to you.
     w.autopilot = false;
     if ctrl {
+        // Only what could not be done gets a message; the plant itself shows the cut.
         if w.player.prune(i) {
             w.version += 1;
-            toast.text = "Pruned. The buds below the cut are released.".into();
         } else {
             toast.text = "The seedling's base cannot be pruned.".into();
+            toast.timer = 3.0;
         }
-        toast.timer = 3.0;
         return;
     }
     let state = w.player.phytomers[i].axil;
     match w.player.toggle_bud(i) {
-        Some(msg) => {
-            toast.text = msg.into();
-            w.version += 1;
-        }
+        // The bud's colour shows what happened (gold: woken, dark red: pinched).
+        Some(_) => w.version += 1,
         None => {
             toast.text = if state == Bud::Spent { "This bud has already grown into a branch.".into() } else { "Nothing to do here.".into() };
+            toast.timer = 3.0;
         }
     }
-    toast.timer = 3.0;
 }

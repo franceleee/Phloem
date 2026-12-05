@@ -132,7 +132,7 @@ fn update(
     if below && state.roots_version != sim.0.version && state.since > 0.2 {
         state.since = 0.0;
         state.roots_version = sim.0.version;
-        let m = roots_mesh(p);
+        let m = roots_mesh(&sim);
         if let Some(mut h) = meshes.get_mut(&state.roots) {
             *h = m;
         }
@@ -142,6 +142,11 @@ fn update(
         state.roots_version = u64::MAX;
     }
 }
+
+/// At most this many rivals' roots are drawn (the nearest).
+const MAX_RIVAL_ROOTS: usize = 12;
+/// Rivals whose roots come within this distance (m) of your stem have their roots drawn.
+const NEIGHBOUR_REACH: f32 = 2.0;
 
 const STRATA: [(f32, f32, f32); LAYERS] = [(0.36, 0.26, 0.17), (0.48, 0.36, 0.24), (0.58, 0.44, 0.33), (0.44, 0.42, 0.40)];
 
@@ -204,13 +209,20 @@ fn section_mesh(sim: &Sim, mode: MapMode, point: Vec3, toward: Vec3) -> Mesh {
 /// The root system, drawn from the plant's root mass, spread and depth. The layout comes from
 /// the DNA, so it grows steadily instead of jumping: more roots appear as the mass grows.
 pub fn root_segments(p: &Plant) -> Vec<(Vec3, Vec3, f32)> {
-    let mut segs = Vec::new();
     let seed = p.dna.code.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
+    root_system(seed, p.origin, p.root_depth(), p.root_radius(), p.root_mass.max(0.0))
+}
+
+/// A rival's roots, drawn the same way from its root mass and the reach the simulation gives it.
+fn rival_root_segments(r: &crate::sim::rival::Rival, ground: f32) -> Vec<(Vec3, Vec3, f32)> {
+    let (radius, depth) = r.root_reach();
+    // Only part of a big rival's root mass is drawn, so its roots read as roots, not a mat.
+    root_system(r.id as u64 ^ 0x5EED, Vec3::new(r.x, ground, r.z), depth, radius, (r.root_c * 0.5).min(4.0))
+}
+
+fn root_system(seed: u64, o: Vec3, depth: f32, spread: f32, mass: f32) -> Vec<(Vec3, Vec3, f32)> {
+    let mut segs = Vec::new();
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
-    let o = p.origin;
-    let depth = p.root_depth();
-    let spread = p.root_radius();
-    let mass = p.root_mass.max(0.0);
     let r0 = 0.0015 + 0.004 * mass.sqrt().min(3.0);
     // Main root straight down, gently wandering.
     let mut prev = o;
@@ -261,12 +273,29 @@ pub fn root_segments(p: &Plant) -> Vec<(Vec3, Vec3, f32)> {
     segs
 }
 
-fn roots_mesh(p: &Plant) -> Mesh {
+/// Your roots in warm cream and brown; the roots of nearby rivals that reach into your zone in
+/// cool grey, so the competition underground can be seen.
+fn roots_mesh(sim: &Sim) -> Mesh {
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let w = &sim.0;
+    let p = &w.player;
+    let mut sets: Vec<(Vec<(Vec3, Vec3, f32)>, Color, Color)> = Vec::new();
     if p.alive {
-        let young = Color::srgb(0.90, 0.84, 0.68);
-        let old = Color::srgb(0.55, 0.40, 0.26);
-        for (a, b, r) in root_segments(p) {
+        sets.push((root_segments(p), Color::srgb(0.90, 0.84, 0.68), Color::srgb(0.55, 0.40, 0.26)));
+    }
+    let mut near: Vec<(f32, &crate::sim::rival::Rival)> = w
+        .rivals
+        .iter()
+        .filter(|r| r.alive)
+        .map(|r| (((r.x - p.origin.x).powi(2) + (r.z - p.origin.z).powi(2)).sqrt(), r))
+        .filter(|(d, r)| *d < r.root_reach().0 + NEIGHBOUR_REACH)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, r) in near.into_iter().take(MAX_RIVAL_ROOTS) {
+        sets.push((rival_root_segments(r, w.soil.ground_height(r.x, r.z)), Color::srgb(0.70, 0.70, 0.74), Color::srgb(0.42, 0.42, 0.47)));
+    }
+    for (segs, young, old) in sets {
+        for (a, b, r) in segs {
             let axis = (b - a).normalize_or_zero();
             if axis == Vec3::ZERO {
                 continue;

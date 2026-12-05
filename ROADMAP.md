@@ -44,11 +44,14 @@ From Franz's first play: he was lost on entering the game.
 - [x] Earlier points per game in tiers, chosen in Settings; History in Load; playing from a point makes a copy
 - [x] Compressed saves
 
-## 0.0.6: Gaea mode (current)
+## 0.0.6: Gaea mode
 - [x] Developer panel: switch weather, pests, rivals, seasons, noon and the light grid; fills; speeds 6 and 7; weather on call
 - [x] Keep on seeds when rerolling
 
-## 0.0.7: Feel and look
+## 0.0.7: Neighbours (current)
+- [x] Neighbours' roots in Below; deciduous rivals colour and go bare (drawing only); no messages for your own clicks
+
+## 0.0.8: Feel and look
 - Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play

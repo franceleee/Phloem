@@ -148,7 +148,7 @@ pub const ENTRIES: &[Entry] = &[
     e("above", "Above", Topic::View, "The plot above ground: your plant's shoot and leaves, and the plants around it.", "", "G switches Above and Below"),
     e("below", "Below", Topic::View,
         "Cuts the near half of the plot away to show the soil and your roots.",
-        "The soil has four layers. The map views colour each layer by its water or nitrogen. Roots are half of a plant's life: they take up water and nitrogen and hold the stored sugar.",
+        "The soil has four layers. The map views colour each layer by its water or nitrogen. Your roots are cream and brown; the roots of nearby plants are grey, so you can see who competes with you for water and nitrogen. Roots are half of a plant's life: they take up water and nitrogen and hold the stored sugar.",
         "G switches Above and Below"),
     e("map_normal", "Normal", Topic::View, "The plot as it looks.", "", "Tab cycles the map views"),
     e("map_light", "Light", Topic::View, "Shows how much sunlight reaches the ground: dark purple is deep shade, yellow full sun.", "", "L"),
@@ -165,7 +165,7 @@ pub const ENTRIES: &[Entry] = &[
         "", ""),
     e("rivals", "Other plants", Topic::World,
         "The plants around you follow the same rules: they compete for light, water and nitrogen, seed into gaps and die. Hover one for its details.",
-        "", ""),
+        "Plants with short-lived leaves colour in autumn and stand bare in winter, letting light through to the ground; those with long-lived leaves stay green all year. Below shows the roots of your neighbours.", ""),
     e("log", "Event log", Topic::World, "The latest things that happened, newest first: weather, forecasts, the autopilot's choices.", "", ""),
     // Game
     e("save", "Save", Topic::Game,
@@ -192,7 +192,7 @@ pub const ENTRIES: &[Entry] = &[
         ""),
     e("whats_new", "What's new", Topic::Game,
         "What changed in each version.",
-        "0.0.6: Gaea mode for testing (switches, fills, faster speeds, weather on call, light grid), and Keep on seeds when rerolling.\n0.0.5: save history (earlier points per game, chosen in Settings) and smaller, compressed save files.\n0.0.4: new versions are picked up the next time you start the game, even if one arrived while you were playing.\n0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
+        "0.0.7: neighbours' roots in Below, other plants colour in autumn and stand bare in winter, no messages for your own bud and pruning clicks.\n0.0.6: Gaea mode for testing (switches, fills, faster speeds, weather on call, light grid), and Keep on seeds when rerolling.\n0.0.5: save history (earlier points per game, chosen in Settings) and smaller, compressed save files.\n0.0.4: new versions are picked up the next time you start the game, even if one arrived while you were playing.\n0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
         ""),
 ];
 

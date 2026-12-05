@@ -162,9 +162,13 @@ impl Rival {
         self.light = 0.6 * field.daily_light(top, 0.1) + 0.4 * field.daily_light(edge, 0.1);
     }
 
+    /// How far (radius, depth in m) the roots reach.
+    pub fn root_reach(&self) -> (f32, f32) {
+        (0.1 + self.crown_r * 1.1 + 0.1 * self.root_c.sqrt().min(20.0) * 0.1, (0.1 + 0.12 * self.root_c.sqrt()).min(1.5))
+    }
+
     pub fn compute_demand(&mut self, soil: &Soil, vpd: f32, temp: f32, dt: f32) {
-        let radius = 0.1 + self.crown_r * 1.1 + 0.1 * self.root_c.sqrt().min(20.0) * 0.1;
-        let depth = (0.1 + 0.12 * self.root_c.sqrt()).min(1.5);
+        let (radius, depth) = self.root_reach();
         self.root_zone = RootZone::build(soil, self.x, self.z, radius, depth);
         let g = self.stomata_setting();
         let eff = self.effective_area();
