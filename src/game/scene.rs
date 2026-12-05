@@ -111,14 +111,16 @@ fn spawn_scene(
     let dew_mat = materials.add(StandardMaterial { base_color: pal::DEW, emissive: LinearRgba::from(pal::DEW) * 0.6, perceptual_roughness: 0.1, ..default() });
     let mushroom_mesh = meshes.add(mushroom_mesh());
     let mushroom_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() });
-    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat };
+    let flower_mesh = meshes.add(flower_mesh());
+    let flower_mats = pal::FLOWERS.iter().map(|c| materials.add(StandardMaterial { base_color: *c, perceptual_roughness: 0.7, double_sided: true, cull_mode: None, ..default() })).collect();
+    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat, flower_mesh, flower_mats };
     spawn_decor(&mut commands, w, &assets, &cover_mats);
     commands.insert_resource(assets);
     commands.insert_resource(GroundCover { mats: cover_mats });
 }
 
 #[derive(Resource)]
-struct DecorAssets {
+pub struct DecorAssets {
     blade: Handle<Mesh>,
     fern: Handle<Mesh>,
     rock_mesh: Handle<Mesh>,
@@ -127,6 +129,17 @@ struct DecorAssets {
     dew_mat: Handle<StandardMaterial>,
     mushroom_mesh: Handle<Mesh>,
     mushroom_mat: Handle<StandardMaterial>,
+    flower_mesh: Handle<Mesh>,
+    /// Flower colours; recoloured for the rainforest look.
+    pub flower_mats: Vec<Handle<StandardMaterial>>,
+}
+
+/// A wildflower in a sunny, open spot: blooms in spring and early summer.
+#[derive(Component)]
+pub struct Flower {
+    pub size: f32,
+    /// 0..1: when in the flowering season this one opens (early or late bloomer).
+    pub timing: f32,
 }
 
 /// A mushroom in damp shade: shows in autumn (and after soaking rain), gone the rest of the year.
@@ -193,6 +206,34 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                         Dew { size, phase: crng.random_range(0.0..6.28) },
                     ));
                 }
+            }
+        }
+    }
+    // Wildflowers in patches on sunny, open cells (sized 0 until they bloom).
+    let mut frng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0xF1A0);
+    for z in 0..GRID {
+        for x in 0..GRID {
+            let i = w.soil.idx(x, z);
+            if w.soil.rock[i] || w.ground_light[i] < 0.55 || frng.random::<f32>() > 0.12 {
+                continue;
+            }
+            let (cx, cz) = w.soil.cell_centre(x, z);
+            if (cx - po.x).powi(2) + (cz - po.z).powi(2) < 0.5 * 0.5 {
+                continue;
+            }
+            // One colour per patch, like real drifts of one species.
+            let mat = a.flower_mats[frng.random_range(0..a.flower_mats.len())].clone();
+            let timing = frng.random::<f32>();
+            for _ in 0..frng.random_range(2..7) {
+                let p = Vec3::new(cx + frng.random_range(-0.24..0.24), w.soil.height[i], cz + frng.random_range(-0.24..0.24));
+                commands.spawn((
+                    Decor(Vec3::new(p.x, 0.0, p.z)),
+                    Mesh3d(a.flower_mesh.clone()),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(frng.random_range(0.0..6.28))),
+                    bevy::light::NotShadowCaster,
+                    Flower { size: frng.random_range(0.1..0.18), timing },
+                ));
             }
         }
     }
@@ -523,6 +564,49 @@ fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
         }
     }
     let _ = s;
+    build_mesh(pos, nor, col)
+}
+
+/// A unit-height wildflower: green stem, a few leaves, and a flat five-petal head with a golden centre.
+/// Petals are white in the vertex colour, so the material gives each patch its colour; stem and centre are
+/// darkened/tinted so they still read as green and gold under any petal colour.
+fn flower_mesh() -> Mesh {
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let stem = lin(pal::FLOWER_STEM);
+    let w = 0.025;
+    let top = Vec3::new(0.0, 0.85, 0.0);
+    for (a, b) in [(Vec3::X, Vec3::Z), (Vec3::Z, Vec3::X)] {
+        let _ = b;
+        tri(&mut pos, &mut nor, &mut col, -a * w, top - a * w * 0.6, top + a * w * 0.6, stem, stem, stem);
+        tri(&mut pos, &mut nor, &mut col, -a * w, top + a * w * 0.6, a * w, stem, stem, stem);
+    }
+    // Two small leaves on the stem.
+    for (k, h) in [(0.0f32, 0.25f32), (2.6, 0.45)] {
+        let d = Vec3::new(k.cos(), 0.0, k.sin());
+        let s = Vec3::new(-d.z, 0.0, d.x);
+        let base = Vec3::Y * h;
+        let tip = base + d * 0.28 + Vec3::Y * 0.12;
+        tri(&mut pos, &mut nor, &mut col, base, base + d * 0.14 + s * 0.06 + Vec3::Y * 0.08, tip, stem, stem, stem);
+        tri(&mut pos, &mut nor, &mut col, base, tip, base + d * 0.14 - s * 0.06 + Vec3::Y * 0.04, stem, stem, stem);
+    }
+    let petal = [1.0, 1.0, 1.0, 1.0];
+    let inner = lin(shade(Color::WHITE, 0.85));
+    let centre = lin(pal::FLOWER_CENTRE);
+    for k in 0..5 {
+        let a = k as f32 / 5.0 * std::f32::consts::TAU;
+        let d = Vec3::new(a.cos(), 0.0, a.sin());
+        let s = Vec3::new(-d.z, 0.0, d.x);
+        let base = top + d * 0.05;
+        let tip = top + d * 0.3 + Vec3::Y * 0.06;
+        tri(&mut pos, &mut nor, &mut col, base, base + d * 0.12 + s * 0.11 + Vec3::Y * 0.03, tip, inner, petal, petal);
+        tri(&mut pos, &mut nor, &mut col, base, tip, base + d * 0.12 - s * 0.11 + Vec3::Y * 0.03, inner, petal, petal);
+    }
+    for k in 0..6 {
+        let a0 = k as f32 / 6.0 * std::f32::consts::TAU;
+        let a1 = (k + 1) as f32 / 6.0 * std::f32::consts::TAU;
+        let c = top + Vec3::Y * 0.04;
+        tri(&mut pos, &mut nor, &mut col, c, top + Vec3::new(a1.cos(), 0.02, a1.sin()) * 0.07, top + Vec3::new(a0.cos(), 0.02, a0.sin()) * 0.07, centre, centre, centre);
+    }
     build_mesh(pos, nor, col)
 }
 

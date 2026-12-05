@@ -3,6 +3,7 @@
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
 ## 2026-12-05 [Claude], branch 0.0.11: art assets
+- Wildflowers (scene.rs, ambience.rs): patches of one colour (white, yellow, violet, pink) on sunny open cells; each patch opens at its own time between late spring and late summer and lasts about a third of that window; in the rainforest look always in bloom, recoloured red, orange, magenta and gold. Test for the bloom timing. Checked: build OK, smoke OK; rainforest screenshot shows the flowers.
 - Mushrooms (scene.rs, ambience.rs): small clusters on damp, shaded cells; come up through autumn (more after rain), gone by winter; always some in the rainforest look. Butterflies (24, four wing colours, flapping, wandering loops) on warm dry days from late spring to early autumn, 8:30-18:30. Fireflies (60, blinking) on warm summer nights. Tests for their timing.
 - Snow cover, mushrooms and the ground mesh now update once per simulated day however the day moved on (the smoke test steps days directly), not only on the clock's day tick.
 - Checked: build OK no warnings, smoke OK (82-110 ms/frame in smoke, which includes 2 simulated days per frame; the laptop was busy). Not seen in screenshots: butterflies, fireflies, settled snow (the shots are at 13:00 and these runs had no snowy day); Franz's part in play.

@@ -3,7 +3,7 @@
 //! They move in real time, so the world still breathes while the game is paused.
 
 use super::palette as pal;
-use super::scene::{Dew, Mushroom, Tuft};
+use super::scene::{Dew, Flower, Mushroom, Tuft};
 use super::{Clock, Sim};
 use crate::sim::climate::Season;
 use crate::sim::world::{CELL, GRID};
@@ -16,7 +16,7 @@ impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnowCover>()
             .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters))
-            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, fly_butterflies, blink_fireflies));
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies));
     }
 }
 
@@ -272,6 +272,60 @@ fn grow_mushrooms(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut seen: Loc
     }
 }
 
+/// How open a flower is (0..1) on a day of its season: each opens at its own time in the spring-to-summer
+/// window (timing 0 = early, 1 = late) and stays about a third of the window. Always in bloom in the rainforest look.
+fn bloom(season: Season, progress: f32, timing: f32, rainforest: bool) -> f32 {
+    if rainforest {
+        return 1.0;
+    }
+    // 0..1 across late spring and summer.
+    let t = match season {
+        Season::Spring => (progress - 0.3) / 1.7,
+        Season::Summer => (progress + 0.7) / 1.7,
+        _ => return 0.0,
+    };
+    let open_at = timing * 0.65;
+    let x = (t - open_at) / 0.35; // 0..1 while this one is in flower
+    if !(0.0..=1.0).contains(&x) {
+        return 0.0;
+    }
+    ((x * std::f32::consts::PI).sin() * 1.6).min(1.0)
+}
+
+fn bloom_flowers(
+    sim: Res<Sim>,
+    gaea: Res<super::gaea::GaeaView>,
+    mut seen: Local<Option<(u32, bool)>>,
+    mut q: Query<(&mut Transform, &Flower)>,
+    added: Query<(), Added<Flower>>,
+    decor: Option<Res<super::scene::DecorAssets>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+) {
+    let rf = gaea.rainforest;
+    let key = (sim.0.climate.day, rf);
+    if *seen == Some(key) && added.is_empty() {
+        return;
+    }
+    if seen.map(|(_, r)| r) != Some(rf) {
+        if let Some(d) = &decor {
+            let colours = if rf { pal::RF_FLOWERS } else { pal::FLOWERS };
+            for (h, c) in d.flower_mats.iter().zip(colours) {
+                if let Some(mut m) = mats.get_mut(h) {
+                    m.base_color = c;
+                }
+            }
+        }
+    }
+    *seen = Some(key);
+    let c = &sim.0.climate;
+    for (mut tf, f) in &mut q {
+        let s = f.size * bloom(c.season(), c.season_progress(), f.timing, rf);
+        if tf.scale.x != s {
+            tf.scale = Vec3::splat(s);
+        }
+    }
+}
+
 const BUTTERFLY_COUNT: usize = 24;
 const FIREFLY_COUNT: usize = 60;
 
@@ -406,6 +460,17 @@ mod tests {
         assert!(fireflies_out(Season::Summer, 23.0, 0.0, 18.0));
         assert!(!fireflies_out(Season::Summer, 13.0, 0.0, 18.0));
         assert!(!fireflies_out(Season::Spring, 23.0, 0.0, 18.0));
+    }
+
+    #[test]
+    fn flowers_bloom_in_their_season() {
+        assert_eq!(bloom(Season::Winter, 0.5, 0.5, false), 0.0);
+        assert_eq!(bloom(Season::Autumn, 0.5, 0.5, false), 0.0);
+        // An early bloomer is out in late spring, a late one in late summer.
+        assert!(bloom(Season::Spring, 0.6, 0.0, false) > 0.5);
+        assert_eq!(bloom(Season::Spring, 0.6, 1.0, false), 0.0);
+        assert!(bloom(Season::Summer, 0.85, 1.0, false) > 0.5);
+        assert_eq!(bloom(Season::Spring, 0.1, 0.0, true), 1.0);
     }
 
     #[test]
