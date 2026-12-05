@@ -7,7 +7,7 @@ use super::plant::Bud;
 use super::world::World;
 
 /// What the autopilot last chose, so it only logs a change, not every day.
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct AutopilotState {
     stomata_mode: u8,
     roots_mode: u8,

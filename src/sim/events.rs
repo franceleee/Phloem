@@ -9,7 +9,7 @@
 
 use rand::Rng;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HazardKind {
     DrySpell,
     HeatWave,
@@ -19,7 +19,7 @@ pub enum HazardKind {
     SoakingRain,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Hazard {
     pub kind: HazardKind,
     pub start: u32,
@@ -47,7 +47,7 @@ impl Hazard {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct Hazards {
     pub upcoming: Option<Hazard>,
     pub current: Option<Hazard>,

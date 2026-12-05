@@ -16,3 +16,15 @@ pub mod soil;
 pub mod world;
 
 pub use world::World;
+
+/// Saving and loading Vec3 fields as [x, y, z] (keeps Bevy's own serde feature off).
+pub mod v3 {
+    use bevy::math::Vec3;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    pub fn serialize<S: Serializer>(v: &Vec3, s: S) -> Result<S::Ok, S::Error> {
+        v.to_array().serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec3, D::Error> {
+        Ok(Vec3::from_array(<[f32; 3]>::deserialize(d)?))
+    }
+}

@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.3: save and Guide (work in progress, stopped at the usage limit)
+Franz asked for: one ongoing save per game that feels like a single save (autosave on close, each season, and a Save button; Continue on the seed screen), Load to pick any earlier game (one file per game in saves\ next to Phloem.exe), and an in-game Guide that grows with the game and is updated with every change.
+- Done: the whole simulation can be saved and loaded (serde on every sim struct, Vec3 as [x, y, z], the light field rebuilt instead of saved). Test a_saved_world_continues_exactly: a world saved after 40 days and loaded runs the next 40 days the same as the original. `cargo test --lib`: 24 passed.
+- Left: save files, autosave, Save / Continue / Load buttons, rebuilding the scene after loading another world, the Guide (entries in one file, tooltips taken from it, a test that every control has an entry), AGENTS.md rule that every change updates the Guide.
+
 ## 2026-12-05 [Claude], branch 0.0.2: first contact
 Franz's first play: lost on entering the game, it started running fast, he could not find his seed. He asked for a start paused at the slowest speed, a way to find his plant, Home, autopilot, a seed choice screen with previews and an open species, no console window, the UI approach of his other apps, a Below layer for roots, and no "treasury".
 - Seed choice (src/game/choose.rs): three seeds from `World::seed_offers` (own random stream, so the world is the same whatever is picked), previews from `sim::preview::grow_preview` (120 days alone in good weather, drawn as a side view with roots, one scale for all three), `Dna::tendencies` / `summary` in plain words, Reroll, name box (typed straight in, Enter plants). `World::plant_player` swaps in the chosen seed on day 0. `player_species` is gone; `player_name` defaults to "Your plant".

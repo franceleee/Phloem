@@ -18,7 +18,7 @@ const MAX_ORDER: u8 = 4;
 /// Radius of a brand new internode, metres.
 const R0: f32 = 0.0015;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bud {
     Dormant,
     /// Grown into a branch.
@@ -27,7 +27,7 @@ pub enum Bud {
     Pinched,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Leaf {
     pub area: f32,
     pub max_area: f32,
@@ -44,15 +44,19 @@ pub struct Leaf {
     /// Water status reaching this leaf (0..1): low = wilting.
     pub water: f32,
     /// World position of the leaf blade centre.
+    #[serde(with = "crate::sim::v3")]
     pub pos: Vec3,
     /// Direction the petiole points (horizontal-ish).
+    #[serde(with = "crate::sim::v3")]
     pub out: Vec3,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Phytomer {
     pub parent: Option<usize>,
+    #[serde(with = "crate::sim::v3")]
     pub base: Vec3,
+    #[serde(with = "crate::sim::v3")]
     pub dir: Vec3,
     pub length: f32,
     pub target_len: f32,
@@ -93,7 +97,7 @@ impl Phytomer {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct DayReport {
     pub gross: f32,
     pub respiration: f32,
@@ -105,10 +109,11 @@ pub struct DayReport {
     pub leaves_lost: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Plant {
     pub dna: Dna,
     pub traits: Traits,
+    #[serde(with = "crate::sim::v3")]
     pub origin: Vec3,
     pub phytomers: Vec<Phytomer>,
     /// Fine root mass, g C.

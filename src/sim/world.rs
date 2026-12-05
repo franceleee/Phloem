@@ -16,6 +16,10 @@ pub const GRID: usize = 48;
 pub const CELL: f32 = 0.5;
 pub const LIGHT_LAYERS: usize = 60;
 pub const LIGHT_DY: f32 = 0.25;
+fn default_light() -> LightField {
+    LightField::new(GRID, GRID, CELL, LIGHT_LAYERS, LIGHT_DY)
+}
+
 pub const MAX_RIVALS: usize = 400;
 /// The player's plant has no species name: what it becomes is open.
 pub const DEFAULT_NAME: &str = "Your plant";
@@ -24,23 +28,26 @@ fn germination_text(name: &str) -> String {
     if name == DEFAULT_NAME { "Your seed germinates in a clearing.".to_string() } else { format!("{name} germinates in a clearing.") }
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Species {
     pub name: String,
     pub dna: Dna,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Event {
     pub day: u32,
     pub text: String,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct World {
     pub seed: u64,
     pub rng: ChaCha8Rng,
     pub climate: Climate,
     pub soil: Soil,
+    /// Rebuilt every day from the leaves; not saved.
+    #[serde(skip, default = "default_light")]
     pub light: LightField,
     pub player: Plant,
     pub rivals: Vec<Rival>,
@@ -460,6 +467,24 @@ mod tests {
         }
         assert_eq!(a.player.living().count(), b.player.living().count());
         assert_eq!(a.alive_rivals(), b.alive_rivals());
+    }
+
+    #[test]
+    fn a_saved_world_continues_exactly() {
+        let mut a = World::new(21);
+        for _ in 0..40 {
+            a.step_day();
+        }
+        let text = serde_json::to_string(&a).expect("save");
+        let mut b: World = serde_json::from_str(&text).expect("load");
+        for _ in 0..40 {
+            a.step_day();
+            b.step_day();
+        }
+        assert_eq!(a.player.living().count(), b.player.living().count());
+        assert_eq!(a.alive_rivals(), b.alive_rivals());
+        assert_eq!(a.climate.day, b.climate.day);
+        assert!((a.player.root_sugar - b.player.root_sugar).abs() < 1e-4);
     }
 
     #[test]

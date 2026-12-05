@@ -4416,12 +4416,14 @@ dependencies = [
 
 [[package]]
 name = "phloem"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "bevy",
  "noise",
  "rand 0.9.5",
  "rand_chacha",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4650,6 +4652,7 @@ checksum = "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb"
 dependencies = [
  "ppv-lite86",
  "rand_core 0.9.5",
+ "serde",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@
 
 pub const EXTINCTION_K: f32 = 0.5;
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct LightField {
     pub nx: usize,
     pub ny: usize,

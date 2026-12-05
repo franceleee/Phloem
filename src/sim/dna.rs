@@ -10,13 +10,13 @@ pub const GENES: usize = 14;
 pub const DNA_LEN: usize = GENES * 3;
 const LETTERS: [char; 4] = ['A', 'C', 'G', 'T'];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Dna {
     pub code: String,
 }
 
 /// Decoded traits. Each is a real, physical rule of growth.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Traits {
     /// Length of a new internode in metres.
     pub internode_len: f32,

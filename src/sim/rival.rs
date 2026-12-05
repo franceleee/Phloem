@@ -9,14 +9,14 @@ use super::light::{LightField, EXTINCTION_K};
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
     Herb,
     Shrub,
     Tree,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Rival {
     pub id: u32,
     pub species: u32,

@@ -7,7 +7,7 @@ pub const DAYS_PER_YEAR: u32 = 365;
 /// Latitude of the plot in degrees (temperate).
 const LATITUDE: f32 = 45.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Season {
     Spring,
     Summer,
@@ -26,7 +26,7 @@ impl Season {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Climate {
     /// Days since the game started.
     pub day: u32,

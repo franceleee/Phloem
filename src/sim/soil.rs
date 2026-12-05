@@ -11,7 +11,7 @@ pub const LAYERS: usize = 4;
 pub const LAYER_DEPTH: [f32; LAYERS] = [0.2, 0.3, 0.4, 0.6];
 pub const LAYER_NAMES: [&str; LAYERS] = ["Topsoil", "Subsoil", "Clay", "Deep"];
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Soil {
     pub nx: usize,
     pub nz: usize,
@@ -205,7 +205,7 @@ impl Soil {
 
 /// Root presence of one plant, spread over soil cells and layers.
 /// Built the same way for the player and the rivals: a centre, a radius, a depth and a mass.
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct RootZone {
     /// (cell index, layer, share 0..1). Shares sum to 1.
     pub cells: Vec<(usize, usize, f32)>,
