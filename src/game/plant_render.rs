@@ -259,6 +259,23 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
             aphid_colony(&mut sp, &mut sn, &mut sc, i as u32, a, b, side, up2, r, ph.pests);
         }
 
+        // The growing tip: a fresh green point while it grows, a brown shrivelled one when it has
+        // gone hungry for days, a fat red-brown winter bud once the days are short.
+        if ph.tip {
+            let (col, len, fat) = tip_look(ph.starved, p.short_days);
+            let base_r = r * fat;
+            let tip = b + axis * (r * len).max(0.006);
+            let cl = lin(col);
+            let dark = lin(shade(col, 0.75));
+            for k in 0..5 {
+                let t0 = k as f32 / 5.0 * std::f32::consts::TAU;
+                let t1 = (k + 1) as f32 / 5.0 * std::f32::consts::TAU;
+                let q0 = b + (side * t0.cos() + up2 * t0.sin()) * base_r;
+                let q1 = b + (side * t1.cos() + up2 * t1.sin()) * base_r;
+                tri(&mut sp, &mut sn, &mut sc, q0, tip, q1, dark, cl, dark);
+            }
+        }
+
         // Leaf blade.
         if let Some(l) = &ph.leaf {
             let len = (l.area * 2.2).sqrt();
@@ -293,6 +310,17 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
     debug_assert_eq!(lp.len(), lr.len());
     let sway = if lp.is_empty() { LeafSway::default() } else { LeafSway { rest: lp.clone(), reach: lr } };
     (build_mesh(sp, sn, sc), build_mesh(lp, ln, lc), sway)
+}
+
+/// Colour, length and width (in stem radii) of a shoot tip.
+fn tip_look(starved: f32, short_days: bool) -> (Color, f32, f32) {
+    if short_days {
+        (pal::WINTER_BUD, 4.5, 1.25)
+    } else if starved >= 3.0 {
+        (pal::TIP_STARVED, 2.5, 0.8)
+    } else {
+        (pal::TIP_FRESH, 5.0, 1.0)
+    }
 }
 
 /// Aphids around the upper part of an internode (from a to b), spiralling round the stem.

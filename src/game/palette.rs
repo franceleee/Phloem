@@ -68,6 +68,10 @@ pub const RF_FLOWERS: [Color; 4] = [Color::srgb(0.90, 0.22, 0.18), Color::srgb(0
 /// Stem and centre: vertex colours, multiplied by the petal colour of the material.
 pub const FLOWER_STEM: Color = Color::srgb(0.36, 0.52, 0.26);
 pub const FLOWER_CENTRE: Color = Color::srgb(0.85, 0.62, 0.18);
+/// Shoot tips: growing, gone hungry, resting for winter.
+pub const TIP_FRESH: Color = Color::srgb(0.70, 0.86, 0.40);
+pub const TIP_STARVED: Color = Color::srgb(0.48, 0.36, 0.22);
+pub const WINTER_BUD: Color = Color::srgb(0.55, 0.26, 0.20);
 /// Aphids: pale yellow-green, a few darker ones.
 pub const APHID: Color = Color::srgb(0.72, 0.86, 0.36);
 pub const APHID_DARK: Color = Color::srgb(0.30, 0.36, 0.18);
