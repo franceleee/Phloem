@@ -54,6 +54,10 @@ pub const SKY_OVERCAST: Color = Color::srgb(0.72, 0.74, 0.76);
 // Small things in the air
 pub const POLLEN: Color = Color::srgb(1.0, 0.92, 0.55);
 pub const DEW: Color = Color::srgb(0.85, 0.95, 1.0);
+pub const RAIN: Color = Color::srgb(0.72, 0.80, 0.90);
+pub const SNOW: Color = Color::srgb(0.96, 0.97, 1.0);
+/// Snow lying on the ground (a little blue in the shade of the scene).
+pub const SNOW_GROUND: Color = Color::srgb(0.90, 0.92, 0.95);
 
 /// Straight blend between two colours in sRGB.
 pub fn mix(a: Color, b: Color, t: f32) -> Color {

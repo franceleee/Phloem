@@ -91,7 +91,7 @@ fn spawn_scene(
 
     // Top surface.
     let none = GroundCut(None);
-    let top = meshes.add(ground_mesh(&sim, *mode, &none));
+    let top = meshes.add(ground_mesh(&sim, *mode, &none, 0.0));
     commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(vertex_mat.clone()), GroundTop));
 
     // Side walls showing the strata, like a cut-away terrarium.
@@ -337,7 +337,7 @@ pub fn ramp(stops: &[(f32, Color)], t: f32) -> Color {
     stops.last().unwrap().1
 }
 
-fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut) -> Mesh {
+fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
     let grass = season_grass(sim);
@@ -350,7 +350,12 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut) -> Mesh {
             if cut.removes(Vec3::new(wx, 0.0, wz)) {
                 continue;
             }
-            let base = cell_colour(sim, mode, i, grass);
+            let mut base = cell_colour(sim, mode, i, grass);
+            if mode == MapMode::Normal && snow > 0.0 {
+                // Snow lies thinner under trees (the crowns catch some).
+                let open = sim.0.ground_light[i].clamp(0.0, 1.0);
+                base = mix(base, pal::SNOW_GROUND, (snow * (0.55 + 0.45 * open) * 1.3).min(0.95));
+            }
             // Each triangle a touch lighter or darker: the faceted low-poly look.
             let jit = if mode == MapMode::Normal { 0.06 } else { 0.0 };
             let c = lin(shade(base, 1.0 - jit * 0.5 + hash01(i as u32, 1) * jit));
@@ -363,7 +368,7 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut) -> Mesh {
             let p11 = Vec3::new(x0 + CELL, corner_height(sim, x + 1, z + 1), z0 + CELL);
             tri(&mut pos, &mut nor, &mut col, p00, p01, p11, c, c, c);
             tri(&mut pos, &mut nor, &mut col, p00, p11, p10, c2, c2, c2);
-            if mode == MapMode::Normal && !s.rock[i] {
+            if mode == MapMode::Normal && !s.rock[i] && snow < 0.5 {
                 litter(&mut pos, &mut nor, &mut col, i, [p00, p10, p01, p11], litter_amount(sim, i, fall));
             }
         }
@@ -520,7 +525,7 @@ fn tint_ground_cover(sim: Res<Sim>, ticked: Res<DayTicked>, cover: Option<Res<Gr
     }
 }
 
-fn update_ground(sim: Res<Sim>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
+fn update_ground(sim: Res<Sim>, snow: Res<super::ambience::SnowCover>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked: Res<DayTicked>, mut state: ResMut<GroundState>, mut meshes: ResMut<Assets<Mesh>>) {
     let cut_changed = state.cut != *cut;
     if !ticked.0 && state.mode == *mode && !cut_changed {
         return;
@@ -528,7 +533,7 @@ fn update_ground(sim: Res<Sim>, mode: Res<MapMode>, cut: Res<GroundCut>, ticked:
     state.mode = *mode;
     state.cut = *cut;
     if let Some(mut m) = meshes.get_mut(&state.handle) {
-        *m = ground_mesh(&sim, *mode, &cut);
+        *m = ground_mesh(&sim, *mode, &cut, snow.0);
     }
     if cut_changed {
         if let Some(mut m) = meshes.get_mut(&state.walls) {

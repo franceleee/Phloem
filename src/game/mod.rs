@@ -1,6 +1,6 @@
 //! The Bevy front end: camera, scene, plant and rival drawing, UI, input.
 
-mod ambience;
+pub mod ambience;
 mod below;
 mod camera;
 mod choose;

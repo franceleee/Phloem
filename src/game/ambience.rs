@@ -14,7 +14,9 @@ pub struct AmbiencePlugin;
 
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_pollen).add_systems(Update, (sway_tufts, drift_pollen, glint_dew));
+        app.init_resource::<SnowCover>()
+            .add_systems(Startup, (spawn_pollen, spawn_precip))
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow));
     }
 }
 
@@ -115,9 +117,150 @@ fn glint_dew(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Que
     }
 }
 
+/// Rain streaks and snowflakes in the air.
+const RAIN_COUNT: usize = 420;
+const SNOW_COUNT: usize = 360;
+/// Height the rain and snow fall from (metres above the ground).
+const FALL_TOP: f32 = 7.0;
+
+#[derive(Component)]
+struct Precip {
+    snow: bool,
+    x: f32,
+    z: f32,
+    phase: f32,
+    speed: f32,
+}
+
+/// How much snow lies on the ground (0..1). Drawing only: the simulation has no snowpack.
+#[derive(Resource, Default)]
+pub struct SnowCover(pub f32);
+
+/// Snow instead of rain when the day is this cold (deg C).
+const SNOW_BELOW: f32 = 1.0;
+
+fn spawn_precip(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let streak = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let flake = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
+    let rain_mat = materials.add(StandardMaterial { base_color: pal::RAIN, unlit: true, ..default() });
+    let snow_mat = materials.add(StandardMaterial { base_color: pal::SNOW, unlit: true, ..default() });
+    let half = GRID as f32 * CELL * 0.5;
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0x5A1F);
+    for k in 0..RAIN_COUNT + SNOW_COUNT {
+        let snow = k >= RAIN_COUNT;
+        commands.spawn((
+            Mesh3d(if snow { flake.clone() } else { streak.clone() }),
+            MeshMaterial3d(if snow { snow_mat.clone() } else { rain_mat.clone() }),
+            Transform::from_xyz(0.0, -50.0, 0.0).with_scale(Vec3::ZERO),
+            bevy::light::NotShadowCaster,
+            Precip {
+                snow,
+                x: rng.random_range(-half..half),
+                z: rng.random_range(-half..half),
+                phase: rng.random_range(0.0..FALL_TOP),
+                speed: if snow { rng.random_range(0.5..0.9) } else { rng.random_range(5.5..7.5) },
+            },
+        ));
+    }
+}
+
+/// Share of the drops shown (0..1) for a day's rain in mm: a drizzle shows a few, 15 mm and more all of them.
+fn precip_amount(rain_mm: f32) -> f32 {
+    if rain_mm < 0.3 {
+        0.0
+    } else {
+        (0.15 + rain_mm / 15.0).min(1.0)
+    }
+}
+
+fn fall_precip(time: Res<Time<Real>>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Precip)>) {
+    let c = &sim.0.climate;
+    let amount = precip_amount(c.rain);
+    let snowing = c.temp < SNOW_BELOW;
+    let t = time.elapsed_secs();
+    let half = GRID as f32 * CELL * 0.5;
+    let (mut rain_k, mut snow_k) = (0usize, 0usize);
+    for (mut tf, p) in &mut q {
+        let (k, count) = if p.snow {
+            snow_k += 1;
+            (snow_k, SNOW_COUNT)
+        } else {
+            rain_k += 1;
+            (rain_k, RAIN_COUNT)
+        };
+        let on = p.snow == snowing && (k as f32 - 0.5) / count as f32 <= amount;
+        if !on {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        }
+        let fallen = (t * p.speed + p.phase).rem_euclid(FALL_TOP);
+        let y = FALL_TOP - fallen;
+        let (mut x, z) = if p.snow {
+            // Flakes drift and swirl.
+            (p.x + (t * 0.7 + p.phase * 3.0).sin() * 0.25 + fallen * 0.15, p.z + (t * 0.5 + p.phase * 2.0).cos() * 0.25)
+        } else {
+            // Rain slants a little with the wind.
+            (p.x + fallen * 0.18, p.z)
+        };
+        x = (x + half).rem_euclid(2.0 * half) - half;
+        tf.translation = Vec3::new(x, y, z);
+        if p.snow {
+            tf.scale = Vec3::splat(0.022);
+        } else {
+            tf.scale = Vec3::new(0.006, 0.16, 0.006);
+            tf.rotation = Quat::from_rotation_z(0.18);
+        }
+    }
+}
+
+/// Snow settles on snowy days, stays while it freezes and melts in the warmth (once per simulated day).
+fn settle_snow(sim: Res<Sim>, ticked: Res<super::DayTicked>, mut cover: ResMut<SnowCover>) {
+    if !ticked.0 {
+        return;
+    }
+    let c = &sim.0.climate;
+    cover.0 = next_snow_cover(cover.0, c.temp, c.rain);
+}
+
+fn next_snow_cover(cover: f32, temp: f32, rain_mm: f32) -> f32 {
+    let mut s = cover;
+    if temp < SNOW_BELOW && rain_mm >= 0.3 {
+        s += (rain_mm / 8.0).clamp(0.15, 0.6);
+    }
+    if temp > 0.0 {
+        s -= 0.08 * temp; // warm days melt it
+    }
+    s.clamp(0.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snow_settles_and_melts() {
+        let mut s = 0.0;
+        for _ in 0..3 {
+            s = next_snow_cover(s, -3.0, 6.0);
+        }
+        assert!(s > 0.8);
+        s = next_snow_cover(s, -5.0, 0.0);
+        assert!(s > 0.8, "stays while it freezes");
+        for _ in 0..4 {
+            s = next_snow_cover(s, 6.0, 0.0);
+        }
+        assert_eq!(s, 0.0);
+        assert_eq!(next_snow_cover(0.0, 10.0, 20.0), 0.0, "warm rain is not snow");
+    }
+
+    #[test]
+    fn precipitation_follows_the_rain() {
+        assert_eq!(precip_amount(0.0), 0.0);
+        assert!(precip_amount(2.0) < precip_amount(10.0));
+        assert_eq!(precip_amount(40.0), 1.0);
+    }
 
     #[test]
     fn pollen_only_on_spring_and_summer_days() {
