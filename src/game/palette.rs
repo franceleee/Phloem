@@ -83,6 +83,8 @@ pub const DRY_GRASS: Color = Color::srgb(0.74, 0.66, 0.42);
 pub const FROST: Color = Color::srgb(0.86, 0.90, 0.94);
 /// A dead tree left standing.
 pub const SNAG: Color = Color::srgb(0.58, 0.56, 0.52);
+/// Seed fluff drifting in late summer.
+pub const SEED_FLUFF: Color = Color::srgb(0.97, 0.96, 0.90);
 pub const PUDDLE: Color = Color::srgb(0.42, 0.52, 0.60);
 /// Cut end of a log.
 pub const WOOD_END: Color = Color::srgb(0.80, 0.68, 0.50);

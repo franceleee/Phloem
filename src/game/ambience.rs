@@ -15,8 +15,8 @@ pub struct AmbiencePlugin;
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnowCover>()
-            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_birds, spawn_mist, spawn_blown))
-            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, fill_puddles, glide_birds, drift_mist, blow_leaves));
+            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_birds, spawn_mist, spawn_blown, spawn_fluff))
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, fill_puddles, glide_birds, drift_mist, blow_leaves, drift_fluff));
     }
 }
 
@@ -360,6 +360,50 @@ pub fn storm_now(sim: &Sim) -> f32 {
     match &w.hazards.current {
         Some(h) if h.kind == crate::sim::events::HazardKind::Storm && h.active(w.climate.day) => h.strength.clamp(0.3, 1.0),
         _ => 0.0,
+    }
+}
+
+const FLUFF_COUNT: usize = 90;
+
+#[derive(Component)]
+struct Fluff {
+    home: Vec3,
+    phase: f32,
+}
+
+fn spawn_fluff(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let mesh = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
+    let mat = materials.add(StandardMaterial { base_color: pal::SEED_FLUFF, emissive: LinearRgba::from(pal::SEED_FLUFF) * 0.4, unlit: true, ..default() });
+    let half = GRID as f32 * CELL * 0.5;
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0xF1FF);
+    for _ in 0..FLUFF_COUNT {
+        let home = Vec3::new(rng.random_range(-half..half), rng.random_range(0.4..4.0), rng.random_range(-half..half));
+        commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_translation(home).with_scale(Vec3::ZERO), bevy::light::NotShadowCaster, Fluff { home, phase: rng.random_range(0.0..100.0) }));
+    }
+}
+
+/// The neighbours scatter seed in late summer (the simulation's seeding days): fluff drifts on the air.
+fn seeding_now(doy: u32, rainforest: bool) -> bool {
+    !rainforest && (228..=252).contains(&doy)
+}
+
+fn drift_fluff(time: Res<Time<Real>>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Fluff)>) {
+    let on = seeding_now(sim.0.climate.day_of_year(), gaea.rainforest) && sim.0.climate.rain < 2.0;
+    let t = time.elapsed_secs();
+    let half = GRID as f32 * CELL * 0.5;
+    for (mut tf, f) in &mut q {
+        if !on {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        }
+        let mut x = f.home.x + t * 0.25 + (t * 0.3 + f.phase).sin() * 0.6;
+        x = (x + half).rem_euclid(2.0 * half) - half;
+        let z = f.home.z + (t * 0.21 + f.phase * 1.3).cos() * 0.6;
+        let y = f.home.y + (t * 0.4 + f.phase).sin() * 0.3;
+        tf.translation = Vec3::new(x, y, z);
+        tf.scale = Vec3::splat(0.022);
     }
 }
 
@@ -711,6 +755,7 @@ mod tests {
 
     #[test]
     fn storms_drought_and_frost_show() {
+        assert!(seeding_now(240, false) && !seeding_now(100, false) && !seeding_now(240, true));
         assert_eq!(blown_amount(0.0, false, 0.9), 0.0);
         assert!(blown_amount(0.8, false, 0.0) > 0.7);
         assert!(blown_amount(0.0, true, 0.9) > 0.1);
