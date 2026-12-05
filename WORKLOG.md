@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## Open items for the next session (2026-12-05)
+- Franz to play 0.0.1 and give feedback (visuals, feel, pacing, balance).
+- Decision pending: faster first install. Options: (1) prebuilt Phloem.exe on GitHub Releases, installer just downloads it (recommended); (2) lighter release settings (drop lto/codegen-units=1); (3) both.
+- Gemini: CLI installed at E:\dev\toolchains\gemini-cli, Franz has not logged in yet. Plan: Claude drives Gemini directly (no Linear), Gemini also for image assets.
+- Engine: stay on Rust + Bevy; keep all rules in src/sim so a Godot front end stays possible later.
+- Laptop desktop shortcut "Phloem" points to target\debug\phloem.exe (dev build).
+
 ## 2026-12-05 [Claude], branch 0.0.1: one-click installer
 - Added install.cmd / install.ps1: asks only for the install folder (remembered in .install-dir, git-ignored), installs the C++ build tools if missing, downloads Rust into <folder>\tools, builds into <folder>\build, copies Phloem.exe, makes a desktop shortcut. Progress shown as percentages.
 - Checked on this laptop: full from-scratch run into a throwaway folder on E: (Rust 1.100.1 downloaded, release build 13m 27s, exit 0); the installed Phloem.exe passed the smoke test (SMOKE OK). Test folder deleted afterwards. Not tested: the build-tools install path (this laptop already has them) and the desktop shortcut (skipped with -NoShortcut so nothing was put on the desktop).
