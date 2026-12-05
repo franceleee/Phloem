@@ -1,6 +1,7 @@
 //! The diorama: ground slab with visible soil strata, rocks, sun, sky and seasons.
 
 use super::below::{Decor, GroundCut};
+use super::palette::{self as pal, hash01, shade};
 use super::saves::WorldGen;
 use super::{Clock, DayTicked, MapMode, Sim};
 use crate::sim::climate::Season;
@@ -16,7 +17,7 @@ pub struct ScenePlugin;
 
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(ClearColor(Color::srgb(0.62, 0.76, 0.84)))
+        app.insert_resource(ClearColor(pal::SKY_DAY))
             .insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() })
             .add_systems(Startup, spawn_scene)
             .add_systems(Update, (regen_scene.after(super::advance_clock), update_sun, update_ground.after(regen_scene), tint_ground_cover.after(regen_scene)));
@@ -68,12 +69,7 @@ pub fn lin(c: Color) -> [f32; 4] {
     c.to_linear().to_f32_array()
 }
 
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    let a = a.to_srgba();
-    let b = b.to_srgba();
-    let t = t.clamp(0.0, 1.0);
-    Color::srgb(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t)
-}
+use pal::mix;
 
 fn spawn_scene(
     mut commands: Commands,
@@ -109,9 +105,11 @@ fn spawn_scene(
     let cover_mats: Vec<Handle<StandardMaterial>> = (0..4)
         .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
-    let rock_mesh = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
-    let rock_mat = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.54, 0.5), perceptual_roughness: 1.0, ..default() });
-    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat };
+    let rock_mesh = meshes.add(rock_mesh());
+    let rock_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, ..default() });
+    let dew_mesh = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
+    let dew_mat = materials.add(StandardMaterial { base_color: pal::DEW, emissive: LinearRgba::from(pal::DEW) * 0.6, perceptual_roughness: 0.1, ..default() });
+    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat };
     spawn_decor(&mut commands, w, &assets, &cover_mats);
     commands.insert_resource(assets);
     commands.insert_resource(GroundCover { mats: cover_mats });
@@ -123,6 +121,22 @@ struct DecorAssets {
     fern: Handle<Mesh>,
     rock_mesh: Handle<Mesh>,
     rock_mat: Handle<StandardMaterial>,
+    dew_mesh: Handle<Mesh>,
+    dew_mat: Handle<StandardMaterial>,
+}
+
+/// A grass or fern tuft that sways in the breeze: its resting turn and a phase so neighbours differ.
+#[derive(Component)]
+pub struct Tuft {
+    pub yaw: f32,
+    pub phase: f32,
+}
+
+/// A dew drop on a tuft tip, shown on damp mornings. Holds its full size.
+#[derive(Component)]
+pub struct Dew {
+    pub size: f32,
+    pub phase: f32,
 }
 
 /// Grass, fern tufts and rocks for a world. Tufts avoid the player's clearing.
@@ -147,15 +161,28 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                 }
                 let is_fern = crng.random::<f32>() < 0.25;
                 let s = if is_fern { crng.random_range(0.12..0.3) } else { crng.random_range(0.06..0.16) };
+                let yaw = crng.random_range(0.0..6.28);
                 commands.spawn((
                     Decor(Vec3::new(px, 0.0, pz)),
                     Mesh3d(if is_fern { fern.clone() } else { blade.clone() }),
                     MeshMaterial3d(cover_mats[crng.random_range(0..4)].clone()),
-                    Transform::from_xyz(px, w.soil.height[i], pz)
-                        .with_scale(Vec3::splat(s))
-                        .with_rotation(Quat::from_rotation_y(crng.random_range(0.0..6.28))),
+                    Transform::from_xyz(px, w.soil.height[i], pz).with_scale(Vec3::splat(s)).with_rotation(Quat::from_rotation_y(yaw)),
                     bevy::light::NotShadowCaster,
+                    Tuft { yaw, phase: px * 1.3 + pz * 0.7 },
                 ));
+                // Now and then a dew drop near the tuft's tip (shown on damp mornings only).
+                if crng.random::<f32>() < 0.35 {
+                    let size = crng.random_range(0.006..0.011);
+                    let tip = Vec3::new(px + crng.random_range(-0.3..0.3) * s, w.soil.height[i] + s * crng.random_range(0.5..0.85), pz + crng.random_range(-0.3..0.3) * s);
+                    commands.spawn((
+                        Decor(Vec3::new(px, 0.0, pz)),
+                        Mesh3d(a.dew_mesh.clone()),
+                        MeshMaterial3d(a.dew_mat.clone()),
+                        Transform::from_translation(tip).with_scale(Vec3::ZERO),
+                        bevy::light::NotShadowCaster,
+                        Dew { size, phase: crng.random_range(0.0..6.28) },
+                    ));
+                }
             }
         }
     }
@@ -227,12 +254,37 @@ fn corner_height(sim: &Sim, cx: usize, cz: usize) -> f32 {
     h / n.max(1.0)
 }
 
+/// A low, faceted boulder: an icosphere with its corners pushed in and out, light top faces, darker sides.
+fn rock_mesh() -> Mesh {
+    let ico = Sphere::new(1.0).mesh().ico(1).expect("icosphere");
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = ico.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        return build_mesh(Vec::new(), Vec::new(), Vec::new());
+    };
+    let bump = |p: Vec3| -> Vec3 {
+        // Same corner, same bump: faces stay joined.
+        let k = ((p.x * 7.0).round() as i32 * 73856093 ^ (p.y * 7.0).round() as i32 * 19349663 ^ (p.z * 7.0).round() as i32 * 83492791) as u32;
+        p * (0.82 + hash01(k, 7) * 0.3)
+    };
+    let pts: Vec<Vec3> = ps.iter().map(|p| bump(Vec3::from_array(*p))).collect();
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let tris: Vec<[usize; 3]> = match ico.indices() {
+        Some(ix) => ix.iter().collect::<Vec<_>>().chunks(3).map(|c| [c[0], c[1], c[2]]).collect(),
+        None => (0..pts.len() / 3).map(|k| [k * 3, k * 3 + 1, k * 3 + 2]).collect(),
+    };
+    for (f, t) in tris.iter().enumerate() {
+        let (a, b, c) = (pts[t[0]], pts[t[1]], pts[t[2]]);
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        let up = n.y.max(0.0);
+        let base = mix(pal::ROCK_DARK, pal::ROCK, 0.3 + up * 0.7);
+        let cl = lin(shade(base, 0.92 + hash01(f as u32, 3) * 0.14));
+        tri(&mut pos, &mut nor, &mut col, a, b, c, cl, cl, cl);
+    }
+    build_mesh(pos, nor, col)
+}
+
 fn season_grass(sim: &Sim) -> Color {
     let c = &sim.0.climate;
-    let spring = Color::srgb(0.42, 0.62, 0.30);
-    let summer = Color::srgb(0.50, 0.60, 0.26);
-    let autumn = Color::srgb(0.62, 0.52, 0.27);
-    let winter = Color::srgb(0.66, 0.66, 0.60);
+    let (spring, summer, autumn, winter) = (pal::GRASS_SPRING, pal::GRASS_SUMMER, pal::GRASS_AUTUMN, pal::GRASS_WINTER);
     let t = c.season_progress();
     match c.season() {
         Season::Spring => mix(winter, spring, (t * 3.0).min(1.0)),
@@ -249,10 +301,12 @@ fn cell_colour(sim: &Sim, mode: MapMode, i: usize, grass: Color) -> Color {
         MapMode::Normal => {
             let moist = s.moisture(i);
             let shade = 1.0 - w.ground_light[i];
-            let mut c = mix(grass, Color::srgb(0.40, 0.30, 0.20), shade * 0.65);
-            c = mix(c, Color::srgb(0.22, 0.24, 0.16), (moist - 0.5).max(0.0) * 0.4);
+            let mut c = mix(grass, pal::BARE_SOIL, shade * 0.6);
+            // Moss in damp shade.
+            c = mix(c, pal::MOSS, ((moist - 0.5) * 2.0).clamp(0.0, 1.0) * ((shade - 0.3) * 2.0).clamp(0.0, 1.0) * 0.6);
+            c = mix(c, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);
             if s.rock[i] {
-                c = mix(c, Color::srgb(0.58, 0.56, 0.52), 0.6);
+                c = mix(c, pal::ROCK, 0.6);
             }
             c
         }
@@ -287,6 +341,7 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
     let grass = season_grass(sim);
+    let fall = leaf_fall(sim);
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
     for z in 0..s.nz {
         for x in 0..s.nx {
@@ -295,7 +350,11 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut) -> Mesh {
             if cut.removes(Vec3::new(wx, 0.0, wz)) {
                 continue;
             }
-            let c = lin(cell_colour(sim, mode, i, grass));
+            let base = cell_colour(sim, mode, i, grass);
+            // Each triangle a touch lighter or darker: the faceted low-poly look.
+            let jit = if mode == MapMode::Normal { 0.06 } else { 0.0 };
+            let c = lin(shade(base, 1.0 - jit * 0.5 + hash01(i as u32, 1) * jit));
+            let c2 = lin(shade(base, 1.0 - jit * 0.5 + hash01(i as u32, 2) * jit));
             let x0 = x as f32 * CELL - half;
             let z0 = z as f32 * CELL - half;
             let p00 = Vec3::new(x0, corner_height(sim, x, z), z0);
@@ -303,16 +362,69 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut) -> Mesh {
             let p01 = Vec3::new(x0, corner_height(sim, x, z + 1), z0 + CELL);
             let p11 = Vec3::new(x0 + CELL, corner_height(sim, x + 1, z + 1), z0 + CELL);
             tri(&mut pos, &mut nor, &mut col, p00, p01, p11, c, c, c);
-            tri(&mut pos, &mut nor, &mut col, p00, p11, p10, c, c, c);
+            tri(&mut pos, &mut nor, &mut col, p00, p11, p10, c2, c2, c2);
+            if mode == MapMode::Normal && !s.rock[i] {
+                litter(&mut pos, &mut nor, &mut col, i, [p00, p10, p01, p11], litter_amount(sim, i, fall));
+            }
         }
     }
     build_mesh(pos, nor, col)
 }
 
+/// How much of the year's leaf fall is still lying on the ground (0..1): builds up through autumn,
+/// stays over winter, rots away through spring and summer.
+fn leaf_fall(sim: &Sim) -> f32 {
+    let c = &sim.0.climate;
+    let t = c.season_progress();
+    match c.season() {
+        Season::Autumn => 0.25 + 0.75 * t,
+        Season::Winter => 1.0,
+        Season::Spring => 1.0 - 0.6 * t,
+        Season::Summer => 0.4 - 0.15 * t,
+    }
+}
+
+/// Fallen leaves on one cell: more under canopy (shade), scaled by the time of year.
+fn litter_amount(sim: &Sim, i: usize, fall: f32) -> f32 {
+    let shade = 1.0 - sim.0.ground_light[i];
+    (0.15 + shade * 0.85) * fall
+}
+
+/// Up to four small fallen leaves lying flat on a cell, placed and coloured the same way every day.
+fn litter(pos: &mut Vec<[f32; 3]>, nor: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, i: usize, corners: [Vec3; 4], amount: f32) {
+    let [p00, p10, p01, p11] = corners;
+    for k in 0..4u32 {
+        if hash01(i as u32, 10 + k) > amount * 0.9 {
+            continue;
+        }
+        let u = 0.1 + hash01(i as u32, 20 + k) * 0.8;
+        let v = 0.1 + hash01(i as u32, 30 + k) * 0.8;
+        let at = p00.lerp(p10, u).lerp(p01.lerp(p11, u), v) + Vec3::Y * 0.006;
+        let a = hash01(i as u32, 40 + k) * std::f32::consts::TAU;
+        let d = Vec3::new(a.cos(), 0.0, a.sin());
+        let sd = Vec3::new(-a.sin(), 0.0, a.cos());
+        let len = 0.05 + hash01(i as u32, 50 + k) * 0.04;
+        let c = lin(shade(pal::LITTER[(hash01(i as u32, 60 + k) * 4.0) as usize % 4], 0.9 + hash01(i as u32, 70 + k) * 0.2));
+        let tip = at + d * len * 0.5;
+        let tail = at - d * len * 0.5;
+        let l = at - sd * len * 0.25 + Vec3::Y * 0.002;
+        let r = at + sd * len * 0.25 + Vec3::Y * 0.002;
+        tri(pos, nor, col, tail, l, tip, c, c, c);
+        tri(pos, nor, col, tail, tip, r, c, c, c);
+    }
+}
+
 fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
-    let strata = [Color::srgb(0.36, 0.26, 0.17), Color::srgb(0.48, 0.36, 0.24), Color::srgb(0.58, 0.44, 0.33), Color::srgb(0.44, 0.42, 0.40)];
+    let strata = pal::STRATA;
+    // Boundaries between layers wave a little (never the bottom), like a real soil profile.
+    let wave = |x: f32, z: f32, l: usize| -> f32 {
+        if l + 1 >= LAYERS {
+            return 0.0;
+        }
+        ((x * 2.3 + l as f32 * 1.7).sin() * 0.5 + (z * 1.9 - l as f32).cos() * 0.5) * LAYER_DEPTH[l] * 0.18
+    };
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
     // Each edge: walk along it, drop bands for each layer.
     let edges: [(Box<dyn Fn(usize) -> (f32, f32, usize, usize)>, bool); 4] = [
@@ -332,22 +444,31 @@ fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
             let hb = corner_height(sim, bcx, bcz);
             let mut top_a = ha;
             let mut top_b = hb;
+            let mut flat_a = ha;
+            let mut flat_b = hb;
             for l in 0..LAYERS {
                 let d = LAYER_DEPTH[l];
-                let c = lin(strata[l]);
+                flat_a -= d;
+                flat_b -= d;
+                let bot_a = flat_a + wave(ax, az, l);
+                let bot_b = flat_b + wave(bx, bz, l);
+                let seg = (k as u32) * 8 + l as u32;
+                let c = shade(strata[l], 0.95 + hash01(seg, 5) * 0.1);
+                let ct = lin(shade(c, 1.04));
+                let cb = lin(shade(c, 0.88));
                 let a0 = Vec3::new(ax, top_a, az);
                 let b0 = Vec3::new(bx, top_b, bz);
-                let a1 = Vec3::new(ax, top_a - d, az);
-                let b1 = Vec3::new(bx, top_b - d, bz);
+                let a1 = Vec3::new(ax, bot_a, az);
+                let b1 = Vec3::new(bx, bot_b, bz);
                 if *flip {
-                    tri(&mut pos, &mut nor, &mut col, a0, b0, b1, c, c, c);
-                    tri(&mut pos, &mut nor, &mut col, a0, b1, a1, c, c, c);
+                    tri(&mut pos, &mut nor, &mut col, a0, b0, b1, ct, ct, cb);
+                    tri(&mut pos, &mut nor, &mut col, a0, b1, a1, ct, cb, cb);
                 } else {
-                    tri(&mut pos, &mut nor, &mut col, a0, b1, b0, c, c, c);
-                    tri(&mut pos, &mut nor, &mut col, a0, a1, b1, c, c, c);
+                    tri(&mut pos, &mut nor, &mut col, a0, b1, b0, ct, cb, ct);
+                    tri(&mut pos, &mut nor, &mut col, a0, a1, b1, ct, cb, cb);
                 }
-                top_a -= d;
-                top_b -= d;
+                top_a = bot_a;
+                top_b = bot_b;
             }
         }
     }
@@ -391,7 +512,7 @@ fn tint_ground_cover(sim: Res<Sim>, ticked: Res<DayTicked>, cover: Option<Res<Gr
     }
     *first = true;
     let grass = season_grass(&sim);
-    let tones = [Color::srgb(0.30, 0.55, 0.22), Color::srgb(0.40, 0.62, 0.25), Color::srgb(0.25, 0.48, 0.28), Color::srgb(0.48, 0.60, 0.22)];
+    let tones = pal::TUFTS;
     for (k, h) in cover.mats.iter().enumerate() {
         if let Some(mut m) = mats.get_mut(h) {
             m.base_color = mix(tones[k], grass, 0.55);
@@ -427,9 +548,7 @@ fn update_sun(
     let Ok((mut tf, mut light)) = sun.single_mut() else { return };
     let c = &sim.0.climate;
     let hour = clock.hour();
-    let day_sky = Color::srgb(0.62, 0.78, 0.88);
-    let dusk_sky = Color::srgb(0.95, 0.66, 0.45);
-    let night_sky = Color::srgb(0.06, 0.08, 0.17);
+    let (day_sky, dusk_sky, night_sky) = (pal::SKY_DAY, pal::SKY_DUSK, pal::SKY_NIGHT);
     match c.sun_dir(hour) {
         Some(d) => {
             let d = Vec3::from_array(d);
@@ -440,7 +559,7 @@ fn update_sun(
             light.color = mix(Color::srgb(1.0, 0.97, 0.9), Color::srgb(1.0, 0.68, 0.42), low);
             light.shadow_maps_enabled = true;
             let sky = mix(day_sky, dusk_sky, low * 0.8);
-            clear.0 = mix(sky, Color::srgb(0.7, 0.72, 0.74), c.cloud * 0.5);
+            clear.0 = mix(sky, pal::SKY_OVERCAST, c.cloud * 0.5);
             ambient.brightness = 450.0 + 650.0 * d.y.max(0.0);
             ambient.color = mix(Color::srgb(0.85, 0.9, 1.0), Color::srgb(1.0, 0.85, 0.75), low);
         }

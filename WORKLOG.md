@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.6: art pass
+Franz asked for graphics work. Done in a separate clone (E:\dev\Programs\Phloem-art) because another session had uncommitted 0.0.5 work in the main folder; branched from 0.0.4, to be merged with 0.0.5 later (expect small conflicts in Cargo.toml version, guide_text.rs What's new, mod.rs plugin list).
+- src/game/palette.rs (new): one soft palette for foliage, bark, ground, strata, tufts, litter, sky, pollen and dew; shared mix/shade and a stable hash for colour variation.
+- Plant (plant_render.rs): leaf blades with a curved, slightly folded midrib and an outline per species (oval, narrow, heart, lobed; from the hue gene, cosmetic only); stems go green, then tan, then grey-brown bark with dark furrows and darker node rings.
+- Ground (scene.rs): faceted per-triangle shading, moss in damp shade, fallen leaves that build up in autumn, stay over winter and rot away by summer (more under canopy), wavy strata on the walls, faceted two-tone rocks, olive (not sand-coloured) dormant grass.
+- Rivals (rival_render.rs): crowns made of five faceted blobs, lighter on top; autumn turns some hues red, some orange.
+- src/game/ambience.rs (new): grass and ferns sway (real time, so also while paused, more on cloudy days); 80 pollen motes on spring and summer days; dew drops on tufts on damp mornings outside winter.
+- Guide: new entry "Life on the ground", leaf shapes added to "Reading the plant", What's new 0.0.6. Cargo version 0.0.6.
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 32 passed (new: palette hash, pollen and dew timing).
+- `phloem --smoke-test --shots`: SMOKE OK. Screenshots compared with an unchanged 0.0.4 build: leaf shapes, bark, rocks, crowns, litter and pollen show; ground no longer looks like sand in early spring.
+- Not checked: frame time with sway on a weak iGPU (sway touches every tuft each frame, a few thousand transforms); dew seen in a screenshot (the smoke shots are all at 12:57); real play (Franz's part). Not staged to play\ (separate folder).
+
+### Known issues and next
+- Your own plant's leaves do not sway yet (needs a vertex shader or a cheaper rebuild).
+- Rival crowns still stay green in winter.
+
 ## 2026-12-05 [Claude], branch 0.0.4: updates without touching the open game (dev tool)
 Franz asked that the copy he plays be separate from the builds Claude makes, so updates can land while he plays and are used the next time he starts the game. A dev tool, not part of the game.
 - tools/launch.ps1: the shortcut runs it (hidden PowerShell, minimized). If play\staged\Phloem.exe exists and the game is not open, it replaces Phloem.exe (copy to .new, then move), moves version.txt, logs "Updated to ..." in launcher.log (anonymized), then starts the game. A failed swap is logged and the previous version starts. Saves and settings are never touched.

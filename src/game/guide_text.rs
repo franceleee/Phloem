@@ -104,7 +104,7 @@ pub const ENTRIES: &[Entry] = &[
         "", ""),
     e("health_colours", "Reading the plant", Topic::Plant,
         "The plant itself shows how it is: drooping leaves are short of water, yellow ones short of nitrogen or old, pale ones shaded, lime ones young.",
-        "Hover a leaf for its light, water, health and what it earns. Hover a node for its bud.",
+        "Hover a leaf for its light, water, health and what it earns. Hover a node for its bud. Each species has its own leaf shape (oval, narrow, heart-shaped or lobed) and its own green.",
         ""),
     // Controls
     e("stomata", "Stomata", Topic::Controls,
@@ -180,9 +180,13 @@ pub const ENTRIES: &[Entry] = &[
         "Problems and crashes are written to phloem.log next to Phloem.exe, with your user and folder names removed.",
         "If the game ever closes unexpectedly, the next game says so in the event log.",
         ""),
+    e("ground_life", "Life on the ground", Topic::World,
+        "Fallen leaves pile up in autumn, mostly under trees, and rot away by summer. Moss grows in damp shade. Pollen drifts on spring and summer days, dew glints on damp mornings.",
+        "Grass and ferns sway in the breeze, a little more on cloudy days. All of this is only for looks: it does not change the game. It keeps moving while the game is paused.",
+        ""),
     e("whats_new", "What's new", Topic::Game,
         "What changed in each version.",
-        "0.0.4: new versions are picked up the next time you start the game, even if one arrived while you were playing.\n0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
+        "0.0.6: art pass: one soft colour palette, leaf shapes per species, bark that darkens with age, faceted rocks and tree crowns, fallen leaves, moss, swaying grass, pollen and dew.\n0.0.4: new versions are picked up the next time you start the game, even if one arrived while you were playing.\n0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
         ""),
 ];
 
