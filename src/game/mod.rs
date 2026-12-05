@@ -1,5 +1,6 @@
 //! The Bevy front end: camera, scene, plant and rival drawing, UI, input.
 
+mod ambience;
 mod below;
 mod camera;
 mod choose;
@@ -8,6 +9,7 @@ mod guide;
 pub mod guide_text;
 mod interact;
 mod marker;
+pub mod palette;
 mod plant_render;
 mod rival_render;
 mod saves;
@@ -176,6 +178,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             scene::ScenePlugin,
             plant_render::PlantRenderPlugin,
             rival_render::RivalRenderPlugin,
+            ambience::AmbiencePlugin,
             below::BelowPlugin,
             ui::UiPlugin,
             interact::InteractPlugin,

@@ -2,6 +2,23 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.7: art pass
+Franz asked for graphics work. Done in a separate clone (E:\dev\Programs\Phloem-art) because another session had uncommitted 0.0.5 work in the main folder; started from 0.0.4; the other session pushed 0.0.5 and 0.0.6 meanwhile, so this became 0.0.7 on top of 0.0.6 (merged; conflicts in ROADMAP, WORKLOG, What's new and the sky colours resolved by keeping both).
+- src/game/palette.rs (new): one soft palette for foliage, bark, ground, strata, tufts, litter, sky, pollen and dew; shared mix/shade and a stable hash for colour variation.
+- Plant (plant_render.rs): leaf blades with a curved, slightly folded midrib and an outline per species (oval, narrow, heart, lobed; from the hue gene, cosmetic only); stems go green, then tan, then grey-brown bark with dark furrows and darker node rings.
+- Ground (scene.rs): faceted per-triangle shading, moss in damp shade, fallen leaves that build up in autumn, stay over winter and rot away by summer (more under canopy), wavy strata on the walls, faceted two-tone rocks, olive (not sand-coloured) dormant grass.
+- Rivals (rival_render.rs): crowns made of five faceted blobs, lighter on top; autumn turns some hues red, some orange.
+- src/game/ambience.rs (new): grass and ferns sway (real time, so also while paused, more on cloudy days); 80 pollen motes on spring and summer days; dew drops on tufts on damp mornings outside winter.
+- Guide: new entry "Life on the ground", leaf shapes added to "Reading the plant", What's new 0.0.7. Cargo version 0.0.7.
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 32 passed (new: palette hash, pollen and dew timing).
+- `phloem --smoke-test --shots`: SMOKE OK. Screenshots compared with an unchanged 0.0.4 build: leaf shapes, bark, rocks, crowns, litter and pollen show; ground no longer looks like sand in early spring.
+- Not checked: frame time with sway on a weak iGPU (sway touches every tuft each frame, a few thousand transforms); dew seen in a screenshot (the smoke shots are all at 12:57); real play (Franz's part). Not staged to play\ (separate folder).
+
+### Known issues and next
+- Your own plant's leaves do not sway yet (needs a vertex shader or a cheaper rebuild).
+- Rival crowns still stay green in winter.
 ## 2026-12-05 [Claude], branch 0.0.6: Gaea mode and Keep on seeds
 Franz asked for a developer mode ("Gaea mode") to switch things on and off for testing, and a way to keep a good seed when rerolling.
 - Gaea mode (src/game/gaea.rs, src/sim/gaea.rs; Gaea button in the top bar, F2): switches for Weather events, Pests, Rivals (off: they stand still), Seasons (off: the day of the year is held), Always noon (sun only) and Light grid (gizmo lines per light cell holding leaves, purple to yellow); Fill water / sugar / nitrogen; speeds 6 (0.15 s a day) and 7 (0.05 s; up to 8 days per frame); Weather tomorrow for each of the six events. Nothing is saved; switches start on. No log lines for these (Franz's own actions).

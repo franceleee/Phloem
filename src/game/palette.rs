@@ -1,0 +1,95 @@
+//! The art palette: one soft, slightly muted set of colours for the whole diorama
+//! (terrarium look, not photorealism). Everything drawn picks its colours from here,
+//! so the plant, the rivals, the ground and the sky always match.
+
+use bevy::prelude::*;
+
+// Foliage
+/// Fresh spring leaves.
+pub const LEAF_YOUNG: Color = Color::srgb(0.64, 0.80, 0.36);
+/// Leaf short of nitrogen or ageing.
+pub const LEAF_YELLOW: Color = Color::srgb(0.86, 0.77, 0.34);
+/// Dying leaf.
+pub const LEAF_DEAD: Color = Color::srgb(0.62, 0.40, 0.20);
+/// Shaded leaf (pale).
+pub const LEAF_PALE: Color = Color::srgb(0.76, 0.83, 0.64);
+/// Thirsty leaf (dull grey-green).
+pub const LEAF_DRY: Color = Color::srgb(0.47, 0.49, 0.37);
+/// Midrib and veins, mixed lightly into the leaf colour.
+pub const VEIN: Color = Color::srgb(0.90, 0.95, 0.72);
+/// Autumn colours for rival crowns and leaf litter.
+pub const AUTUMN_ORANGE: Color = Color::srgb(0.84, 0.50, 0.20);
+pub const AUTUMN_RED: Color = Color::srgb(0.70, 0.28, 0.18);
+pub const WINTER_CROWN: Color = Color::srgb(0.45, 0.42, 0.35);
+
+// Stems and bark
+pub const STEM_GREEN: Color = Color::srgb(0.44, 0.57, 0.28);
+pub const BARK_TAN: Color = Color::srgb(0.52, 0.40, 0.27);
+pub const BARK_OLD: Color = Color::srgb(0.43, 0.37, 0.33);
+pub const BARK_FURROW: Color = Color::srgb(0.27, 0.21, 0.17);
+
+// Ground
+pub const GRASS_SPRING: Color = Color::srgb(0.45, 0.64, 0.32);
+pub const GRASS_SUMMER: Color = Color::srgb(0.52, 0.62, 0.28);
+pub const GRASS_AUTUMN: Color = Color::srgb(0.64, 0.54, 0.29);
+pub const GRASS_WINTER: Color = Color::srgb(0.55, 0.54, 0.40);
+pub const BARE_SOIL: Color = Color::srgb(0.43, 0.32, 0.22);
+pub const MOSS: Color = Color::srgb(0.30, 0.42, 0.20);
+pub const WET_SOIL: Color = Color::srgb(0.24, 0.25, 0.17);
+pub const ROCK: Color = Color::srgb(0.60, 0.58, 0.54);
+pub const ROCK_DARK: Color = Color::srgb(0.47, 0.46, 0.44);
+/// Soil strata on the diorama walls, top to bottom.
+pub const STRATA: [Color; 4] = [Color::srgb(0.36, 0.26, 0.18), Color::srgb(0.50, 0.37, 0.25), Color::srgb(0.60, 0.46, 0.34), Color::srgb(0.46, 0.44, 0.42)];
+/// Grass and fern tufts (four tones, mixed with the season's grass).
+pub const TUFTS: [Color; 4] = [Color::srgb(0.32, 0.56, 0.24), Color::srgb(0.42, 0.63, 0.27), Color::srgb(0.27, 0.50, 0.30), Color::srgb(0.50, 0.61, 0.24)];
+/// Fallen leaves on the ground.
+pub const LITTER: [Color; 4] = [Color::srgb(0.60, 0.42, 0.22), Color::srgb(0.72, 0.52, 0.24), Color::srgb(0.52, 0.34, 0.22), Color::srgb(0.66, 0.60, 0.34)];
+
+// Sky and light
+pub const SKY_DAY: Color = Color::srgb(0.64, 0.79, 0.88);
+pub const SKY_DUSK: Color = Color::srgb(0.95, 0.68, 0.48);
+pub const SKY_NIGHT: Color = Color::srgb(0.07, 0.09, 0.18);
+pub const SKY_OVERCAST: Color = Color::srgb(0.72, 0.74, 0.76);
+
+// Small things in the air
+pub const POLLEN: Color = Color::srgb(1.0, 0.92, 0.55);
+pub const DEW: Color = Color::srgb(0.85, 0.95, 1.0);
+
+/// Straight blend between two colours in sRGB.
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    let a = a.to_srgba();
+    let b = b.to_srgba();
+    let t = t.clamp(0.0, 1.0);
+    Color::srgb(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t)
+}
+
+/// Brighter or darker by a factor (1.0 = unchanged).
+pub fn shade(c: Color, f: f32) -> Color {
+    let c = c.to_srgba();
+    Color::srgb((c.red * f).clamp(0.0, 1.0), (c.green * f).clamp(0.0, 1.0), (c.blue * f).clamp(0.0, 1.0))
+}
+
+/// Stable pseudo-random number in 0..1 from integers (for colour variation that never flickers).
+pub fn hash01(a: u32, b: u32) -> f32 {
+    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77).rotate_left(13);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h & 0x00FF_FFFF) as f32 / 16_777_216.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_is_stable_and_in_range() {
+        for a in 0..50 {
+            for b in 0..50 {
+                let h = hash01(a, b);
+                assert!((0.0..1.0).contains(&h));
+                assert_eq!(h, hash01(a, b));
+            }
+        }
+    }
+}

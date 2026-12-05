@@ -49,7 +49,8 @@ From Franz's first play: he was lost on entering the game.
 - [x] Keep on seeds when rerolling
 
 ## 0.0.7: Feel and look
-- Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles
+- [x] Art pass (palette, leaf shapes, bark, ground), grass sway, dew and pollen particles
+- Leaf sway on your own plant; rival crowns that lose their leaves in winter
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play
 
