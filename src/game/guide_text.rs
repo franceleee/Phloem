@@ -196,7 +196,7 @@ pub const ENTRIES: &[Entry] = &[
         ""),
     e("ground_life", "Life on the ground", Topic::World,
         "The world around you lives through the year: fallen leaves, moss, pollen, dew, rain and snow, mushrooms, butterflies and fireflies. All of it is only for looks.",
-        "Fallen leaves pile up in autumn, mostly under trees, and rot away by summer. Moss grows in damp shade. Pollen drifts on spring and summer days, dew glints on damp mornings. Rain falls on wet days; below 1 C it falls as snow, which settles and melts on warm days. Mushrooms come up in damp shade in autumn; butterflies fly on warm, dry days; fireflies glow on summer nights. Grass, ferns and your plant's leaves sway in the breeze, a little more on cloudy days (your leaves rest when you zoom far out). All of this is only for looks: it does not change the game. It keeps moving while the game is paused.",
+        "Fallen leaves pile up in autumn, mostly under trees, and rot away by summer. Moss grows in damp shade. Pollen drifts on spring and summer days, dew glints on damp mornings. Rain falls on wet days; below 1 C it falls as snow, which settles and melts on warm days. Wildflowers bloom in sunny patches from late spring through summer, each kind in its turn. Mushrooms come up in damp shade in autumn; butterflies fly on warm, dry days; fireflies glow on summer nights. Grass, ferns and your plant's leaves sway in the breeze, a little more on cloudy days (your leaves rest when you zoom far out). All of this is only for looks: it does not change the game. It keeps moving while the game is paused.",
         ""),
     e("whats_new", "What's new", Topic::Game,
         "What changed in each version.",
