@@ -256,10 +256,26 @@ impl RootZone {
     }
 }
 
+/// How strongly root mass wins contested soil: a plant's pull on a cell layer grows with its
+/// demand there times root mass to this power. Sub-linear, so more roots win more without letting
+/// a big tree take everything from a seedling at once.
+pub const ROOT_COMPETITION_EXP: f32 = 0.30;
+
 /// Shared root competition for one day. Every plant asks for water and nitrogen through its root
-/// zone, weighted by its root mass; where several plants pull on the same cell layer they share it
-/// in proportion to their demand. Returns (water supplied mm*m2 i.e. kg, nitrogen supplied g) per plant.
+/// zone. Where the cell layer holds enough, everyone gets what they asked. Where several plants
+/// pull on a cell layer that cannot meet them all, they share it by demand weighted by root mass
+/// (`ROOT_COMPETITION_EXP`), nobody getting more than it asked.
+/// Returns (water supplied mm*m2 i.e. kg, nitrogen supplied g) per plant.
 pub fn share_uptake(soil: &mut Soil, requests: &[(RootZone, f32, f32, f32)]) -> Vec<(f32, f32)> {
+    share_uptake_detailed(soil, requests)
+        .iter()
+        .map(|cells| cells.iter().fold((0.0, 0.0), |a, t| (a.0 + t.0, a.1 + t.1)))
+        .collect()
+}
+
+/// Like `share_uptake`, but returns what each plant took from each entry of its root zone
+/// (same order as `zone.cells`): (water kg, nitrogen g). Lets the world tell who drinks where.
+pub fn share_uptake_detailed(soil: &mut Soil, requests: &[(RootZone, f32, f32, f32)]) -> Vec<Vec<(f32, f32)>> {
     // requests: (zone, water demand kg, nitrogen demand g, root mass gC)
     let n = soil.nx * soil.nz;
     let cell_area = soil.cell * soil.cell;
@@ -271,38 +287,97 @@ pub fn share_uptake(soil: &mut Soil, requests: &[(RootZone, f32, f32, f32)]) -> 
             ndem[i][l] += nn * s;
         }
     }
-    // Fraction of each demand the cell layer can meet.
-    let mut wfrac = vec![[1.0f32; LAYERS]; n];
-    let mut nfrac = vec![[1.0f32; LAYERS]; n];
+    // What each cell layer can give today.
+    let mut avail_w = vec![[0.0f32; LAYERS]; n];
+    let mut avail_n = vec![[0.0f32; LAYERS]; n];
     for i in 0..n {
         for l in 0..LAYERS {
             // Only about a third of stored water is extractable per day, less as soil dries (matric tension).
             let rel = soil.water[i][l] / soil.capacity[i][l].max(0.01);
-            let avail_w = soil.water[i][l] * cell_area * 0.3 * rel; // kg
-            if wdem[i][l] > avail_w {
-                wfrac[i][l] = avail_w / wdem[i][l];
-            }
-            let avail_n = soil.nitrogen[i][l] * cell_area * 0.08 * rel.max(0.2);
-            if ndem[i][l] > avail_n {
-                nfrac[i][l] = avail_n / ndem[i][l];
+            avail_w[i][l] = soil.water[i][l] * cell_area * 0.3 * rel; // kg
+            avail_n[i][l] = soil.nitrogen[i][l] * cell_area * 0.08 * rel.max(0.2);
+        }
+    }
+    // Uncontested: everyone gets their demand in full.
+    let mut take: Vec<Vec<(f32, f32)>> = requests.iter().map(|(zone, w, nn, _)| zone.cells.iter().map(|&(_, _, s)| (w * s, nn * s)).collect()).collect();
+    // Who pulls on each contested cell layer: (request, zone entry).
+    let mut members: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n * LAYERS];
+    for (k, (zone, _, _, _)) in requests.iter().enumerate() {
+        for (e, &(i, l, _)) in zone.cells.iter().enumerate() {
+            if wdem[i][l] > avail_w[i][l] || ndem[i][l] > avail_n[i][l] {
+                members[i * LAYERS + l].push((k, e));
             }
         }
     }
-    let mut out = Vec::with_capacity(requests.len());
-    for (zone, w, nn, _) in requests {
-        let mut gw = 0.0;
-        let mut gn = 0.0;
-        for &(i, l, s) in &zone.cells {
-            let tw = w * s * wfrac[i][l];
-            let tn = nn * s * nfrac[i][l];
+    let mut demand = Vec::new();
+    let mut weight = Vec::new();
+    for (idx, m) in members.iter().enumerate() {
+        if m.is_empty() {
+            continue;
+        }
+        let (i, l) = (idx / LAYERS, idx % LAYERS);
+        if wdem[i][l] > avail_w[i][l] {
+            demand.clear();
+            weight.clear();
+            for &(k, e) in m {
+                let d = take[k][e].0;
+                demand.push(d);
+                weight.push(d * requests[k].3.max(0.05).powf(ROOT_COMPETITION_EXP));
+            }
+            let got = competitive_fill(avail_w[i][l], &demand, &weight);
+            for (&(k, e), g) in m.iter().zip(got) {
+                take[k][e].0 = g;
+            }
+        }
+        if ndem[i][l] > avail_n[i][l] {
+            demand.clear();
+            weight.clear();
+            for &(k, e) in m {
+                let d = take[k][e].1;
+                demand.push(d);
+                weight.push(d * requests[k].3.max(0.05).powf(ROOT_COMPETITION_EXP));
+            }
+            let got = competitive_fill(avail_n[i][l], &demand, &weight);
+            for (&(k, e), g) in m.iter().zip(got) {
+                take[k][e].1 = g;
+            }
+        }
+    }
+    // Draw it from the soil.
+    for ((zone, _, _, _), t) in requests.iter().zip(&take) {
+        for (&(i, l, _), &(tw, tn)) in zone.cells.iter().zip(t) {
             soil.water[i][l] = (soil.water[i][l] - tw / cell_area).max(0.0);
             soil.nitrogen[i][l] = (soil.nitrogen[i][l] - tn / cell_area).max(0.0);
-            gw += tw;
-            gn += tn;
         }
-        out.push((gw, gn));
     }
-    out
+    take
+}
+
+/// Share `avail` among requesters by `weight`, nobody getting more than its `demand`; what a
+/// fully served requester leaves goes back to the others. The total never exceeds `avail`.
+fn competitive_fill(avail: f32, demand: &[f32], weight: &[f32]) -> Vec<f32> {
+    let mut got = vec![0.0f32; demand.len()];
+    let mut open: Vec<usize> = (0..demand.len()).filter(|&k| demand[k] > 0.0 && weight[k] > 0.0).collect();
+    let mut left = avail.max(0.0);
+    while !open.is_empty() && left > 0.0 {
+        let wsum: f32 = open.iter().map(|&k| weight[k]).sum();
+        if wsum <= 0.0 {
+            break;
+        }
+        let served: Vec<usize> = open.iter().copied().filter(|&k| left * weight[k] / wsum >= demand[k]).collect();
+        if served.is_empty() {
+            for &k in &open {
+                got[k] = left * weight[k] / wsum;
+            }
+            break;
+        }
+        for &k in &served {
+            got[k] = demand[k];
+            left = (left - demand[k]).max(0.0);
+        }
+        open.retain(|k| !served.contains(k));
+    }
+    got
 }
 
 #[cfg(test)]
@@ -331,5 +406,33 @@ mod tests {
         let got = share_uptake(&mut s, &[(z.clone(), big, 0.0, 1.0), (z, big, 0.0, 1.0)]);
         assert!(got[0].0 > 0.0);
         assert!((got[0].0 - got[1].0).abs() < 1e-3, "equal demand gets equal share");
+    }
+
+    #[test]
+    fn more_roots_win_more_of_a_contested_cell() {
+        let mut s = Soil::generate(8, 8, 0.5, 3);
+        let before: f32 = s.water.iter().flatten().sum();
+        let z = RootZone::build(&s, 0.1, 0.1, 0.3, 0.3);
+        let big = 1.0e6;
+        let got = share_uptake(&mut s, &[(z.clone(), big, big, 8.0), (z, big, big, 0.5)]);
+        assert!(got[0].0 > got[1].0 * 1.5, "bigger roots drink more: {} vs {}", got[0].0, got[1].0);
+        assert!(got[0].1 > got[1].1 * 1.5, "and take more nitrogen");
+        // Sub-linear: 16x the roots is far less than 16x the water.
+        assert!(got[0].0 < got[1].0 * 4.0, "but not everything: {} vs {}", got[0].0, got[1].0);
+        let after: f32 = s.water.iter().flatten().sum();
+        assert!(after >= 0.0 && after < before);
+    }
+
+    #[test]
+    fn contested_share_never_exceeds_demand_or_supply() {
+        let got = competitive_fill(10.0, &[1.0, 50.0, 50.0], &[100.0, 1.0, 1.0]);
+        assert!((got[0] - 1.0).abs() < 1e-5, "the strong small taker is served in full");
+        assert!((got[1] - 4.5).abs() < 1e-4 && (got[2] - 4.5).abs() < 1e-4, "the rest is shared: {got:?}");
+        assert!(got.iter().sum::<f32>() <= 10.0 + 1e-4);
+        // Uncontested: a small demand next to a light neighbour is met in full.
+        let mut s = Soil::generate(8, 8, 0.5, 3);
+        let z = RootZone::build(&s, 0.1, 0.1, 0.3, 0.3);
+        let got = share_uptake(&mut s, &[(z.clone(), 0.001, 0.0, 0.1), (z, 0.001, 0.0, 9.0)]);
+        assert!((got[0].0 - 0.001).abs() < 1e-6 && (got[1].0 - 0.001).abs() < 1e-6);
     }
 }

@@ -225,7 +225,9 @@ impl Rival {
     }
 
     /// Advance `dt` days with the water and nitrogen the soil gave. `rest`: today's rest cue.
-    pub fn step(&mut self, dt: f32, water_got: f32, n_got: f32, par: f32, temp: f32, rest: Rest) {
+    /// `temp` is the day's mean, `temp_min` the night's low.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(&mut self, dt: f32, water_got: f32, n_got: f32, par: f32, temp: f32, temp_min: f32, rest: Rest) {
         if !self.alive {
             return;
         }
@@ -248,10 +250,12 @@ impl Rival {
             * dormancy;
         self.reserve += gross - resp;
 
-        // Leaf turnover; in frost leaves are lost faster.
+        // Leaf turnover; in frost leaves are lost faster. Resting (hardened) crowns only feel
+        // hard frosts; in the growing season a milder frost nips the young leaves.
         let mut loss = self.leaf_area / self.traits.leaf_life * dt;
-        if temp < -2.0 {
-            loss += self.leaf_area * 0.04 * dt;
+        let frost_line = if rest == Rest::None { RIVAL_SPRING_FROST } else { RIVAL_HARD_FROST };
+        if temp_min < frost_line {
+            loss += self.leaf_area * ((frost_line - temp_min) * 0.006).min(0.04) * dt;
         }
         if self.water_status < 0.25 {
             loss += self.leaf_area * 0.03 * dt;
@@ -341,6 +345,10 @@ impl Rival {
 const LEAF_FALL_TEMP: f32 = 12.0;
 /// Share of the remaining leaves that falls each day once leaf fall has begun.
 const LEAF_FALL_RATE: f32 = 0.08;
+/// Night low (C) below which a resting, hardened rival crown loses leaves to frost.
+const RIVAL_HARD_FROST: f32 = -6.0;
+/// Night low (C) below which a growing rival crown loses young leaves to frost.
+const RIVAL_SPRING_FROST: f32 = -2.5;
 
 /// A species name made from its DNA, for flavour ("Velora cantis").
 pub fn species_name(dna: &Dna) -> String {

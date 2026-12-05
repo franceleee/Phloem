@@ -61,12 +61,20 @@ From Franz's first play: he was lost on entering the game.
 ## 0.0.11 to 0.0.14: Art
 - [x] Wildflowers, rain and snow, mushrooms, butterflies, fireflies, branching trees, puddles, mist, birds; the rainforest art (Gaea look switch); bare winter trees
 
-## 0.0.15: Rainforest biome (current)
+## 0.0.15 to 0.0.16: Rainforest biome and dipterocarps
 - [x] Biomes as data (climate, soil, species pool, events); the place is chosen on the seed screen (Woodland or Rainforest); old saves load as Woodland
 - [x] Rainforest climate: about 5 degrees from the equator, 12 h days, warm, no frost; one dry season of about three months that ends when the rains return
 - [x] Rest cue for plants (none, cold, dry): aestivation in the dry season, drought-deciduous leaves, a store warning before the dry season, an autopilot that knows the dry season
 - [x] Laterite soil, mostly evergreen neighbours, Late rains and Early rains, dry-season look; the Gaea switch turns a game into a rainforest
 - [x] DNA strings tolerate future genes; seeds come from a separate source (ready for fixed species later)
+- [x] Dipterocarp canopy crowns, double-sided fronds, pale fast-rotting rainforest snags, storm log ground fix (0.0.16)
+
+## 0.0.17: Core gameplay loop base (current)
+- [x] Real night-minimum frost stress, cold hardiness, tender spring leaves, and working Late Frost damage
+- [x] Rest plan choice (Auto / Drop / Keep, key R) for winter and dry season, with leaf sugar/nitrogen resorption and Autopilot support
+- [x] Root-mass-weighted competition in contested soil, daily shade/root threat attribution, Canopy war reveal, and rose competing roots in Below
+- [x] Informed pruning and HUD clarity: Net today, Stored vs. rest need, meter stress ticks, lasting weather/forecast chip, branch balance & storm-joint safety on hover, Ctrl+hover 3D prune preview, stem strain cue, Below soil/root hover, and season summaries
+- [x] Biome-aware rival seeding window (rainforest seeds in the wet season)
 
 ## Later: Rainforest growth forms
 - Lianas, creeping figs, epiphytes, carnivorous plants as new growth forms (rivals first, then perhaps as the player's plant)

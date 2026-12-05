@@ -1,11 +1,16 @@
 //! The HUD, in the design language of Franz's other apps (see widgets.rs): a top bar with the
 //! date and real buttons (play, speed, home, autopilot, map modes), the plant panel at the left,
-//! the event log at the bottom left. Every control has a tooltip; no hint text on the panels.
+//! the event log at the bottom left, the map legend and the weather chip at the top right.
+//! Every control has a tooltip; no hint text on the panels.
 
 use super::interact::{Hover, HoverTarget};
+use super::palette as pal;
 use super::widgets::*;
 use super::{Clock, MapMode, Phase, Sim, Toast, DAY_SECONDS};
-use crate::sim::plant::Bud;
+use crate::sim::biome::Rest;
+use crate::sim::events::{Hazard, HazardKind};
+use crate::sim::physiology::TENDER_LEAF_DAYS;
+use crate::sim::plant::{Bud, Plant};
 use crate::sim::rival::species_name;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -17,7 +22,7 @@ impl Plugin for UiPlugin {
         app.init_resource::<PointerOverUi>()
             .add_systems(Startup, spawn_ui)
             .add_systems(PreUpdate, detect_pointer_over_ui.after(bevy::ui::UiSystems::Focus))
-            .add_systems(Update, (update_texts, update_buttons, update_sliders, slider_drag, show_hud, tooltip));
+            .add_systems(Update, (update_texts, update_buttons, update_sliders, slider_drag, show_hud, update_weather_chip, tooltip));
     }
 }
 
@@ -50,6 +55,11 @@ struct TooltipBox;
 struct TooltipText;
 #[derive(Component)]
 struct DeadText;
+/// Top right, under the legend: the running or coming weather event, while there is one.
+#[derive(Component)]
+struct WeatherChip;
+#[derive(Component)]
+struct WeatherChipText;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stat {
@@ -58,6 +68,7 @@ enum Stat {
     LeafArea,
     Sugar,
     Upkeep,
+    Net,
     Roots,
     Stored,
     Nitrogen,
@@ -81,6 +92,10 @@ enum MeterKind {
 
 const LEFT_W: f32 = 280.0;
 const BAR_H: f32 = 42.0;
+/// Width of the right column (map legend, weather chip).
+const RIGHT_W: f32 = 240.0;
+/// Net sugar closer to zero than this (g a day) is shown in the plain text colour.
+const NET_NEAR_ZERO: f32 = 0.0005;
 
 fn row() -> Node {
     Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, width: percent(100), ..default() }
@@ -132,13 +147,7 @@ fn spawn_ui(mut commands: Commands) {
                 right.spawn(gbutton("Above", Action::Layer(super::Layer::Above)));
                 right.spawn(gbutton("Below", Action::Layer(super::Layer::Below)));
                 right.spawn(Node { width: px(12), ..default() });
-                for (label, m, tip) in [
-                    ("Normal", MapMode::Normal, ()),
-                    ("Light", MapMode::Light, ()),
-                    ("Water", MapMode::Moisture, ()),
-                    ("Nitrogen", MapMode::Nitrogen, ()),
-                ] {
-                    let _ = tip;
+                for (label, m) in [("Normal", MapMode::Normal), ("Light", MapMode::Light), ("Water", MapMode::Moisture), ("Nitrogen", MapMode::Nitrogen)] {
                     right.spawn(gbutton(label, Action::Map(m)));
                 }
                 right.spawn(Node { width: px(12), ..default() });
@@ -172,6 +181,7 @@ fn spawn_ui(mut commands: Commands) {
                 ("Leaf area", Stat::LeafArea, "leaf_area"),
                 ("Sugar today", Stat::Sugar, "sugar_today"),
                 ("Upkeep", Stat::Upkeep, "upkeep"),
+                ("Net today", Stat::Net, "net_sugar"),
                 ("Roots", Stat::Roots, "root_mass"),
                 ("Stored sugar", Stat::Stored, "stored_sugar"),
                 ("Nitrogen", Stat::Nitrogen, "nitrogen"),
@@ -182,15 +192,20 @@ fn spawn_ui(mut commands: Commands) {
                 });
             }
             p.spawn(Node { height: px(6), ..default() });
-            for (label, kind, col, tip) in [
-                ("Water", MeterKind::Water, Color::srgb(0.35, 0.60, 0.90), "water_meter"),
-                ("Sugar", MeterKind::Sugar, Color::srgb(0.95, 0.75, 0.30), "sugar_meter"),
-                ("Nitrogen", MeterKind::Nitrogen, Color::srgb(0.45, 0.75, 0.40), "nitrogen_meter"),
+            // Each meter has a thin mark where stress begins.
+            for (label, kind, col, mark, tip) in [
+                ("Water", MeterKind::Water, Color::srgb(0.35, 0.60, 0.90), 25.0, "water_meter"),
+                ("Sugar", MeterKind::Sugar, Color::srgb(0.95, 0.75, 0.30), 20.0, "sugar_meter"),
+                ("Nitrogen", MeterKind::Nitrogen, Color::srgb(0.45, 0.75, 0.40), 35.0, "nitrogen_meter"),
             ] {
                 p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
                     r.spawn((Node { width: px(150), height: px(8), ..default() }, BackgroundColor(FIELD_FILL))).with_children(|b| {
                         b.spawn((Node { width: percent(50), height: percent(100), ..default() }, BackgroundColor(col), Meter(kind)));
+                        b.spawn((
+                            Node { position_type: PositionType::Absolute, left: percent(mark), top: px(0), width: px(1), height: percent(100), ..default() },
+                            BackgroundColor(pal::UI_METER_MARK),
+                        ));
                     });
                 });
             }
@@ -213,6 +228,11 @@ fn spawn_ui(mut commands: Commands) {
                     });
                 });
             }
+            // The plan for the coming rest: a real button whose label shows the plan.
+            p.spawn(row()).with_children(|r| {
+                r.spawn((Text::new("Rest"), font(TYPE_BODY), TextColor(MUTED), RelativeCursorPosition::default(), Tip(super::guide_text::tip("rest_plan"))));
+                r.spawn(gbutton("Auto", Action::RestPlan));
+            });
         });
 
     // Bottom-left: event log.
@@ -222,14 +242,37 @@ fn spawn_ui(mut commands: Commands) {
         children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), LogText)],
     ));
 
-    // Right, under the bar: what the map colours mean (only while a map view is on).
-    commands.spawn((
-        panel_node(Node { position_type: PositionType::Absolute, top: px(BAR_H + 10.0), right: px(10), width: px(240), padding: UiRect::all(px(10)), ..default() }),
-        Visibility::Hidden,
-        LegendPanel,
-        Hud,
-        children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), LegendText)],
-    ));
+    // Right, under the bar: what the map colours mean (only while a map view is on), and under
+    // it the weather chip (only while an event runs or is forecast). A hidden one takes no room,
+    // so the chip sits right under the bar when no map view is on.
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: px(BAR_H + 10.0),
+            right: px(10),
+            width: px(RIGHT_W),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
+            row_gap: px(8),
+            ..default()
+        })
+        .with_children(|col| {
+            col.spawn((
+                panel_node(Node { width: px(RIGHT_W), padding: UiRect::all(px(10)), display: Display::None, ..default() }),
+                Visibility::Hidden,
+                LegendPanel,
+                Hud,
+                children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), LegendText)],
+            ));
+            col.spawn((
+                panel_node(Node { max_width: px(RIGHT_W), padding: UiRect::axes(px(10), px(5)), display: Display::None, ..default() }),
+                Visibility::Hidden,
+                WeatherChip,
+                Tip(String::new()),
+                Hud,
+                children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), WeatherChipText)],
+            ));
+        });
 
     // Paused: a plain word under the bar, in the middle.
     commands.spawn((
@@ -259,7 +302,7 @@ fn spawn_ui(mut commands: Commands) {
     ));
 }
 
-fn show_hud(phase: Res<Phase>, mut q: Query<&mut Visibility, (With<Hud>, Without<LegendPanel>, Without<PausedBanner>)>) {
+fn show_hud(phase: Res<Phase>, mut q: Query<&mut Visibility, (With<Hud>, Without<LegendPanel>, Without<PausedBanner>, Without<WeatherChip>)>) {
     if !phase.is_changed() {
         return;
     }
@@ -277,8 +320,126 @@ fn pct(v: f32) -> String {
     format!("{:.0}%", (v * 100.0).clamp(0.0, 100.0))
 }
 
+/// Green for a gain, red for a loss, plain near zero.
+fn net_colour(net: f32) -> Color {
+    if net > NET_NEAR_ZERO {
+        pal::UI_GAIN
+    } else if net < -NET_NEAR_ZERO {
+        pal::UI_LOSS
+    } else {
+        TEXT
+    }
+}
+
+/// "1 leaf", "3 leaves".
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn hazard_name(kind: HazardKind) -> &'static str {
+    match kind {
+        HazardKind::DrySpell => "Dry spell",
+        HazardKind::HeatWave => "Heat wave",
+        HazardKind::LateFrost => "Late frost",
+        HazardKind::Storm => "Storm",
+        HazardKind::Aphids => "Aphids",
+        HazardKind::SoakingRain => "Soaking rain",
+        HazardKind::LateRains => "Late rains",
+        HazardKind::EarlyRains => "Early rains",
+    }
+}
+
+/// Rain that helps the plant: the chip's edge shows it in blue instead of amber.
+fn hazard_helps(kind: HazardKind) -> bool {
+    matches!(kind, HazardKind::SoakingRain | HazardKind::EarlyRains)
+}
+
+/// The weather chip's text and tooltip, or None while no event runs or is forecast.
+fn weather_chip(h: &crate::sim::events::Hazards, day: u32) -> Option<(String, String, HazardKind)> {
+    let (h, running): (&Hazard, bool) = match (&h.current, &h.upcoming) {
+        (Some(c), _) if !c.over(day) => (c, true),
+        (_, Some(u)) => (u, false),
+        _ => return None,
+    };
+    let name = hazard_name(h.kind);
+    let advice = h.forecast();
+    if running {
+        let left = (h.start + h.days).saturating_sub(day);
+        let chip = if left <= 1 { format!("{name} today") } else { format!("{name} ({left} d left)") };
+        // The forecast's advice, said of now instead of the days ahead.
+        let now = advice.replacen("Forecast: ", "", 1).replace(" in a few days", " now");
+        let mut chars = now.chars();
+        let now = chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
+        Some((chip.clone(), format!("{chip}\n{now}"), h.kind))
+    } else {
+        let wait = h.start.saturating_sub(day);
+        let when = if wait <= 1 { "tomorrow".to_string() } else { format!("in {wait} d") };
+        let chip = format!("Forecast: {name} {when}");
+        Some((chip.clone(), format!("{chip}\n{advice}"), h.kind))
+    }
+}
+
+/// Keeps the coming or running weather event in view after it scrolls out of the log.
+fn update_weather_chip(
+    sim: Res<Sim>,
+    phase: Res<Phase>,
+    mut chip: Query<(&mut Node, &mut Visibility, &mut BorderColor, &mut Tip), With<WeatherChip>>,
+    mut text: Query<&mut Text, With<WeatherChipText>>,
+) {
+    let w = &sim.0;
+    let shown = if *phase == Phase::Playing { weather_chip(&w.hazards, w.day()) } else { None };
+    for (mut node, mut vis, mut edge, mut tip) in &mut chip {
+        let (d, v) = if shown.is_some() { (Display::Flex, Visibility::Inherited) } else { (Display::None, Visibility::Hidden) };
+        if node.display != d {
+            node.display = d;
+        }
+        if *vis != v {
+            *vis = v;
+        }
+        if let Some((_, t, kind)) = &shown {
+            let want = BorderColor::all(if hazard_helps(*kind) { pal::UI_GOOD } else { pal::UI_WARN });
+            if *edge != want {
+                *edge = want;
+            }
+            if tip.0 != *t {
+                tip.0 = t.clone();
+            }
+        }
+    }
+    if let (Ok(mut t), Some((s, _, _))) = (text.single_mut(), &shown) {
+        if t.0 != *s {
+            t.0 = s.clone();
+        }
+    }
+}
+
+/// What a Ctrl+click on phytomer `i` would cut.
+fn prune_line(p: &Plant, i: usize) -> String {
+    if i == 0 {
+        return "\nThe base cannot be pruned".into();
+    }
+    let st = p.subtree_stats(i);
+    format!("\nPrune: cuts {}, {}", count(st.nodes, "node", "nodes"), count(st.leaves, "leaf", "leaves"))
+}
+
 fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: Res<super::Layer>, mut q: Query<(&mut Btn, &mut Tip, &Children)>, mut labels: Query<&mut Text, With<BtnLabel>>) {
     for (mut b, mut tip, children) in &mut q {
+        if b.action == Action::RestPlan {
+            // The label is the plan; the tooltip names it too.
+            let plan = sim.0.player.rest_plan_label();
+            let t = super::guide_text::tip("rest_plan").replacen("Rest plan", &format!("Rest plan ({plan})"), 1);
+            if tip.0 != t {
+                tip.0 = t;
+            }
+            for c in children.iter() {
+                if let Ok(mut l) = labels.get_mut(c) {
+                    if l.0 != plan {
+                        l.0 = plan.to_string();
+                    }
+                }
+            }
+            continue;
+        }
         let on = match b.action {
             Action::Pause => !clock.paused,
             Action::Speed(n) => clock.speed == n,
@@ -322,14 +483,14 @@ fn update_texts(
     mut texts: ParamSet<(
         Query<&mut Text, With<DateText>>,
         Query<&mut Text, With<NameText>>,
-        Query<(&mut Text, &StatValue)>,
+        Query<(&mut Text, &mut TextColor, &StatValue)>,
         Query<&mut Text, With<LogText>>,
         Query<&mut Text, With<LegendText>>,
         Query<&mut Text, With<ToastText>>,
         Query<&mut Text, With<DeadText>>,
     )>,
-    mut vis: ParamSet<(Query<&mut Visibility, With<LegendPanel>>, Query<&mut Visibility, With<PausedBanner>>)>,
-    mut meters: Query<(&mut Node, &Meter)>,
+    mut vis: ParamSet<(Query<(&mut Visibility, &mut Node), With<LegendPanel>>, Query<&mut Visibility, With<PausedBanner>>)>,
+    mut meters: Query<(&mut Node, &Meter), Without<LegendPanel>>,
 ) {
     let w = &sim.0;
     let c = &w.climate;
@@ -355,17 +516,27 @@ fn update_texts(
         t.0 = if p.alive { String::new() } else { "Your plant has died.".into() };
     }
     let r = &p.report;
-    for (mut t, s) in &mut texts.p2() {
-        t.0 = match s.0 {
-            Stat::Height => format!("{:.2} m", p.height()),
-            Stat::Leaves => p.leaf_count().to_string(),
-            Stat::LeafArea => format!("{:.0} cm2", (p.leaf_area() * 10_000.0).max(0.0)),
-            Stat::Sugar => format!("{:.3} g", r.gross),
-            Stat::Upkeep => format!("{:.3} g", r.respiration),
-            Stat::Roots => format!("{:.2} g", p.root_mass),
-            Stat::Stored => format!("{:.2} g", p.root_sugar),
-            Stat::Nitrogen => format!("{:.0} mg", p.n_pool * 1000.0),
+    let net = r.gross - r.respiration;
+    let rest_need = p.rest_need();
+    for (mut t, mut colour, s) in &mut texts.p2() {
+        let (text, c) = match s.0 {
+            Stat::Height => (format!("{:.2} m", p.height()), TEXT),
+            Stat::Leaves => (p.leaf_count().to_string(), TEXT),
+            Stat::LeafArea => (format!("{:.0} cm2", (p.leaf_area() * 10_000.0).max(0.0)), TEXT),
+            Stat::Sugar => (format!("{:.3} g", r.gross), TEXT),
+            Stat::Upkeep => (format!("{:.3} g", r.respiration), TEXT),
+            Stat::Net => (format!("{net:+.3} g"), net_colour(net)),
+            Stat::Roots => (format!("{:.2} g", p.root_mass), TEXT),
+            // Stored against what the coming rest will need; amber while root stores are below it.
+            Stat::Stored => (format!("{:.2} / {:.2} g", p.root_sugar, rest_need), if p.alive && p.root_sugar < rest_need { pal::UI_WARN } else { TEXT }),
+            Stat::Nitrogen => (format!("{:.0} mg", p.n_pool * 1000.0), TEXT),
         };
+        if t.0 != text {
+            t.0 = text;
+        }
+        if colour.0 != c {
+            colour.0 = c;
+        }
     }
     if let Ok(mut t) = texts.p3().single_mut() {
         let lines: Vec<String> = w.events.iter().rev().take(5).map(|e| format!("Day {}: {}", e.day, e.text)).collect();
@@ -383,8 +554,14 @@ fn update_texts(
         t.0 = legend.unwrap_or_default().to_string();
     }
     let playing = *phase == Phase::Playing;
-    for mut v in &mut vis.p0() {
-        *v = if legend.is_some() && playing { Visibility::Inherited } else { Visibility::Hidden };
+    for (mut v, mut node) in &mut vis.p0() {
+        let shown = legend.is_some() && playing;
+        *v = if shown { Visibility::Inherited } else { Visibility::Hidden };
+        // Hidden, it takes no room, so the weather chip moves up under the bar.
+        let d = if shown { Display::Flex } else { Display::None };
+        if node.display != d {
+            node.display = d;
+        }
     }
     for mut v in &mut vis.p1() {
         *v = if clock.paused && playing { Visibility::Inherited } else { Visibility::Hidden };
@@ -413,6 +590,7 @@ fn tooltip(
     sim: Res<Sim>,
     hover: Res<Hover>,
     time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
     windows: Query<&Window>,
     mut state: ResMut<TipState>,
     tips: Query<(Entity, &Tip, &RelativeCursorPosition, Option<&InheritedVisibility>)>,
@@ -421,19 +599,31 @@ fn tooltip(
 ) {
     let w = &sim.0;
     let p = &w.player;
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     let ui_tip = hovered_tip(&time, &mut state, &tips);
     let info = ui_tip.or_else(|| match hover.target {
         HoverTarget::Leaf(i) => p.phytomers.get(i).and_then(|ph| ph.leaf.as_ref()).map(|l| {
-            format!(
-                "Leaf\nLight {}   Water {}\nEarns {:+.4} g sugar a day\nHealth {}   Nitrogen {}\nAge {:.0} days   Size {:.1} cm2",
+            let mut s = format!(
+                "Leaf\nLight {}   Water {}\nNet today {:+.4} g sugar, on average {:+.4} g a day\nHealth {}   Nitrogen {}\nAge {:.0} days   Size {:.1} cm2",
                 pct(l.light),
                 pct(l.water),
                 l.last_gain,
+                l.balance,
                 pct(l.health),
                 pct(l.n_rel),
                 l.age,
                 l.area * 10_000.0
-            )
+            );
+            if l.balance < -0.0005 {
+                s.push_str("\nCosts more than it earns");
+            }
+            if l.age < TENDER_LEAF_DAYS && p.season_rest.kind == Rest::Cold {
+                s.push_str("\nYoung, tender leaf (frost-sensitive)");
+            }
+            if ctrl {
+                s.push_str(&prune_line(p, i));
+            }
+            s
         }),
         HoverTarget::Node(i) => p.phytomers.get(i).map(|ph| {
             let bud = match ph.axil {
@@ -443,23 +633,82 @@ fn tooltip(
                 Bud::Spent => "grown into a branch",
             };
             let tip = if ph.tip { "\nGrowing tip" } else { "" };
-            format!("Node {}{}\nBud: {}\nLight {}   Sugar {:.3} g\nStem {:.1} mm thick\nCtrl+click to prune here", i, tip, bud, pct(ph.light), ph.sugar, ph.radius * 2000.0)
+            let st = p.subtree_stats(i);
+            let mut s = format!(
+                "Node {}{}\nBud: {}\nLight {}   Sugar {:.3} g\nStem {:.1} mm thick\n{}: {}, net {:+.3} g/d{}",
+                i,
+                tip,
+                bud,
+                pct(ph.light),
+                ph.sugar,
+                ph.radius * 2000.0,
+                if i == 0 { "Whole plant" } else { "Branch" },
+                count(st.leaves, "leaf", "leaves"),
+                st.net_daily,
+                if p.rest == Rest::None && st.net_daily < -0.001 { " (losing sugar)" } else { "" }
+            );
+            if i != 0 && st.storm_risk > 0.01 {
+                s.push_str(if st.storm_risk < 0.25 {
+                    "\nStems: steady"
+                } else if st.storm_risk < 0.55 {
+                    "\nStems: may snap in a storm"
+                } else {
+                    "\nStems: overloaded"
+                });
+            }
+            if ctrl {
+                s.push_str(&prune_line(p, i));
+            } else {
+                s.push_str("\nCtrl+click to prune here");
+            }
+            s
         }),
         HoverTarget::Rival(i) => w.rivals.get(i).map(|r| {
             let d = ((r.x - p.origin.x).powi(2) + (r.z - p.origin.z).powi(2)).sqrt();
-            format!(
-                "{} ({})\nHeight {:.1} m   Crown {:.1} m wide\nHealth {}   Light {}   Water {}\nLeaf area {:.2} m2   {:.1} m from you",
+            let taller = r.height - p.height();
+            let rel = if taller.abs() < 0.1 {
+                "About your height".to_string()
+            } else if taller > 0.0 {
+                format!("{taller:.1} m taller than you")
+            } else {
+                format!("{:.1} m shorter than you", -taller)
+            };
+            let mut s = format!(
+                "{} ({})\nHeight {:.1} m   Crown {:.1} m wide\n{}\nHealth {}   Light {}   Water {}\nLeaf area {:.2} m2   {:.1} m from you",
                 species_name(&r.dna),
                 r.form_name(),
                 r.height,
                 r.crown_r * 2.0,
+                rel,
                 pct(r.health),
                 pct(r.light),
                 pct(r.water_status),
                 r.leaf_area,
                 d
-            )
+            );
+            if let Some(&(_, shade)) = w.shade_rivals.iter().find(|(id, _)| *id == r.id) {
+                s.push_str(&format!("\nShading you: about {} of your light", pct(shade)));
+            }
+            if let Some(&(_, share)) = w.root_rivals.iter().find(|(id, _)| *id == r.id) {
+                s.push_str(&format!("\nRoot overlap: takes {} of your soil water", pct(share)));
+            }
+            s
         }),
+        HoverTarget::SoilCell(x, z) => {
+            let soil = &w.soil;
+            let idx = soil.idx(x, z);
+            (idx < soil.water.len()).then(|| {
+                let mut s = String::from(if soil.rock[idx] { "Rocky soil" } else { "Soil cell" });
+                for (l, name) in w.layer_names().iter().enumerate() {
+                    let moist = soil.water[idx][l] / soil.capacity[idx][l].max(1e-3);
+                    s.push_str(&format!("\n{name}: water {}, nitrogen {:.1} g/m2", pct(moist), soil.nitrogen[idx][l]));
+                }
+                if p.alive && p.root_zone.cells.iter().any(|&(c, _, _)| c == idx) {
+                    s.push_str(&format!("\nYour roots reach here (root-zone water share: {})", pct(w.player_root_share)));
+                }
+                s
+            })
+        }
         HoverTarget::None => None,
     });
     let show = info.is_some();

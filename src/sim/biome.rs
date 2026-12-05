@@ -115,6 +115,8 @@ pub struct RivalPool {
     pub deciduous_leaf_gene: (f32, f32),
     /// (gene, low, high): other genes drawn within a range.
     pub genes: &'static [(usize, f32, f32)],
+    /// Days of the year (inclusive) on which mature rivals scatter seed.
+    pub seed_doys: (u32, u32),
 }
 
 /// When an event can be forecast.
@@ -183,7 +185,7 @@ pub static WOODLAND: BiomeParams = BiomeParams {
         mineralization: 1.0,
         leaching: 1.0,
     },
-    rivals: RivalPool { evergreen_share: None, evergreen_leaf_gene: (0.0, 1.0), deciduous_leaf_gene: (0.0, 1.0), genes: &[] },
+    rivals: RivalPool { evergreen_share: None, evergreen_leaf_gene: (0.0, 1.0), deciduous_leaf_gene: (0.0, 1.0), genes: &[], seed_doys: (230, 250) },
     // Order matters: it keeps the woodland's random draws exactly as before biomes existed.
     events: &[
         rule(HazardKind::LateFrost, 85, 130),
@@ -235,6 +237,8 @@ pub static RAINFOREST: BiomeParams = BiomeParams {
         deciduous_leaf_gene: (0.05, 0.55),
         // Denser wood (more trees), bolder stomata.
         genes: &[(11, 0.35, 1.0), (10, 0.1, 0.8)],
+        // Seed falls early in the wet season, so seedlings have months of rain before the dry season.
+        seed_doys: (100, 120),
     },
     events: &[
         rule(HazardKind::DrySpell, 300, 170),

@@ -1,10 +1,12 @@
-//! Hovering and clicking things in the world: leaves, buds, rivals.
-//! Left click a node: wake / pinch its bud. Ctrl + left click: prune there.
+//! Hovering and clicking things in the world: leaves, buds, rivals, and in Below the soil
+//! and the neighbours' roots. Left click a node: wake / pinch its bud. Ctrl + left click: prune there.
 
+use super::below::{below_rivals, GroundCut};
 use super::camera::CameraRig;
 use super::ui::PointerOverUi;
 use super::{Layer, Phase, Sim, Toast};
 use crate::sim::plant::Bud;
+use crate::sim::soil::LAYER_DEPTH;
 use bevy::prelude::*;
 
 pub struct InteractPlugin;
@@ -22,6 +24,8 @@ pub enum HoverTarget {
     Leaf(usize),
     Node(usize),
     Rival(usize),
+    /// Below: a soil cell (x, z in the soil grid).
+    SoilCell(usize, usize),
 }
 
 #[derive(Resource, Default)]
@@ -37,16 +41,21 @@ fn pick(
     over_ui: Res<PointerOverUi>,
     phase: Res<Phase>,
     layer: Res<Layer>,
+    cut: Res<GroundCut>,
     mut hover: ResMut<Hover>,
 ) {
     hover.target = HoverTarget::None;
     let Ok(window) = windows.single() else { return };
     let Some(cursor) = window.cursor_position() else { return };
     hover.cursor = cursor;
-    if over_ui.0 || *phase != Phase::Playing || *layer == Layer::Below {
+    if over_ui.0 || *phase != Phase::Playing {
         return;
     }
     let Ok((cam, ct)) = cams.single() else { return };
+    if *layer == Layer::Below {
+        hover.target = pick_below(&sim, cam, ct, &cut, cursor);
+        return;
+    }
     let mut best = (14.0f32, HoverTarget::None);
     let w = &sim.0;
     for (i, ph) in w.player.living() {
@@ -80,6 +89,50 @@ fn pick(
         }
     }
     hover.target = best.1;
+}
+
+/// Below: a neighbour's root cluster under the cursor, else the soil cell the cursor points at
+/// (on the cut face, the cell seen in the cross-section).
+fn pick_below(sim: &Sim, cam: &Camera, ct: &GlobalTransform, cut: &GroundCut, cursor: Vec2) -> HoverTarget {
+    let w = &sim.0;
+    let mut best: Option<(f32, usize)> = None;
+    for i in below_rivals(w) {
+        let r = &w.rivals[i];
+        let depth = r.root_reach().1;
+        let c = Vec3::new(r.x, w.soil.ground_height(r.x, r.z) - depth * 0.5, r.z);
+        let Ok(v) = cam.world_to_viewport(ct, c) else { continue };
+        // How big the cluster is on screen: half its depth.
+        let reach = cam.world_to_viewport(ct, c + Vec3::Y * depth * 0.5).map(|e| e.distance(v)).unwrap_or(10.0);
+        let d = v.distance(cursor);
+        if d < reach.max(12.0) && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, i));
+        }
+    }
+    if let Some((_, i)) = best {
+        return HoverTarget::Rival(i);
+    }
+    let Ok(ray) = cam.viewport_to_world(ct, cursor) else { return HoverTarget::None };
+    let soil = &w.soil;
+    // The ground: hit the flat plane, then once more at the ground height found there.
+    let mut hit = None;
+    let mut y = 0.0;
+    for _ in 0..2 {
+        let Some(t) = ray.intersect_plane(Vec3::Y * y, InfinitePlane3d::new(Vec3::Y)) else { break };
+        let p = ray.get_point(t);
+        y = soil.ground_height(p.x, p.z);
+        hit = Some(p);
+    }
+    // On the cut-away side the ground is gone: the cursor is on the cut face.
+    if let (Some(p), Some((o, toward))) = (hit, cut.0) {
+        if cut.removes(p) {
+            let depth: f32 = LAYER_DEPTH.iter().sum();
+            hit = ray.intersect_plane(o, InfinitePlane3d::new(toward)).map(|t| ray.get_point(t)).filter(|q| {
+                let g = soil.ground_height(q.x, q.z);
+                q.y <= g + 0.02 && q.y >= g - depth - 0.02
+            });
+        }
+    }
+    hit.and_then(|p| soil.cell_at(p.x, p.z)).map(|(x, z)| HoverTarget::SoilCell(x, z)).unwrap_or(HoverTarget::None)
 }
 
 fn click(

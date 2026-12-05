@@ -87,6 +87,33 @@ pub struct Phytomer {
     pub pests: f32,
     /// Days this phytomer has carried no leaf on itself or above it.
     pub bare_days: f32,
+    /// Structural strain 0..1: how likely this joint is to snap in a moderate storm (branch
+    /// joints and the upper main stem; 0 elsewhere). Set by `refresh_geometry`.
+    #[serde(default)]
+    pub strain: f32,
+}
+
+/// What the player chose for the coming rest (winter or dry season): drop the leaves or keep them.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum RestPlan {
+    /// Follow the plant's own habit: short-lived leaves fall, long-lived ones stay.
+    #[default]
+    Auto,
+    /// Drop the leaves: take back part of their sugar and nitrogen, pay no leaf upkeep through the rest.
+    Drop,
+    /// Keep the leaves: they cost upkeep and risk frost or drought, but need not be rebuilt.
+    Keep,
+}
+
+/// Summary numbers for one branch (a phytomer and everything above it).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SubtreeStats {
+    pub nodes: usize,
+    pub leaves: usize,
+    /// Smoothed daily leaf balance minus the stem upkeep of the branch, g C per day.
+    pub net_daily: f32,
+    /// Chance (0..0.9) that the branch snaps at its base in a storm of strength 1.
+    pub storm_risk: f32,
 }
 
 impl Phytomer {
@@ -108,6 +135,19 @@ pub struct DayReport {
     pub n_got: f32,
     pub new_phytomers: u32,
     pub leaves_lost: u32,
+    /// Leaves harmed by frost tonight.
+    #[serde(default)]
+    pub frost_damaged: u32,
+    /// Of those, young (tender) leaves.
+    #[serde(default)]
+    pub frost_tender: u32,
+    /// Leaves lost today that frost had harmed.
+    #[serde(default)]
+    pub frost_lost: u32,
+}
+
+fn default_hardiness() -> f32 {
+    0.5
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -146,6 +186,13 @@ pub struct Plant {
     pub season_rest: SeasonRest,
     /// Sugar taken by aphids today, g C.
     pub pest_drain: f32,
+    /// Cold hardiness 0..1: rises on cool days and in the autumn rest, falls on warm growing days.
+    /// Hardened leaves survive much colder nights; young leaves stay tender.
+    #[serde(default = "default_hardiness")]
+    pub hardiness: f32,
+    /// The player's choice for the coming rest: drop or keep the leaves.
+    #[serde(default)]
+    pub rest_plan: RestPlan,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -179,6 +226,7 @@ impl Plant {
             starved: 0.0,
             pests: 0.0,
             bare_days: 0.0,
+            strain: 0.0,
         };
         let mut p = Self {
             dna,
@@ -200,6 +248,9 @@ impl Plant {
             rest: Rest::None,
             season_rest: SeasonRest::default(),
             pest_drain: 0.0,
+            // A seed that came through a winter starts half hardened; it adapts within days.
+            hardiness: 0.5,
+            rest_plan: RestPlan::Auto,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -290,6 +341,92 @@ impl Plant {
                 self.phytomers[p].area_above += a;
             }
         }
+        // Structural strain at the joints a storm can snap, for a moderate storm.
+        let height = self.height();
+        for i in 0..self.phytomers.len() {
+            let s = if !self.phytomers[i].dead && self.storm_joint(i, height) { self.branch_storm_risk(i, 0.7) } else { 0.0 };
+            self.phytomers[i].strain = s;
+        }
+    }
+
+    /// A joint a storm can snap: where a branch leaves its axis, or the top of the main axis.
+    /// Never the base. `height` is the plant's height (passed in so callers compute it once).
+    fn storm_joint(&self, i: usize, height: f32) -> bool {
+        let ph = &self.phytomers[i];
+        let Some(p) = ph.parent else { return false };
+        if i == 0 {
+            return false;
+        }
+        let joint = self.phytomers[p].order != ph.order;
+        let crown_top = ph.order == 0 && ph.base.y - self.origin.y > height * 0.7;
+        joint || crown_top
+    }
+
+    /// Chance (0..0.9) that phytomer `i` snaps at its base in a storm of `strength`: a long, heavy
+    /// limb (leaf area carried times length) on a thin stem is the one that goes.
+    pub fn branch_storm_risk(&self, i: usize, strength: f32) -> f32 {
+        let Some(ph) = self.phytomers.get(i) else { return 0.0 };
+        let lever = ph.area_above * 40.0 * (ph.length + 0.1);
+        let strength_of_stem = (ph.radius / 0.0015).powi(3);
+        (lever / strength_of_stem * strength).min(0.9)
+    }
+
+    /// Stats of the branch rooted at `root` (that phytomer and everything above it).
+    pub fn subtree_stats(&self, root: usize) -> SubtreeStats {
+        let mut s = SubtreeStats::default();
+        if root >= self.phytomers.len() || self.phytomers[root].dead {
+            return s;
+        }
+        let density = self.traits.wood_density;
+        let mut in_tree = vec![false; self.phytomers.len()];
+        in_tree[root] = true;
+        for i in root..self.phytomers.len() {
+            if i != root {
+                if let Some(p) = self.phytomers[i].parent {
+                    in_tree[i] = in_tree[p];
+                }
+            }
+            let ph = &self.phytomers[i];
+            if !in_tree[i] || ph.dead {
+                continue;
+            }
+            s.nodes += 1;
+            if let Some(l) = &ph.leaf {
+                s.leaves += 1;
+                s.net_daily += l.balance;
+            }
+            // Stem upkeep at 20 C, as in the daily step.
+            let rate = if ph.radius > 0.0015 * 2.0 { 0.0015 } else { 0.006 };
+            s.net_daily -= respiration(ph.stem_mass_c(density) * 0.25, 20.0, rate);
+        }
+        s.storm_risk = if self.storm_joint(root, self.height()) { self.branch_storm_risk(root, 1.0) } else { 0.0 };
+        s
+    }
+
+    /// Does the plant drop its leaves for the coming rest (the player's plan, or its habit on Auto)?
+    pub fn drops_leaves_for_rest(&self) -> bool {
+        match self.rest_plan {
+            RestPlan::Auto => self.traits.leaf_life < DECIDUOUS_BELOW,
+            RestPlan::Drop => true,
+            RestPlan::Keep => false,
+        }
+    }
+
+    /// Player action: Auto, then Drop, then Keep, then back to Auto.
+    pub fn cycle_rest_plan(&mut self) {
+        self.rest_plan = match self.rest_plan {
+            RestPlan::Auto => RestPlan::Drop,
+            RestPlan::Drop => RestPlan::Keep,
+            RestPlan::Keep => RestPlan::Auto,
+        };
+    }
+
+    pub fn rest_plan_label(&self) -> &'static str {
+        match self.rest_plan {
+            RestPlan::Auto => "Auto",
+            RestPlan::Drop => "Drop",
+            RestPlan::Keep => "Keep",
+        }
     }
 
     pub fn deposit_leaves(&self, field: &mut LightField) {
@@ -333,12 +470,22 @@ impl Plant {
     /// Phase 2: live through the day with the water and nitrogen the soil gave.
     /// `rest`: in the cold rest (after midsummer, once days shorten) and the dry rest
     /// (aestivation), tips set bud, growth stops and the plant stores sugar in its roots.
+    /// `temp` is the day's mean, `temp_min` the night's low (frost harms leaves by the night low).
     #[allow(clippy::too_many_arguments)]
-    pub fn step(&mut self, water_got: f32, n_got: f32, par: f32, temp: f32, rest: Rest, rng: &mut impl Rng, field: &LightField) {
+    pub fn step(&mut self, water_got: f32, n_got: f32, par: f32, temp: f32, temp_min: f32, rest: Rest, rng: &mut impl Rng, field: &LightField) {
         if !self.alive {
             return;
         }
         self.rest = rest;
+        // Cold hardening: cool days and the autumn rest harden the plant; warm growing days undo it.
+        if rest == Rest::Cold || temp < 10.0 {
+            self.hardiness = (self.hardiness + if temp < 5.0 { 0.04 } else { 0.025 }).min(1.0);
+        } else if rest == Rest::None && temp > 10.0 {
+            self.hardiness = (self.hardiness - 0.04).max(0.0);
+        }
+        let hardiness = self.hardiness;
+        // Leaves (by phytomer) that frost harmed tonight, to tell frost losses apart.
+        let mut frosted = vec![false; self.phytomers.len()];
         let short_days = rest != Rest::None;
         let mut rep = DayReport { water_demand: self.report.water_demand, water_got, n_got, ..Default::default() };
         self.litter = 0.0;
@@ -355,7 +502,8 @@ impl Plant {
 
         // 1. Leaves: earn, pay upkeep, age.
         let resist_ref = 2.5e-1;
-        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+        let seedling_phytomers = self.phytomers.len();
+        for (idx, ph) in self.phytomers.iter_mut().enumerate().filter(|(_, p)| !p.dead) {
             let hyd = 1.0 / (1.0 + ph.resist * resist_ref);
             if let Some(l) = &mut ph.leaf {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
@@ -380,33 +528,48 @@ impl Plant {
                 if l.water < 0.25 {
                     harm += 0.05 * (0.25 - l.water) / 0.25;
                 }
-                if temp < -2.0 {
-                    harm += 0.06;
+                // Frost, by tonight's low against the plant's hardiness; young leaves are tender,
+                // except a newly germinated seedling's first cotyledon leaf.
+                let newborn_cotyledon = idx == 0 && l.age < 10.0 && seedling_phytomers <= 2;
+                let tender = l.age < TENDER_LEAF_DAYS && !newborn_cotyledon;
+                let frost = frost_harm(hardiness, tender, temp_min);
+                if frost > 0.0 {
+                    harm += frost;
+                    frosted[idx] = true;
+                    rep.frost_damaged += 1;
+                    if tender {
+                        rep.frost_tender += 1;
+                    }
                 }
                 l.health = (l.health - harm + if harm == 0.0 { 0.01 } else { 0.0 }).clamp(0.0, 1.0);
             }
         }
-        // Drought-deciduous: a plant with short-lived leaves drops them through the dry season,
-        // taking back part of the sugar first (like autumn leaf fall). Long-lived leaves stay and
-        // the plant manages its water with stomata and roots.
-        if rest == Rest::Dry && self.traits.leaf_life < DECIDUOUS_BELOW {
+        // Leaf fall for the rest: a plant that drops its leaves (its habit, or the player's plan)
+        // sheds them through the autumn cold or the dry season, taking back part of the sugar
+        // first. A plant that keeps them pays their upkeep and manages its water with stomata and roots.
+        let leaf_fall = (rest == Rest::Cold && temp < 10.0) || rest == Rest::Dry;
+        let seedling_start = rest == Rest::Cold && self.phytomers.len() <= 2;
+        if leaf_fall && !seedling_start && self.drops_leaves_for_rest() {
             for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
                 if let Some(l) = &mut ph.leaf {
-                    if rng.random::<f32>() < DRY_LEAF_FALL_RATE {
-                        self.root_sugar += l.area * LEAF_COST_PER_M2 * 0.25;
-                        self.litter -= l.area * LEAF_COST_PER_M2 * 0.25; // the dropped leaf below counts its full cost
+                    if l.health > 0.02 && rng.random::<f32>() < DRY_LEAF_FALL_RATE {
+                        self.root_sugar += l.area * LEAF_COST_PER_M2 * 0.35;
+                        self.litter -= l.area * LEAF_COST_PER_M2 * 0.35; // the dropped leaf below counts its full cost
                         l.health = 0.0;
                     }
                 }
             }
         }
         // Drop dead leaves; take back half their nitrogen.
-        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+        for (idx, ph) in self.phytomers.iter_mut().enumerate().filter(|(_, p)| !p.dead) {
             if ph.leaf.as_ref().is_some_and(|l| l.health <= 0.02) {
                 let l = ph.leaf.take().unwrap();
                 self.n_pool += l.area * LEAF_N_PER_M2 * l.n_rel * 0.5;
                 self.litter += l.area * LEAF_COST_PER_M2;
                 rep.leaves_lost += 1;
+                if frosted[idx] {
+                    rep.frost_lost += 1;
+                }
             }
         }
 
@@ -761,6 +924,7 @@ impl Plant {
             starved: 0.0,
             pests: 0.0,
             bare_days: 0.0,
+            strain: 0.0,
         });
         let idx = self.phytomers.len() - 1;
         self.attach_leaf(idx, 0.15);
@@ -951,21 +1115,13 @@ impl Plant {
         let living = self.living().count();
         let cap = (living as f32 * 0.15) as usize;
         let mut candidates: Vec<(usize, f32)> = Vec::new();
-        for (i, ph) in self.living() {
-            if i == 0 || ph.parent.is_none() {
-                continue;
-            }
-            let p = ph.parent.unwrap();
+        let height = self.height();
+        for (i, _) in self.living() {
             // Only at joints where a branch leaves its axis, or the top of the main axis.
-            let joint = self.phytomers[p].order != ph.order;
-            let crown_top = ph.order == 0 && ph.base.y - self.origin.y > self.height() * 0.7;
-            if !joint && !crown_top {
+            if !self.storm_joint(i, height) {
                 continue;
             }
-            let lever = ph.area_above * 40.0 * (ph.length + 0.1);
-            let strength_of_stem = (ph.radius / 0.0015).powi(3);
-            let risk = (lever / strength_of_stem * strength).min(0.9);
-            candidates.push((i, risk));
+            candidates.push((i, self.branch_storm_risk(i, strength)));
         }
         candidates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         let mut rep = DayReport::default();
@@ -989,27 +1145,50 @@ impl Plant {
 
     /// Sugar the plant will need to get through winter dormancy (rough estimate), g C.
     pub fn winter_need(&self) -> f32 {
+        self.winter_need_for(self.drops_leaves_for_rest())
+    }
+
+    fn winter_need_for(&self, drops: bool) -> f32 {
         let density = self.traits.wood_density;
         let stems: f32 = self.living().map(|(_, p)| p.stem_mass_c(density) * 0.25).sum();
         // ~150 days at about a fifth of summer upkeep, plus a spring flush.
-        150.0 * (stems * 0.003 * 0.25 * 0.3 + self.root_mass * 0.012 * 0.5 * 0.3) + 0.5 + self.living().count() as f32 * 0.004
+        150.0 * (stems * 0.003 * 0.25 * 0.3 + self.root_mass * 0.012 * 0.5 * 0.3) + 0.5 + self.living().count() as f32 * 0.004 + self.kept_leaf_need(drops, 150.0, 0.1)
+    }
+
+    /// Extra sugar kept leaves cost through a rest of `days`, at `scale` of their summer upkeep
+    /// (net of what they still earn). Zero when the plant drops its leaves for the rest.
+    fn kept_leaf_need(&self, drops: bool, days: f32, scale: f32) -> f32 {
+        if drops {
+            return 0.0;
+        }
+        days * self.leaf_area() * LEAF_COST_PER_M2 * 0.018 * scale
     }
 
     /// Sugar the plant will need to get through a dry season of `days` at rest (rough estimate),
     /// g C. It is warm, so stems and roots keep breathing much faster than in winter, even slowed.
     pub fn aestivation_need(&self, days: f32) -> f32 {
+        self.aestivation_need_for(days, self.drops_leaves_for_rest())
+    }
+
+    fn aestivation_need_for(&self, days: f32, drops: bool) -> f32 {
         let density = self.traits.wood_density;
         let stems: f32 = self.living().map(|(_, p)| p.stem_mass_c(density) * 0.25).sum();
         // About 27 C: upkeep 1.6x that at 20 C, slowed by aestivation.
         let warm = respiration(1.0, 27.0, 1.0) * AESTIVATION_SLOWDOWN;
-        days * warm * (stems * 0.003 * 0.5 + self.root_mass * 0.012) * 0.5 + 0.5 + self.living().count() as f32 * 0.004
+        days * warm * (stems * 0.003 * 0.5 + self.root_mass * 0.012) * 0.5 + 0.5 + self.living().count() as f32 * 0.004 + self.kept_leaf_need(drops, days, 0.3 * warm)
     }
 
-    /// Sugar needed for the coming rest of this plant's biome: the winter or the dry season.
+    /// Sugar needed for the coming rest of this plant's biome: the winter or the dry season,
+    /// with the leaves dropped or kept as the rest plan says.
     pub fn rest_need(&self) -> f32 {
+        self.rest_need_for(self.drops_leaves_for_rest())
+    }
+
+    /// Sugar the coming rest would need if the plant dropped its leaves (`drops`) or kept them.
+    pub fn rest_need_for(&self, drops: bool) -> f32 {
         match self.season_rest.kind {
-            Rest::Dry => self.aestivation_need(self.season_rest.days),
-            _ => self.winter_need(),
+            Rest::Dry => self.aestivation_need_for(self.season_rest.days, drops),
+            _ => self.winter_need_for(drops),
         }
     }
 
@@ -1058,7 +1237,7 @@ mod tests {
             p.compute_demand(&soil, 1.0, 20.0);
             let w = p.water_demand;
             let n = p.n_demand;
-            p.step(w, n, 35.0, 20.0, Rest::None, &mut rng, &field);
+            p.step(w, n, 35.0, 20.0, 15.0, Rest::None, &mut rng, &field);
         }
         assert!(p.alive);
         assert!(p.living().count() > 5, "phytomers {}", p.living().count());
@@ -1077,8 +1256,140 @@ mod tests {
             p.compute_demand(&soil, 1.0, 20.0);
             let w = p.water_demand;
             let n = p.n_demand;
-            p.step(w, n, 0.0, 20.0, Rest::None, &mut rng, &field);
+            p.step(w, n, 0.0, 20.0, 15.0, Rest::None, &mut rng, &field);
         }
         assert!(!p.alive || p.leaf_count() == 0);
+    }
+
+    /// A plant grown `days` in mild sun, alone.
+    fn grown(days: u32) -> (Plant, LightField, Soil, rand_chacha::ChaCha8Rng) {
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(7);
+        let mut p = Plant::new(Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA"), Vec3::ZERO);
+        let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
+        let soil = Soil::generate(16, 16, 0.5, 1);
+        for _ in 0..days {
+            day(&mut p, &mut field, &soil, &mut rng, 20.0, 15.0, Rest::None);
+        }
+        (p, field, soil, rng)
+    }
+
+    fn day(p: &mut Plant, field: &mut LightField, soil: &Soil, rng: &mut rand_chacha::ChaCha8Rng, temp: f32, temp_min: f32, rest: Rest) {
+        field.clear();
+        p.refresh_geometry();
+        p.deposit_leaves(field);
+        p.update_light(field);
+        p.compute_demand(soil, 1.0, temp);
+        let (w, n) = (p.water_demand, p.n_demand);
+        p.step(w, n, 35.0, temp, temp_min, rest, rng, field);
+    }
+
+    #[test]
+    fn cool_days_harden_and_warm_days_undo_it() {
+        let (mut p, mut field, soil, mut rng) = grown(20);
+        assert_eq!(p.hardiness, 0.0, "warm growing days de-harden");
+        for _ in 0..30 {
+            day(&mut p, &mut field, &soil, &mut rng, 3.0, 0.0, Rest::Cold);
+        }
+        assert_eq!(p.hardiness, 1.0);
+        for _ in 0..30 {
+            day(&mut p, &mut field, &soil, &mut rng, 20.0, 12.0, Rest::None);
+        }
+        assert_eq!(p.hardiness, 0.0);
+    }
+
+    #[test]
+    fn late_frost_nips_tender_leaves_but_hardened_leaves_hold() {
+        let (p, field, soil, rng) = grown(70);
+        let young = p.living().filter_map(|(_, x)| x.leaf.as_ref()).filter(|l| l.age < TENDER_LEAF_DAYS).count();
+        let old = p.leaf_count() - young;
+        assert!(young > 0 && old > 0, "young {young} old {old}");
+        // The same plant on a -5 C night: once soft from warm days, once fully hardened.
+        let night = |hardiness: f32| {
+            let (mut p, mut field, mut rng) = (p.clone(), field.clone(), rng.clone());
+            p.hardiness = hardiness;
+            day(&mut p, &mut field, &soil, &mut rng, 6.0, -5.0, Rest::None);
+            p
+        };
+        let soft = night(0.0);
+        let hard = night(1.0);
+        assert!(soft.report.frost_tender > 0, "tender leaves nipped");
+        assert_eq!(soft.report.frost_damaged as usize, young + old, "soft adult leaves freeze too");
+        assert_eq!(hard.report.frost_damaged, hard.report.frost_tender, "hardened adult leaves hold");
+        assert!(hard.report.frost_tender > 0, "young leaves stay tender even on a hardened plant");
+        // Tender leaves take the sharpest harm.
+        // (Ages were counted up before the frost, so tender now means younger than the limit.)
+        let worst_young = soft.living().filter_map(|(_, x)| x.leaf.as_ref()).filter(|l| l.age < TENDER_LEAF_DAYS).map(|l| l.health).fold(1.0, f32::min);
+        let worst_old = soft.living().filter_map(|(_, x)| x.leaf.as_ref()).filter(|l| l.age >= TENDER_LEAF_DAYS).map(|l| l.health).fold(1.0, f32::min);
+        assert!(soft.report.frost_lost > 0 || worst_young < worst_old, "young {worst_young} old {worst_old}");
+        // A mild night harms nothing.
+        let mut calm = p.clone();
+        let (mut f2, mut r2) = (field.clone(), rng.clone());
+        day(&mut calm, &mut f2, &soil, &mut r2, 12.0, 4.0, Rest::None);
+        assert_eq!(calm.report.frost_damaged, 0);
+    }
+
+    #[test]
+    fn rest_plan_drop_sheds_and_keep_holds() {
+        let (p, field, soil, rng) = grown(60);
+        let leaves = p.leaf_count();
+        assert!(leaves > 4);
+        let rest = |plan: RestPlan, kind: Rest, temp: f32| {
+            let (mut p, mut field, mut rng) = (p.clone(), field.clone(), rng.clone());
+            p.rest_plan = plan;
+            p.root_sugar += 50.0;
+            let sugar = p.root_sugar;
+            for _ in 0..40 {
+                day(&mut p, &mut field, &soil, &mut rng, temp, temp - 5.0, kind);
+            }
+            (p.leaf_count(), p.root_sugar - sugar, p)
+        };
+        for (kind, temp) in [(Rest::Cold, 8.0), (Rest::Dry, 27.0)] {
+            let (dropped, _, pd) = rest(RestPlan::Drop, kind, temp);
+            let (kept, _, pk) = rest(RestPlan::Keep, kind, temp);
+            assert!(pd.alive && pk.alive);
+            assert!(dropped * 4 <= leaves, "{kind:?}: drop leaves {dropped} of {leaves}");
+            assert!(kept > dropped * 2 && kept * 2 > leaves, "{kind:?}: kept {kept} vs dropped {dropped} of {leaves}");
+        }
+        // The plan cycles, and keeping leaves needs more stored sugar than dropping them.
+        let mut q = p.clone();
+        assert_eq!(q.rest_plan_label(), "Auto");
+        q.cycle_rest_plan();
+        assert_eq!((q.rest_plan, q.rest_plan_label(), q.drops_leaves_for_rest()), (RestPlan::Drop, "Drop", true));
+        q.cycle_rest_plan();
+        assert_eq!((q.rest_plan, q.rest_plan_label(), q.drops_leaves_for_rest()), (RestPlan::Keep, "Keep", false));
+        q.cycle_rest_plan();
+        assert_eq!(q.rest_plan, RestPlan::Auto);
+        for kind in [Rest::Cold, Rest::Dry] {
+            q.season_rest = SeasonRest { kind, days: 90.0 };
+            assert!(q.rest_need_for(false) > q.rest_need_for(true), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn subtree_stats_and_storm_risk_make_sense() {
+        let (mut p, _, _, _) = grown(80);
+        let all = p.subtree_stats(0);
+        assert_eq!(all.nodes, p.living().count());
+        assert_eq!(all.leaves, p.leaf_count());
+        assert!(all.net_daily.is_finite());
+        assert_eq!(all.storm_risk, 0.0, "the base cannot snap in a storm");
+        // A side branch: part of the plant, with a storm risk that thicker wood lowers.
+        let height = p.height();
+        let branch = p.living().map(|(i, _)| i).filter(|&i| p.storm_joint(i, height)).max_by(|a, b| p.branch_storm_risk(*a, 1.0).partial_cmp(&p.branch_storm_risk(*b, 1.0)).unwrap());
+        let b = branch.expect("a storm joint");
+        let s = p.subtree_stats(b);
+        assert!(s.nodes >= 1 && s.nodes < all.nodes);
+        assert!((0.0..=0.9).contains(&s.storm_risk) && s.storm_risk > 0.0);
+        assert_eq!(p.branch_storm_risk(b, 0.0), 0.0);
+        assert!(p.branch_storm_risk(b, 2.0) >= p.branch_storm_risk(b, 1.0));
+        assert!(p.phytomers[b].strain > 0.0, "strain at a storm joint");
+        assert_eq!(p.phytomers[0].strain, 0.0, "never the base");
+        for ph in &p.phytomers {
+            assert!((0.0..=1.0).contains(&ph.strain));
+        }
+        let before = p.branch_storm_risk(b, 1.0);
+        p.phytomers[b].radius *= 2.0;
+        assert!(p.branch_storm_risk(b, 1.0) < before, "thicker stems hold");
+        assert_eq!(p.subtree_stats(9999).nodes, 0);
     }
 }

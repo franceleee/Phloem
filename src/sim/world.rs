@@ -9,7 +9,8 @@ use super::plant::Plant;
 use super::autopilot::AutopilotState;
 use super::rival::{species_name, Rival};
 use super::seeds::SeedSource;
-use super::soil::{share_uptake, Soil};
+use super::light::EXTINCTION_K;
+use super::soil::{share_uptake_detailed, RootZone, Soil, LAYERS};
 use bevy::math::Vec3;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -69,7 +70,54 @@ pub struct World {
     /// Developer switches (Gaea mode). Not saved.
     #[serde(skip)]
     pub gaea: super::gaea::Gaea,
+    /// Today: share (0..1) of the water drawn from the soil cells your roots reach that went to
+    /// your plant (1 when nobody else drinks there). Not saved; set every day.
+    #[serde(skip, default = "one")]
+    pub player_root_share: f32,
+    /// Today: rivals drinking from your root cells, (rival id, share 0..1 of the water drawn
+    /// there), largest first, only those above 1%. Not saved; set every day.
+    #[serde(skip)]
+    pub root_rivals: Vec<(u32, f32)>,
+    /// Today: rivals shading your plant, (rival id, shade 0..1), strongest first. Not saved.
+    #[serde(skip)]
+    pub shade_rivals: Vec<(u32, f32)>,
+    /// The first time a taller rival casts real shade on the plant, the game says so once.
+    #[serde(default)]
+    pub canopy_war_announced: bool,
+    /// Running totals for the current season, summed up in the log when it ends.
+    #[serde(default)]
+    pub season_stats: SeasonStats,
 }
+
+fn one() -> f32 {
+    1.0
+}
+
+/// What the player's plant did this season (reset when the season changes).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct SeasonStats {
+    /// False in saves from before season summaries: the next day starts counting.
+    pub started: bool,
+    /// Plant height when the season began, m.
+    pub start_height: f32,
+    /// Sugar earned minus upkeep paid this season, g C.
+    pub net_sugar: f32,
+    pub new_phytomers: u32,
+    pub branches_snapped: u32,
+    pub leaves_lost: u32,
+}
+
+impl SeasonStats {
+    fn begin(height: f32) -> Self {
+        SeasonStats { started: true, start_height: height, ..Default::default() }
+    }
+}
+
+/// Shade below this (0..1) is not worth naming a rival for.
+const SHADE_NOTE: f32 = 0.02;
+/// A rival this much shade (and taller than the plant) starts the canopy war.
+const CANOPY_WAR_SHADE: f32 = 0.25;
 
 impl World {
     /// A new woodland world.
@@ -113,10 +161,16 @@ impl World {
             autopilot_state: AutopilotState::default(),
             version: 0,
             hazards: Hazards::default(),
+            player_root_share: 1.0,
+            root_rivals: Vec::new(),
+            shade_rivals: Vec::new(),
+            canopy_war_announced: false,
+            season_stats: SeasonStats::default(),
         };
         w.populate();
         w.player.season_rest = biome.params().climate.rest;
         w.player.refresh_geometry();
+        w.season_stats = SeasonStats::begin(w.player.height());
         w.log(germination_text(&w.player_name));
         w
     }
@@ -157,6 +211,8 @@ impl World {
         let origin = self.player.origin;
         self.player = Plant::new(dna, origin);
         self.player.refresh_geometry();
+        self.season_stats = SeasonStats::begin(self.player.height());
+        self.canopy_war_announced = false;
         let name = name.trim();
         self.player_name = if name.is_empty() { DEFAULT_NAME.to_string() } else { name.to_string() };
         self.events.clear();
@@ -233,6 +289,9 @@ impl World {
         // Gaea: with seasons off, the day of the year stays put.
         self.climate.locked_doy = if self.gaea.seasons { None } else { Some(self.climate.locked_doy.unwrap_or_else(|| self.climate.day_of_year())) };
         let season_before = self.climate.season();
+        if !self.season_stats.started {
+            self.season_stats = SeasonStats::begin(self.player.height());
+        }
         self.climate.advance(&mut self.rng);
         let day = self.climate.day;
         let first_day = self.hazards.advance(day, &mut self.rng);
@@ -298,11 +357,13 @@ impl World {
             let r = &self.rivals[i];
             requests.push((r.root_zone.clone(), r.water_demand, r.n_demand, r.root_c));
         }
-        let got = share_uptake(&mut self.soil, &requests);
+        let detail = share_uptake_detailed(&mut self.soil, &requests);
+        let got: Vec<(f32, f32)> = detail.iter().map(|cells| cells.iter().fold((0.0, 0.0), |a, t| (a.0 + t.0, a.1 + t.1))).collect();
+        self.attribute_roots(&requests, &detail, &due);
 
         let was_alive = self.player.alive;
         let before = self.player.living().count();
-        self.player.step(got[0].0, got[0].1, c.par, c.temp, rest, &mut self.rng, &self.light);
+        self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }
@@ -311,12 +372,20 @@ impl World {
         if was_alive && !self.player.alive {
             self.log("Your plant has died.".into());
         }
+        if was_alive {
+            let r = &self.player.report;
+            let s = &mut self.season_stats;
+            s.net_sugar += r.gross - r.respiration;
+            s.new_phytomers += r.new_phytomers;
+            s.leaves_lost += r.leaves_lost;
+            self.frost_note(c.temp_min);
+        }
 
         for (k, &i) in due.iter().enumerate() {
             let dt = (day - self.rivals[i].last_update) as f32;
             let (wg, ng) = got[k + 1];
             let r = &mut self.rivals[i];
-            r.step(dt, wg, ng, c.par, c.temp, rest);
+            r.step(dt, wg, ng, c.par, c.temp, c.temp_min, rest);
             r.last_update = day;
             let (x, z, lit, dead) = (r.x, r.z, r.litter, !r.alive);
             self.return_litter(x, z, lit);
@@ -332,6 +401,7 @@ impl World {
         }
 
         self.event_effects(first_day);
+        self.update_shade_rivals();
         // Gaea: switched-off events end now.
         let off = |k: HazardKind, g: &super::gaea::Gaea| if k == HazardKind::Aphids { !g.pests } else { !g.weather_events };
         let g = self.gaea;
@@ -351,6 +421,11 @@ impl World {
         // Season change notes. The first dry season explains the plant's dry rest.
         let season = c.season();
         if season != season_before {
+            if self.player.alive && self.season_stats.started {
+                let text = self.season_summary(season_before.name());
+                self.log(text);
+            }
+            self.season_stats = SeasonStats::begin(self.player.height());
             let text = match season {
                 super::climate::Season::Dry => "Dry season begins. Rain will be rare for about three months: plants stop growing and rest on their stored sugar (aestivation) until the rains return; those with short-lived leaves drop them.".to_string(),
                 super::climate::Season::Wet => "Wet season begins: the rains are back, and plants wake and grow.".to_string(),
@@ -389,6 +464,7 @@ impl World {
         match h.kind {
             HazardKind::Storm => {
                 let broken = self.player.storm(h.strength, &mut self.rng);
+                self.season_stats.branches_snapped += broken as u32;
                 self.version += 1;
                 let msg = if broken == 0 {
                     "The storm passed. Your stems held.".to_string()
@@ -449,6 +525,119 @@ impl World {
         }
     }
 
+    /// Who drank from the soil the player's roots reach today. `requests[0]` is the player,
+    /// `requests[k + 1]` is `self.rivals[due[k]]`; `detail` is what each took per root-zone entry.
+    fn attribute_roots(&mut self, requests: &[(RootZone, f32, f32, f32)], detail: &[Vec<(f32, f32)>], due: &[usize]) {
+        self.root_rivals.clear();
+        self.player_root_share = 1.0;
+        let Some((own, _, _, _)) = requests.first() else { return };
+        let mut mine = vec![false; self.soil.nx * self.soil.nz * LAYERS];
+        for &(i, l, _) in &own.cells {
+            mine[i * LAYERS + l] = true;
+        }
+        let drawn: Vec<f32> = requests
+            .iter()
+            .zip(detail)
+            .map(|((zone, _, _, _), t)| zone.cells.iter().zip(t).filter(|((i, l, _), _)| mine[i * LAYERS + l]).map(|(_, w)| w.0).sum())
+            .collect();
+        let total: f32 = drawn.iter().sum();
+        if total <= 1e-9 {
+            return;
+        }
+        self.player_root_share = (drawn[0] / total).clamp(0.0, 1.0);
+        for (k, &i) in due.iter().enumerate() {
+            let share = drawn[k + 1] / total;
+            if share > 0.01 {
+                self.root_rivals.push((self.rivals[i].id, share));
+            }
+        }
+        self.root_rivals.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    }
+
+    /// Log frost damage to the player's leaves: always on a LateFrost event, otherwise at most
+    /// once every six days when young leaves were nipped or leaves were lost.
+    fn frost_note(&mut self, temp_min: f32) {
+        let r = self.player.report.clone();
+        if r.frost_tender == 0 && r.frost_lost == 0 {
+            return;
+        }
+        let day = self.climate.day;
+        let late_frost = self.hazards.current.as_ref().is_some_and(|h| h.kind == HazardKind::LateFrost);
+        if !late_frost && self.events.iter().rev().take_while(|e| e.day + 6 > day).any(|e| e.text.starts_with("Frost damaged")) {
+            return;
+        }
+        let young = if r.frost_tender > 0 { format!(" ({} tender)", r.frost_tender) } else { String::new() };
+        let lost = if r.frost_lost > 0 { format!("; {} fell", r.frost_lost) } else { String::new() };
+        let noun = if r.frost_damaged == 1 { "leaf" } else { "leaves" };
+        self.log(format!("Frost damaged {} {noun} at {:.0} C{young}{lost}.", r.frost_damaged, temp_min));
+    }
+
+    /// Which taller rivals shade the player's plant today, and the canopy-war warning the first
+    /// time one does so seriously. Cheap geometry: crown overlap overhead, or the crown's noon
+    /// shadow falling onto the plant from the south, scaled by how dense the crown is.
+    fn update_shade_rivals(&mut self) {
+        self.shade_rivals.clear();
+        if !self.player.alive {
+            return;
+        }
+        let p = &self.player;
+        let o = p.origin;
+        let ph = p.height();
+        // Reach of the plant's own canopy around its stem.
+        let pr = p.living().filter_map(|(_, x)| x.leaf.as_ref()).map(|l| ((l.pos.x - o.x).powi(2) + (l.pos.z - o.z).powi(2)).sqrt()).fold(0.15f32, f32::max);
+        let elev = self.climate.noon_elevation.clamp(0.2, 1.5);
+        for r in self.rivals.iter().filter(|r| r.alive && r.leaf_area > 0.0 && r.height > ph * 0.7) {
+            let reach = r.crown_r + pr;
+            let (dx, dz) = (r.x - o.x, r.z - o.z);
+            // Shadows fall north (toward -z) by how high the crown stands above the plant's middle.
+            let above = (r.height - r.crown_depth() * 0.5 - ph * 0.5).max(0.0);
+            let shift = above / elev.tan();
+            let overhead = (dx * dx + dz * dz).sqrt();
+            let shadow = (dx * dx + (dz - shift).powi(2)).sqrt();
+            let overlap = (1.0 - overhead.min(shadow) / reach).clamp(0.0, 1.0);
+            let shade = overlap * (1.0 - (-EXTINCTION_K * r.lai()).exp());
+            if shade > SHADE_NOTE {
+                self.shade_rivals.push((r.id, shade));
+            }
+        }
+        self.shade_rivals.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        self.shade_rivals.truncate(5);
+        if self.canopy_war_announced {
+            return;
+        }
+        let war = self.shade_rivals.iter().filter(|(_, s)| *s >= CANOPY_WAR_SHADE).find_map(|&(id, s)| self.rivals.iter().find(|r| r.id == id && r.height > ph + 0.5).map(|r| (r, s)));
+        if let Some((r, s)) = war {
+            let name = self.species.get(r.species as usize).map(|sp| sp.name.clone()).unwrap_or_default();
+            let text = format!(
+                "Canopy war: a {name} {} ({:.1} m tall, you are {:.1} m) is shading your plant, taking about {:.0}% of its light. Outgrow it, reach sideways into the light, or learn to live in its shade.",
+                r.form_name(),
+                r.height,
+                ph,
+                s * 100.0
+            );
+            self.canopy_war_announced = true;
+            self.log(text);
+        }
+    }
+
+    /// One line on what the plant did in the season that just ended.
+    fn season_summary(&self, season: &str) -> String {
+        let s = &self.season_stats;
+        let p = &self.player;
+        let mut text = format!(
+            "{season} summary: {:+.2} m tall, {:+.1} g net sugar, {} new phytomers, {} leaves lost",
+            p.height() - s.start_height,
+            s.net_sugar,
+            s.new_phytomers,
+            s.leaves_lost
+        );
+        if s.branches_snapped > 0 {
+            text += &format!(", {} branches snapped", s.branches_snapped);
+        }
+        text += &format!(", stores {:.1} / {:.1} g needed.", p.root_sugar + p.shoot_sugar(), p.rest_need());
+        text
+    }
+
     fn return_litter(&mut self, x: f32, z: f32, grams_c: f32) {
         if grams_c <= 0.0 {
             return;
@@ -459,10 +648,12 @@ impl World {
         }
     }
 
-    /// Late-summer seeding: healthy, mature rivals scatter seed; seedlings appear in the gaps.
+    /// Seeding (late summer in the woodland, the early wet season in the rainforest): healthy,
+    /// mature rivals scatter seed; seedlings appear in the gaps.
     fn reproduce(&mut self) {
         let doy = self.climate.day_of_year();
-        if !(230..=250).contains(&doy) {
+        let (from, to) = self.biome().params().rivals.seed_doys;
+        if !(from..=to).contains(&doy) {
             return;
         }
         let alive = self.rivals.iter().filter(|r| r.alive).count();
@@ -521,6 +712,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::plant::RestPlan;
 
     #[test]
     fn a_year_runs() {
@@ -711,6 +903,166 @@ mod tests {
         assert!(n0(&rain) < n0(&wood) * 0.5, "poor mineral strata");
         assert_eq!(rain.layer_names()[2], "Laterite");
         assert_eq!(wood.seed_offers(0), rain.seed_offers(0), "the seeds do not depend on the biome");
+    }
+
+    #[test]
+    fn season_summary_is_logged_when_the_season_changes() {
+        let mut w = World::new(17);
+        // The game starts in the last days of winter: spring comes within the week.
+        let mut summary = None;
+        for _ in 0..10 {
+            w.step_day();
+            if let Some(e) = w.events.iter().find(|e| e.text.contains("summary:")) {
+                summary = Some(e.text.clone());
+                break;
+            }
+        }
+        let text = summary.expect("a summary when spring begins");
+        assert!(text.starts_with("Winter summary:") && text.contains(" m tall") && text.contains("g needed."), "{text}");
+        assert!(!text.contains('\u{2014}'), "no em dashes");
+        let idx = w.events.iter().position(|e| e.text.contains("summary:")).unwrap();
+        assert_eq!(w.events[idx + 1].text, "Spring begins.", "the summary comes just before the new season");
+        assert_eq!(w.season_stats.new_phytomers, 0, "counting starts again with the new season");
+        assert!(w.season_stats.started && (w.season_stats.start_height - w.player.height()).abs() < 1e-6);
+        // A whole spring adds up.
+        while w.climate.season() == super::super::climate::Season::Spring {
+            w.step_day();
+        }
+        let spring = w.events.iter().find(|e| e.text.starts_with("Spring summary:")).expect("spring summary");
+        assert!(spring.text.contains("new phytomers"), "{}", spring.text);
+    }
+
+    #[test]
+    fn rest_plan_decides_leaf_fall_in_both_biomes() {
+        for biome in Biome::ALL {
+            let mut w = World::new_in(4, biome);
+            w.gaea.weather_events = false;
+            // To the weeks before the rest.
+            let before_rest = |w: &World| match biome {
+                Biome::Woodland => w.climate.day_of_year() == 230,
+                Biome::Rainforest => w.climate.days_to_dry_season() == Some(5),
+            };
+            while !before_rest(&w) {
+                w.step_day();
+            }
+            assert!(w.player.alive);
+            w.gaea_fill_sugar();
+            let leaves = w.player.leaf_count();
+            assert!(leaves > 5, "{biome:?}: {leaves} leaves");
+            let text = serde_json::to_string(&w).expect("save");
+            let run = |plan: RestPlan| {
+                let mut v: World = serde_json::from_str(&text).expect("load");
+                v.gaea.weather_events = false;
+                v.player.rest_plan = plan;
+                // Deep into the rest.
+                let deep = |v: &World| match biome {
+                    Biome::Woodland => v.climate.day_of_year() == 340,
+                    Biome::Rainforest => v.climate.dry_season && v.climate.season_progress() > 0.5,
+                };
+                while !deep(&v) {
+                    v.step_day();
+                }
+                assert!(v.player.alive, "{biome:?} {plan:?}");
+                v.player.leaf_count()
+            };
+            let dropped = run(RestPlan::Drop);
+            let kept = run(RestPlan::Keep);
+            assert!(dropped * 5 <= leaves, "{biome:?}: dropped down to {dropped} of {leaves}");
+            assert!(kept > dropped * 2 + 2, "{biome:?}: kept {kept}, dropped {dropped}, of {leaves}");
+        }
+    }
+
+    #[test]
+    fn rainforest_rivals_seed_in_the_wet_season() {
+        for (biome, window) in [(Biome::Rainforest, 100..=120u32), (Biome::Woodland, 230..=250)] {
+            let mut w = World::new_in(6, biome);
+            w.gaea.weather_events = false;
+            let mut seeded = Vec::new();
+            for _ in 0..365 {
+                w.step_day();
+                if w.events.iter().rev().take_while(|e| e.day == w.climate.day).any(|e| e.text.contains("rival seedlings sprouted")) {
+                    seeded.push(w.climate.day_of_year());
+                }
+            }
+            assert!(!seeded.is_empty(), "{biome:?} rivals seeded");
+            assert!(seeded.iter().all(|d| window.contains(d)), "{biome:?} seeded on {seeded:?}");
+        }
+    }
+
+    #[test]
+    fn root_and_shade_attribution() {
+        let mut w = World::new(23);
+        for _ in 0..60 {
+            w.step_day();
+        }
+        assert!((0.0..=1.0).contains(&w.player_root_share));
+        let total: f32 = w.root_rivals.iter().map(|r| r.1).sum::<f32>() + w.player_root_share;
+        assert!(total <= 1.0 + 1e-4, "shares of one pool: {total}");
+        assert!(w.root_rivals.windows(2).all(|p| p[0].1 >= p[1].1));
+        for (id, s) in w.root_rivals.iter().chain(&w.shade_rivals) {
+            assert!(w.rivals.iter().any(|r| r.id == *id && r.alive), "rival {id}");
+            assert!(*s > 0.0 && *s <= 1.0);
+        }
+        // A big tree standing over the plant: named as the shader, and the canopy war begins.
+        assert!(!w.canopy_war_announced || w.events.iter().any(|e| e.text.starts_with("Canopy war")));
+        w.canopy_war_announced = false;
+        let o = w.player.origin;
+        let k = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
+        let r = &mut w.rivals[k];
+        r.x = o.x + 0.2;
+        r.z = o.z;
+        r.height = w.player.height() + 4.0;
+        r.crown_r = 1.5;
+        r.leaf_area = 20.0;
+        let id = r.id;
+        w.update_shade_rivals();
+        assert_eq!(w.shade_rivals[0].0, id);
+        assert!(w.shade_rivals[0].1 >= CANOPY_WAR_SHADE);
+        assert!(w.canopy_war_announced);
+        let text = &w.events.last().unwrap().text;
+        assert!(text.starts_with("Canopy war:") && text.contains("tree") && !text.contains('\u{2014}'), "{text}");
+        // Only once.
+        let n = w.events.len();
+        w.update_shade_rivals();
+        assert_eq!(w.events.len(), n);
+    }
+
+    #[test]
+    fn a_save_from_before_0_0_17_loads_and_runs() {
+        let mut a = World::new(21);
+        a.autopilot = true;
+        for _ in 0..30 {
+            a.step_day();
+        }
+        // Take out every field added in 0.0.17.
+        let mut v = serde_json::to_value(&a).expect("save");
+        let o = v.as_object_mut().unwrap();
+        for k in ["canopy_war_announced", "season_stats"] {
+            assert!(o.remove(k).is_some(), "{k}");
+        }
+        assert!(v["autopilot_state"].as_object_mut().unwrap().remove("rest_plan_mode").is_some());
+        let player = v["player"].as_object_mut().unwrap();
+        for k in ["hardiness", "rest_plan"] {
+            assert!(player.remove(k).is_some(), "{k}");
+        }
+        let report = player["report"].as_object_mut().unwrap();
+        for k in ["frost_damaged", "frost_tender", "frost_lost"] {
+            assert!(report.remove(k).is_some(), "{k}");
+        }
+        for ph in player["phytomers"].as_array_mut().unwrap() {
+            assert!(ph.as_object_mut().unwrap().remove("strain").is_some());
+        }
+        let mut b: World = serde_json::from_value(v).expect("old save loads");
+        assert_eq!(b.player.rest_plan, RestPlan::Auto);
+        assert_eq!(b.player.hardiness, 0.5);
+        assert!(!b.season_stats.started && !b.canopy_war_announced);
+        for _ in 0..400 {
+            b.step_day();
+        }
+        assert!(b.season_stats.started);
+        assert!(b.player.height().is_finite() && b.player.root_sugar.is_finite());
+        assert!((0.0..=1.0).contains(&b.player.hardiness));
+        assert!(b.player.phytomers.iter().all(|p| p.strain.is_finite()));
     }
 
     #[test]

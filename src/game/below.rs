@@ -3,11 +3,12 @@
 //! root system drawn in it. Above is the plot as usual.
 
 use super::camera::CameraRig;
+use super::palette as pal;
 use super::scene::{build_mesh, lin, ramp, tri};
 use super::{DayTicked, MapMode, Phase, Sim};
 use crate::sim::plant::Plant;
 use crate::sim::soil::{LAYERS, LAYER_DEPTH};
-use crate::sim::world::{CELL, GRID};
+use crate::sim::world::{World, CELL, GRID};
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng};
 
@@ -273,8 +274,25 @@ fn root_system(seed: u64, o: Vec3, depth: f32, spread: f32, mass: f32) -> Vec<(V
     segs
 }
 
+/// The rivals whose roots Below draws (indices into `World::rivals`), nearest first: living
+/// neighbours whose roots come close to your stem, at most `MAX_RIVAL_ROOTS`.
+pub fn below_rivals(w: &World) -> Vec<usize> {
+    let o = w.player.origin;
+    let mut near: Vec<(f32, usize)> = w
+        .rivals
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.alive)
+        .map(|(i, r)| (((r.x - o.x).powi(2) + (r.z - o.z).powi(2)).sqrt(), i))
+        .filter(|&(d, i)| d < w.rivals[i].root_reach().0 + NEIGHBOUR_REACH)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().take(MAX_RIVAL_ROOTS).map(|(_, i)| i).collect()
+}
+
 /// Your roots in warm cream and brown; the roots of nearby rivals that reach into your zone in
-/// cool grey, so the competition underground can be seen.
+/// cool grey, and in rose those that drink from the soil your roots reach today, so the
+/// competition underground can be seen.
 fn roots_mesh(sim: &Sim) -> Mesh {
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
     let w = &sim.0;
@@ -283,16 +301,14 @@ fn roots_mesh(sim: &Sim) -> Mesh {
     if p.alive {
         sets.push((root_segments(p), Color::srgb(0.90, 0.84, 0.68), Color::srgb(0.55, 0.40, 0.26)));
     }
-    let mut near: Vec<(f32, &crate::sim::rival::Rival)> = w
-        .rivals
-        .iter()
-        .filter(|r| r.alive)
-        .map(|r| (((r.x - p.origin.x).powi(2) + (r.z - p.origin.z).powi(2)).sqrt(), r))
-        .filter(|(d, r)| *d < r.root_reach().0 + NEIGHBOUR_REACH)
-        .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, r) in near.into_iter().take(MAX_RIVAL_ROOTS) {
-        sets.push((rival_root_segments(r, w.soil.ground_height(r.x, r.z)), Color::srgb(0.70, 0.70, 0.74), Color::srgb(0.42, 0.42, 0.47)));
+    for i in below_rivals(w) {
+        let r = &w.rivals[i];
+        let segs = rival_root_segments(r, w.soil.ground_height(r.x, r.z));
+        if w.root_rivals.iter().any(|&(id, _)| id == r.id) {
+            sets.push((segs, pal::RIVAL_ROOT_COMPETING, pal::shade(pal::RIVAL_ROOT_COMPETING, 0.62)));
+        } else {
+            sets.push((segs, Color::srgb(0.70, 0.70, 0.74), Color::srgb(0.42, 0.42, 0.47)));
+        }
     }
     for (segs, young, old) in sets {
         for (a, b, r) in segs {

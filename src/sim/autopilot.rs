@@ -4,7 +4,7 @@
 
 use super::biome::Rest;
 use super::events::HazardKind;
-use super::plant::Bud;
+use super::plant::{Bud, RestPlan};
 use super::world::World;
 
 /// What the autopilot last chose, so it only logs a change, not every day.
@@ -12,7 +12,18 @@ use super::world::World;
 pub struct AutopilotState {
     stomata_mode: u8,
     roots_mode: u8,
+    /// Set when the autopilot chose to drop the leaves for the rest (so it knows to undo it).
+    #[serde(default)]
+    rest_plan_mode: u8,
 }
+
+const REST_PLAN_DROP: u8 = 1;
+/// Below this multiple of the rest's need, the autopilot drops the leaves for the rest.
+const REST_DROP_BELOW: f32 = 1.15;
+/// Above this multiple, it lets the plant follow its own habit again.
+const REST_AUTO_ABOVE: f32 = 2.0;
+/// Woodland: from this day of the year the autopilot plans for winter.
+const AUTUMN_PLAN_DOY: u32 = 235;
 
 const STOMATA_DRY: u8 = 1;
 const STOMATA_SHORT: u8 = 2;
@@ -91,6 +102,32 @@ impl World {
             if changed {
                 self.log(format!("Autopilot: {why}."));
             }
+        }
+
+        // Rest plan: before and during the rest, if the stores look thin for keeping the leaves
+        // through it, drop them; once the stores are comfortable, follow the plant's habit again.
+        let autumn = self.player.season_rest.kind == Rest::Cold && self.climate.day_of_year() >= AUTUMN_PLAN_DOY;
+        if self.climate.rest() != Rest::None || dry_soon || autumn {
+            let have = self.player.root_sugar;
+            let need = self.player.rest_need();
+            let rest_word = if self.player.season_rest.kind == Rest::Dry { "dry season" } else { "winter" };
+            if have < need * REST_DROP_BELOW && self.player.rest_plan != RestPlan::Drop && !self.player.drops_leaves_for_rest() {
+                self.player.rest_plan = RestPlan::Drop;
+                self.autopilot_state.rest_plan_mode = REST_PLAN_DROP;
+                self.log(format!(
+                    "Autopilot: rest plan Drop. Stores ({have:.1} g) are thin for keeping the leaves through the {rest_word} (about {need:.1} g needed), so they will fall and part of their sugar goes back to the roots."
+                ));
+            } else if have > self.player.rest_need_for(false) * REST_AUTO_ABOVE && self.player.rest_plan == RestPlan::Drop && self.autopilot_state.rest_plan_mode == REST_PLAN_DROP {
+                // Compared with what keeping the leaves would need, so the plan does not flip back.
+                self.player.rest_plan = RestPlan::Auto;
+                self.autopilot_state.rest_plan_mode = 0;
+                self.log(format!("Autopilot: rest plan Auto. Stores ({have:.1} g) are comfortable for the {rest_word}; the plant follows its own habit again."));
+            }
+        } else if self.player.rest_plan == RestPlan::Drop && self.autopilot_state.rest_plan_mode == REST_PLAN_DROP {
+            // Once the rest season is over, hand the leaf habit back to Auto for the next year.
+            self.player.rest_plan = RestPlan::Auto;
+            self.autopilot_state.rest_plan_mode = 0;
+            self.log("Autopilot: rest plan Auto for the new growing season.".to_string());
         }
 
         let growing = self.climate.rest() == Rest::None && self.climate.temp > 8.0;
@@ -204,6 +241,27 @@ mod tests {
             seen |= w2.events.iter().any(|e| e.text.starts_with("Autopilot:"));
         }
         assert!(seen);
+    }
+
+    #[test]
+    fn autopilot_drops_leaves_when_stores_are_thin_for_the_rest() {
+        let mut w = World::new(11);
+        w.player.rest_plan = RestPlan::Keep;
+        // Mid summer: no plan yet.
+        w.climate.day = 200 - 75;
+        w.player.root_sugar = 0.01;
+        w.autopilot_day();
+        assert_eq!(w.player.rest_plan, RestPlan::Keep);
+        // Late summer, before the winter: thin stores, so drop the leaves.
+        w.climate.day = AUTUMN_PLAN_DOY + 1 - 75;
+        w.autopilot_day();
+        assert_eq!(w.player.rest_plan, RestPlan::Drop);
+        assert!(w.events.last().unwrap().text.starts_with("Autopilot: rest plan Drop"));
+        // Comfortable again: back to the plant's own habit.
+        w.player.root_sugar = w.player.rest_need_for(false) * 3.0;
+        w.autopilot_day();
+        assert_eq!(w.player.rest_plan, RestPlan::Auto);
+        assert!(w.events.last().unwrap().text.starts_with("Autopilot: rest plan Auto"));
     }
 
     #[test]

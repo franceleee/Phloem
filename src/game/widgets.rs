@@ -74,6 +74,8 @@ pub enum Action {
     DeleteManual(usize),
     /// Seed screen: the biome a new game starts in (index into `Biome::ALL`).
     Biome(usize),
+    /// Left panel: cycle the plan for the coming rest (Auto, Drop, Keep).
+    RestPlan,
 }
 
 impl Action {
@@ -84,6 +86,7 @@ impl Action {
             Action::Speed(_) => "speed",
             Action::Home => "home",
             Action::Autopilot => "autopilot",
+            Action::RestPlan => "rest_plan",
             Action::Map(MapMode::Normal) => "map_normal",
             Action::Map(MapMode::Light) => "map_light",
             Action::Map(MapMode::Moisture) => "map_water",

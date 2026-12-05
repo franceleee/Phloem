@@ -169,6 +169,9 @@ fn half_width(shape: LeafShape, t: f32) -> f32 {
     }
 }
 
+/// Strain above which a stem shows it is overloaded.
+const STRAIN_SHOWN: f32 = 0.45;
+
 /// Points along the midrib where the blade outline is sampled.
 const LEAF_STEPS: [f32; 7] = [0.0, 0.12, 0.28, 0.45, 0.62, 0.80, 1.0];
 
@@ -231,7 +234,12 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
         // Young stems are green, then tan, then grey-brown bark with dark furrows.
         let woody = ((ph.radius - 0.0015) / 0.004).clamp(0.0, 1.0);
         let old = ((ph.radius - 0.006) / 0.012).clamp(0.0, 1.0);
-        let stem = pal::mix(pal::mix(pal::STEM_GREEN, pal::BARK_TAN, woody), pal::BARK_OLD, old);
+        let mut stem = pal::mix(pal::mix(pal::STEM_GREEN, pal::BARK_TAN, woody), pal::BARK_OLD, old);
+        // An overloaded limb, one a storm may snap, takes on a reddish tinge.
+        if ph.strain > STRAIN_SHOWN {
+            let t = ((ph.strain - STRAIN_SHOWN) / (1.0 - STRAIN_SHOWN)).clamp(0.0, 1.0);
+            stem = pal::mix(stem, pal::STEM_STRAIN, 0.2 + 0.4 * t);
+        }
         let ring = |center: Vec3, rad: f32, k: usize| {
             let t = k as f32 / 6.0 * std::f32::consts::TAU;
             center + (side * t.cos() + up2 * t.sin()) * rad
@@ -352,8 +360,21 @@ fn aphid_colony(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 
 }
 
 /// Woken buds glow gold, pinched buds are dark red, the growing tips are marked lightly.
-fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact::Hover>) {
+/// With Ctrl held over a node or leaf, the branch a prune there would cut is outlined.
+fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact::Hover>, keys: Res<ButtonInput<KeyCode>>) {
     let p = &sim.0.player;
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if let (true, super::interact::HoverTarget::Node(root) | super::interact::HoverTarget::Leaf(root)) = (ctrl, hover.target) {
+        if root != 0 {
+            for i in subtree(p, root) {
+                let ph = &p.phytomers[i];
+                gizmos.line(ph.base, ph.top(), pal::PRUNE_PREVIEW);
+            }
+            if let Some(ph) = p.phytomers.get(root) {
+                gizmos.sphere(Isometry3d::from_translation(ph.base), 0.008, pal::PRUNE_PREVIEW);
+            }
+        }
+    }
     for (i, ph) in p.living() {
         let pos = ph.top();
         let s = 0.006;
@@ -377,9 +398,52 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
     }
 }
 
+/// The living phytomers of the branch rooted at `root` (it and everything above it). Children
+/// always come after their parent in the list, as in `Plant::subtree_stats`.
+pub fn subtree(p: &Plant, root: usize) -> Vec<usize> {
+    let n = p.phytomers.len();
+    if root >= n || p.phytomers[root].dead {
+        return Vec::new();
+    }
+    let mut in_tree = vec![false; n];
+    in_tree[root] = true;
+    let mut out = vec![root];
+    for i in root + 1..n {
+        if let Some(parent) = p.phytomers[i].parent {
+            in_tree[i] = in_tree[parent];
+        }
+        if in_tree[i] && !p.phytomers[i].dead {
+            out.push(i);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod sway_tests {
     use super::*;
+
+    #[test]
+    fn prune_preview_matches_the_branch_stats() {
+        let mut p = Plant::new(crate::sim::dna::Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA"), Vec3::ZERO);
+        let mut field = crate::sim::light::LightField::new(16, 16, 0.5, 24, 0.25);
+        let soil = crate::sim::soil::Soil::generate(16, 16, 0.5, 1);
+        let mut rng = <rand_chacha::ChaCha8Rng as rand::SeedableRng>::seed_from_u64(7);
+        // The same days as the simulation's own plant tests.
+        for _ in 0..60 {
+            field.clear();
+            p.refresh_geometry();
+            p.deposit_leaves(&mut field);
+            p.update_light(&field);
+            p.compute_demand(&soil, 1.0, 20.0);
+            let (w, n) = (p.water_demand, p.n_demand);
+            p.step(w, n, 35.0, 20.0, 15.0, crate::sim::biome::Rest::None, &mut rng, &field);
+        }
+        assert!(p.living().count() > 3, "the test plant should have grown");
+        for (i, _) in p.living() {
+            assert_eq!(subtree(&p, i).len(), p.subtree_stats(i).nodes, "node {i}");
+        }
+    }
 
     #[test]
     fn breeze_is_small_and_bounded() {

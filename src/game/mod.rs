@@ -253,9 +253,18 @@ fn button_actions(
             Action::Layer(l) => *layer = l,
             Action::Home => home.0 = true,
             Action::Autopilot => sim.0.autopilot = !sim.0.autopilot,
+            Action::RestPlan => cycle_rest_plan(&mut sim),
             _ => {}
         }
     }
+}
+
+/// The Rest button and key: Auto, Drop, Keep. Touching a control yourself hands the plant back to you.
+fn cycle_rest_plan(sim: &mut Sim) {
+    let w = &mut sim.0;
+    w.player.cycle_rest_plan();
+    w.version += 1;
+    w.autopilot = false;
 }
 
 fn advance_clock(time: Res<Time>, phase: Res<Phase>, mut clock: ResMut<Clock>, mut sim: ResMut<Sim>, mut ticked: ResMut<DayTicked>) {
@@ -303,6 +312,9 @@ fn keyboard_controls(
     }
     if keys.just_pressed(KeyCode::KeyP) {
         sim.0.autopilot = !sim.0.autopilot;
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        cycle_rest_plan(&mut sim);
     }
     if keys.just_pressed(KeyCode::KeyG) {
         *layer = if *layer == Layer::Above { Layer::Below } else { Layer::Above };

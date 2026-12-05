@@ -60,6 +60,25 @@ pub const AESTIVATION_SLOWDOWN: f32 = 0.6;
 pub const DECIDUOUS_BELOW: f32 = 300.0;
 /// Share of the leaves a drought-deciduous plant drops each day of the dry season.
 pub const DRY_LEAF_FALL_RATE: f32 = 0.08;
+/// Leaves younger than this many days are tender: frost harms them at milder nights.
+pub const TENDER_LEAF_DAYS: f32 = 14.0;
+
+/// Night temperature (C) below which a leaf freezes. `hardiness` 0..1 is how far the plant has
+/// hardened to the cold (cool days and the autumn rest raise it, warm growing days lower it).
+/// Tender young leaves harden only a little.
+pub fn leaf_freeze_threshold(hardiness: f32, tender: bool) -> f32 {
+    let h = hardiness.clamp(0.0, 1.0);
+    if tender { -1.0 - 2.0 * h } else { -2.0 - 10.0 * h }
+}
+
+/// Health a leaf loses tonight at night minimum `temp_min` (0 when it does not freeze).
+pub fn frost_harm(hardiness: f32, tender: bool, temp_min: f32) -> f32 {
+    let t = leaf_freeze_threshold(hardiness, tender);
+    if temp_min >= t {
+        return 0.0;
+    }
+    if tender { ((t - temp_min) * 0.25).min(0.95) } else { ((t - temp_min) * 0.08).min(0.45) }
+}
 
 #[cfg(test)]
 mod tests {
@@ -77,6 +96,17 @@ mod tests {
         let open = (photosynthesis(0.01, 1.0, 40.0, 1.0, 1.0, 1.0, 22.0), transpiration(0.01, 1.0, 1.5, 1.0));
         let shut = (photosynthesis(0.01, 1.0, 40.0, 1.0, 1.0, 0.2, 22.0), transpiration(0.01, 0.2, 1.5, 1.0));
         assert!(shut.0 < open.0 && shut.1 < open.1);
+    }
+
+    #[test]
+    fn hardiness_lowers_the_freezing_point_tender_leaves_less() {
+        assert_eq!(leaf_freeze_threshold(0.0, false), -2.0);
+        assert_eq!(leaf_freeze_threshold(1.0, false), -12.0);
+        assert_eq!(leaf_freeze_threshold(1.0, true), -3.0);
+        assert_eq!(frost_harm(1.0, false, -8.0), 0.0, "a hardened leaf holds at -8 C");
+        assert!(frost_harm(1.0, true, -8.0) > 0.9, "a tender one is all but lost");
+        assert!(frost_harm(0.0, false, -8.0) <= 0.45);
+        assert_eq!(frost_harm(0.0, true, 0.0), 0.0);
     }
 
     #[test]

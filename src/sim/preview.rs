@@ -35,7 +35,7 @@ pub fn grow_preview(dna: &Dna, days: u32, biome: Biome) -> Plant {
         p.update_light(&field);
         p.compute_demand(&soil, vpd, temp);
         let (w, n) = (p.water_demand, p.n_demand);
-        p.step(w, n, par, temp, Rest::None, &mut rng, &field);
+        p.step(w, n, par, temp, temp - 5.0, Rest::None, &mut rng, &field);
     }
     p.refresh_geometry();
     p

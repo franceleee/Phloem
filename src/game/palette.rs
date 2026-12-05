@@ -110,6 +110,26 @@ pub const SNOW: Color = Color::srgb(0.96, 0.97, 1.0);
 /// Snow lying on the ground (a little blue in the shade of the scene).
 pub const SNOW_GROUND: Color = Color::srgb(0.90, 0.92, 0.95);
 
+// Signals on the plant and in the soil
+/// Ctrl+hover: the branch a prune would cut.
+pub const PRUNE_PREVIEW: Color = Color::srgb(0.96, 0.42, 0.30);
+/// Bark of an overloaded limb that may snap in a storm (blended in, never the whole colour).
+pub const STEM_STRAIN: Color = Color::srgb(0.66, 0.30, 0.22);
+/// Roots of a neighbour that drinks from the soil your roots reach.
+pub const RIVAL_ROOT_COMPETING: Color = Color::srgb(0.80, 0.52, 0.66);
+
+// Interface signals (HUD numbers and edges)
+/// A number in the plant's favour.
+pub const UI_GAIN: Color = Color::srgb(0.56, 0.86, 0.52);
+/// A number against the plant.
+pub const UI_LOSS: Color = Color::srgb(0.94, 0.52, 0.44);
+/// A store short of its need, or a hazard on the way.
+pub const UI_WARN: Color = Color::srgb(0.96, 0.76, 0.32);
+/// Good news: rain that helps.
+pub const UI_GOOD: Color = Color::srgb(0.48, 0.78, 0.92);
+/// The thin mark in a meter where stress begins.
+pub const UI_METER_MARK: Color = Color::srgba(0.94, 0.95, 0.97, 0.6);
+
 /// Straight blend between two colours in sRGB.
 pub fn mix(a: Color, b: Color, t: f32) -> Color {
     let a = a.to_srgba();
