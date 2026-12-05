@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.1: install instructions
+- Added INSTALL.md (Windows: Build Tools, rustup, drivers, optional CARGO_HOME, clone, `cargo run --release`, checks, updating, troubleshooting) and linked it from README.md.
+- Checked: documentation only; no code changed.
+
 ## 2026-12-05 [Claude], branch 0.0.1: playable base
 - Created the private repo franceleee/Phloem (default branch `itsura`, from the account default) and branch 0.0.1.
 - Wrote VISION.md (agreed design: cozy surface, 4X depth, player in detail and rivals in summary, pacing, look and sound, iGPU minimum spec, fair randomness, progression from survival to fungal diplomacy to lineage forks, lush first, biomes later), ROADMAP.md, README.md, this log.

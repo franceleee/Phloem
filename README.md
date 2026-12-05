@@ -4,6 +4,9 @@ A cozy-looking plant grand strategy game: you are one plant in a lush woodland e
 
 See [VISION.md](VISION.md) for the design, [ROADMAP.md](ROADMAP.md) for milestones and [WORKLOG.md](WORKLOG.md) for what changed.
 
+## Install
+Step-by-step instructions for Windows (tools, getting the code, building, troubleshooting): [INSTALL.md](INSTALL.md).
+
 ## Build and run
 - Rust (stable, 2024 edition) and Bevy 0.20.1.
 - `cargo run` to play (first build takes 15-20 minutes; later builds about 30 seconds).
