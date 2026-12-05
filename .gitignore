@@ -1,3 +1,7 @@
 /target
 /.install-dir
 *.pdb
+/saves
+phloem.log
+phloem-settings.txt
+phloem.running

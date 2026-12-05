@@ -1,6 +1,7 @@
 //! The diorama: ground slab with visible soil strata, rocks, sun, sky and seasons.
 
 use super::below::{Decor, GroundCut};
+use super::saves::WorldGen;
 use super::{Clock, DayTicked, MapMode, Sim};
 use crate::sim::climate::Season;
 use crate::sim::soil::{LAYERS, LAYER_DEPTH};
@@ -18,7 +19,7 @@ impl Plugin for ScenePlugin {
         app.insert_resource(ClearColor(Color::srgb(0.62, 0.76, 0.84)))
             .insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() })
             .add_systems(Startup, spawn_scene)
-            .add_systems(Update, (update_sun, update_ground, tint_ground_cover));
+            .add_systems(Update, (regen_scene.after(super::advance_clock), update_sun, update_ground.after(regen_scene), tint_ground_cover.after(regen_scene)));
     }
 }
 
@@ -102,12 +103,31 @@ fn spawn_scene(
     commands.spawn((Mesh3d(walls.clone()), MeshMaterial3d(vertex_mat.clone())));
     commands.insert_resource(GroundState { mode: *mode, cut: none, handle: top, walls });
 
-    // Ground cover: dense grass and fern tufts make the plot lush. Tufts avoid the player's clearing.
+    // Ground cover and rocks, placed from the soil (rebuilt when another world is loaded).
     let blade = meshes.add(tuft_mesh(false));
     let fern = meshes.add(tuft_mesh(true));
     let cover_mats: Vec<Handle<StandardMaterial>> = (0..4)
         .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
+    let rock_mesh = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
+    let rock_mat = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.54, 0.5), perceptual_roughness: 1.0, ..default() });
+    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat };
+    spawn_decor(&mut commands, w, &assets, &cover_mats);
+    commands.insert_resource(assets);
+    commands.insert_resource(GroundCover { mats: cover_mats });
+}
+
+#[derive(Resource)]
+struct DecorAssets {
+    blade: Handle<Mesh>,
+    fern: Handle<Mesh>,
+    rock_mesh: Handle<Mesh>,
+    rock_mat: Handle<StandardMaterial>,
+}
+
+/// Grass, fern tufts and rocks for a world. Tufts avoid the player's clearing.
+fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, cover_mats: &[Handle<StandardMaterial>]) {
+    let (blade, fern, rock_mesh, rock_mat) = (&a.blade, &a.fern, &a.rock_mesh, &a.rock_mat);
     let mut crng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x6A55);
     let po = w.player.origin;
     for z in 0..GRID {
@@ -139,11 +159,6 @@ fn spawn_scene(
             }
         }
     }
-    commands.insert_resource(GroundCover { mats: cover_mats });
-
-    // Rocks: low-poly boulders on rocky cells.
-    let rock_mesh = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
-    let rock_mat = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.54, 0.5), perceptual_roughness: 1.0, ..default() });
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0xA11CE);
     for z in 0..GRID {
         for x in 0..GRID {
@@ -164,6 +179,36 @@ fn spawn_scene(
             ));
         }
     }
+}
+
+/// Another world was loaded: new ground, walls, tufts and rocks, and the season's grass colour.
+#[allow(clippy::too_many_arguments)]
+fn regen_scene(
+    mut commands: Commands,
+    world_gen: Res<WorldGen>,
+    mut seen: Local<u64>,
+    sim: Res<Sim>,
+    assets: Option<Res<DecorAssets>>,
+    cover: Option<Res<GroundCover>>,
+    mut state: ResMut<GroundState>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    old: Query<Entity, With<Decor>>,
+    mut ticked: ResMut<DayTicked>,
+) {
+    if *seen == world_gen.0 {
+        return;
+    }
+    *seen = world_gen.0;
+    let (Some(assets), Some(cover)) = (assets, cover) else { return };
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    spawn_decor(&mut commands, &sim.0, &assets, &cover.mats);
+    if let Some(mut m) = meshes.get_mut(&state.walls) {
+        *m = walls_mesh(&sim, &state.cut);
+    }
+    state.cut = GroundCut(Some((Vec3::NAN, Vec3::NAN))); // differs from any real cut: forces the ground to rebuild
+    ticked.0 = true; // everything drawn per day (rivals, colours) refreshes once
 }
 
 /// Corner height: average of the cells touching a grid corner.

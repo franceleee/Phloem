@@ -21,7 +21,7 @@ Milestones are small enough to play and test after each one. Checked items are d
 - [x] Lush ground cover (grass and fern tufts)
 - [x] Smoke test (`phloem --smoke-test`): runs hidden, simulates, exits 0
 
-## 0.0.2: First contact (current)
+## 0.0.2: First contact
 From Franz's first play: he was lost on entering the game.
 - [x] Seed choice screen: three seeds from random DNA, a preview of each one's first season above and below ground, tendencies in plain words, Reroll, optional name. No species name or plant-type label for your plant
 - [x] Starts paused at the slowest speed, in the morning, looking at your plant
@@ -32,7 +32,12 @@ From Franz's first play: he was lost on entering the game.
 - [x] No console window; warnings, errors and crashes go to an anonymized phloem.log; a crash is mentioned at the next start
 - [x] "Treasury" renamed Stored sugar
 
-## 0.0.3: Feel and look
+## 0.0.3: Keeping your plant (current)
+- [x] Saving: each game is one file that saves itself (on closing, each new season, on planting) and on Save or Ctrl+S
+- [x] Continue (the latest game) and Load (every game) on the seed screen; unreadable files are shown, explained and left alone
+- [x] In-game Guide (F1 / H / button): every control, number and idea; tooltips come from it; tests keep it complete; What's new per version
+
+## 0.0.4: Feel and look
 - Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play
@@ -65,4 +70,3 @@ From Franz's first play: he was lost on entering the game.
 - Multiple biomes
 - Music system (generative arrangement of a human-made theme)
 - Vegetable Garden beginner mode with the Gardener NPC
-- Save and load

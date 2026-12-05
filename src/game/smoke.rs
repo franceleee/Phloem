@@ -25,6 +25,7 @@ struct SmokeState {
     frames: u32,
     frame_ms: Vec<f32>,
     started: Option<std::time::Instant>,
+    continued: bool,
 }
 
 const FRAMES: u32 = 400;
@@ -63,13 +64,22 @@ fn smoke_drive(
         choose.selected = Some(0);
     }
     if st.frames == 50 {
-        press.write(Pressed(Action::Plant));
+        // With --saves and a game already there: Continue it, like the player would.
+        st.continued = choose.can_continue();
+        press.write(Pressed(if st.continued { Action::Continue } else { Action::Plant }));
     }
     if st.frames < 90 {
         if st.frames == 86 {
             if *phase != Phase::Playing {
                 println!("SMOKE FAILED: the seed was not planted");
                 exit.write(AppExit::error());
+            }
+            if st.continued {
+                println!("SMOKE continued a saved game: day={} name={}", sim.0.climate.day, sim.0.player_name);
+                if sim.0.climate.day == 0 {
+                    println!("SMOKE FAILED: Continue did not load the saved game");
+                    exit.write(AppExit::error());
+                }
             }
             shot(&mut commands, "0b_start_paused_home");
         }
@@ -88,6 +98,13 @@ fn smoke_drive(
     }
     if st.frames == 270 {
         *layer = Layer::Above;
+    }
+    // The Guide once.
+    if st.frames == 360 || st.frames == 376 {
+        press.write(Pressed(Action::Guide));
+    }
+    if st.frames == 372 {
+        shot(&mut commands, "6_guide");
     }
     if st.frames > 100 {
         st.frame_ms.push(time.delta_secs() * 1000.0);

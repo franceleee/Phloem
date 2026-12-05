@@ -1,0 +1,19 @@
+# Phloem: rules for anyone changing the game (people and AIs)
+
+Read README.md, VISION.md, ROADMAP.md and WORKLOG.md first.
+
+## The Guide grows with the game
+The in-game Guide (src/game/guide_text.rs) explains every control, number and idea. Tooltips are taken from it, so the Guide and the controls never disagree.
+- Any change to what the player sees or how the game works updates the Guide **in the same change**: add an entry for a new control or idea, rewrite entries whose behaviour changed, remove entries for things that are gone.
+- Every version adds a line at the top of the "What's new" entry (a test fails if the version in Cargo.toml has no line).
+- New buttons use `gbutton(label, action)` and give their `Action` a Guide key in `Action::guide_key`; other tooltips use `guide_text::tip("key")`. Tests in src/game/guide.rs fail if a control has no entry or an entry is too long (tip 60 words, body 400).
+- Same language as the rest of the UI: plain words, short sentences, no jargon without an explanation.
+
+## UI
+Follow the design language of Franz's other apps (Lalim's DESIGN_GUIDE.md): real buttons, a tooltip on every control, no hint text on panels, square corners. See VISION.md section 11.
+
+## Saves
+Saved games (saves\ next to Phloem.exe) must keep loading. When a saved struct changes, give new fields a `#[serde(default)]` or raise `FORMAT` in src/game/saves.rs and convert old files. Never change or delete a save file the game cannot read; report it instead.
+
+## Checks before handing back
+`cargo build` (no warnings), `cargo test --lib`, and `phloem --smoke-test --shots DIR` (add `--saves DIR` twice in a row to test saving and Continue). Record the results in WORKLOG.md.

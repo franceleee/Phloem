@@ -1,0 +1,200 @@
+//! The Guide's text: one entry per control, number and idea in the game. Tooltips are taken
+//! from here (name on the first line, then the tip, then the key), so a control and its Guide
+//! entry never disagree. Rule (AGENTS.md): any change to what the player sees or how the game
+//! works updates these entries in the same change, and What's new gets a line per version.
+//! Tests in guide.rs check that every control has an entry and the word limits.
+
+pub struct Entry {
+    pub key: &'static str,
+    pub name: &'static str,
+    /// Shown in the tooltip and at the top of the entry. At most 60 words.
+    pub tip: &'static str,
+    /// More explanation, only in the Guide. At most 400 words.
+    pub body: &'static str,
+    /// Keyboard keys, if any.
+    pub keys: &'static str,
+    /// Where it sits in the Guide's list.
+    pub topic: Topic,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Topic {
+    Start,
+    Plant,
+    Controls,
+    View,
+    World,
+    Game,
+}
+
+impl Topic {
+    pub const ALL: [Topic; 6] = [Topic::Start, Topic::Plant, Topic::Controls, Topic::View, Topic::World, Topic::Game];
+    pub fn name(self) -> &'static str {
+        match self {
+            Topic::Start => "Start",
+            Topic::Plant => "Your plant",
+            Topic::Controls => "Caring for it",
+            Topic::View => "Looking around",
+            Topic::World => "The world",
+            Topic::Game => "Game",
+        }
+    }
+}
+
+const fn e(key: &'static str, name: &'static str, topic: Topic, tip: &'static str, body: &'static str, keys: &'static str) -> Entry {
+    Entry { key, name, tip, body, keys, topic }
+}
+
+pub const ENTRIES: &[Entry] = &[
+    // Start
+    e("getting_started", "Getting started", Topic::Start,
+        "You are one plant in a crowded woodland edge. Grow leaves for sugar, roots for water and nitrogen, and store enough sugar to get through winter.",
+        "Pick a seed, then press Play (or Space). Watch the three meters on the left: Water, Sugar and Nitrogen. When one runs low, act: close the stomata in a heat wave, favour roots when nitrogen or water is short, favour shoots when the leaves sit in shade. Wake buds in good light to branch toward the sun, and prune branches that cost more than they earn. If you would rather watch, turn on the Autopilot; it explains every choice in the log.",
+        "Space plays and pauses"),
+    e("choose_seed", "Seeds", Topic::Start,
+        "Click a seed to choose it. Each seed's DNA gives it tendencies; what it becomes depends on them and on your choices.",
+        "Three seeds are offered, each from random DNA. Your plant has no species and no fixed form: it can grow into something low and bushy, tall and leggy, or anything between. Reroll offers three new seeds. Plant puts the chosen one in the ground; the game then starts paused at the slowest speed.",
+        "Enter plants the chosen seed"),
+    e("preview", "Preview", Topic::Start,
+        "Roughly how a seed grows in one season, alone in good weather, above and below ground. In the game, shade, dry spells, rivals and your choices change it.",
+        "The three previews share one scale, so their sizes can be compared. The brown part is the soil with the roots.",
+        ""),
+    e("tendencies", "Tendencies", Topic::Start,
+        "How a seed tends to grow, from its DNA: growth, leaves, branching, roots, thirst, wood, leaf life, shade response and leaf power.",
+        "Growth: compact or leggy stems. Leaves: small or large. Branching: one leader or bushy. Roots: shoots first or roots first. Thirst: bold plants keep their stomata open longer, cautious ones close early. Wood: soft and quick or dense and strong (stronger stems hold in storms). Leaf life: short-lived leaves are cheap and replaced often, long-lived ones last. In shade: stays put or stretches toward light. Leaf power: how much sugar a leaf makes in full light.",
+        ""),
+    e("name", "Name", Topic::Start,
+        "What your plant is called. Type to change it. Left empty, it is called Your plant.",
+        "The name shows on the left panel, over your plant, and in the list of saved games.",
+        ""),
+    e("reroll", "Reroll", Topic::Start, "Three new seeds to choose from.", "", ""),
+    e("plant", "Plant", Topic::Start,
+        "Puts the chosen seed in the ground. The game starts paused at the slowest speed.",
+        "Planting starts a new game with its own save. Your earlier games stay in Load.",
+        "Enter"),
+    // Plant
+    e("height", "Height", Topic::Plant, "How tall your plant stands, from the ground to its highest tip.", "", ""),
+    e("leaves", "Leaves", Topic::Plant, "How many leaves your plant carries.", "", ""),
+    e("leaf_area", "Leaf area", Topic::Plant, "The total surface of all leaves. More area catches more light.", "", ""),
+    e("sugar_today", "Sugar today", Topic::Plant, "Sugar the leaves made today from light, in grams of carbon.", "", ""),
+    e("upkeep", "Upkeep", Topic::Plant,
+        "Sugar burned today to keep leaves, stems and roots alive.",
+        "Upkeep grows with the plant. Old woody stems breathe little; leaves and fine roots cost the most. Cold days cost less.",
+        ""),
+    e("root_mass", "Root mass", Topic::Plant,
+        "The mass of fine roots. More roots take up more water and nitrogen.",
+        "Roots grow from stored sugar, toward a size set by the leaves they must supply, your seed's own balance and the Roots slider. See them in Below.",
+        ""),
+    e("stored_sugar", "Stored sugar", Topic::Plant,
+        "Sugar and starch kept in the roots. It carries the plant through nights, dry days and winter, and pushes out new growth in spring.",
+        "In autumn the plant fills its store for winter. If the store looks too thin, the log warns you while there is still time: pruning bare or shaded branches cuts upkeep.",
+        ""),
+    e("nitrogen", "Nitrogen", Topic::Plant,
+        "Nitrogen held in the plant, in milligrams. Leaves need it to make sugar; without it they turn yellow.",
+        "Roots take nitrogen from the soil. When it runs short, favour roots.",
+        ""),
+    e("water_meter", "Water meter", Topic::Plant,
+        "How well the roots keep up with what the leaves lose. Low: the leaves droop and the stomata close.",
+        "", ""),
+    e("sugar_meter", "Sugar meter", Topic::Plant,
+        "Sugar in stems and roots compared to the plant's size. Low: growth slows and branches may be shed.",
+        "", ""),
+    e("nitrogen_meter", "Nitrogen meter", Topic::Plant,
+        "Nitrogen compared to what the leaves need. Low: the leaves turn yellow and earn less.",
+        "", ""),
+    e("health_colours", "Reading the plant", Topic::Plant,
+        "The plant itself shows how it is: drooping leaves are short of water, yellow ones short of nitrogen or old, pale ones shaded, lime ones young.",
+        "Hover a leaf for its light, water, health and what it earns. Hover a node for its bud.",
+        ""),
+    // Controls
+    e("stomata", "Stomata", Topic::Controls,
+        "How far the pores in the leaves open. Open: more sugar, more water lost. Closed: saves water, earns less.",
+        "The stomata also close by themselves when water runs short, so you rarely need to touch them. Close them by hand before a heat wave or dry spell. Drag the bar or use the keys.",
+        "[ closes, ] opens"),
+    e("roots_slider", "Roots", Topic::Controls,
+        "Where new growth goes. Left: shoots and leaves. Right: roots. The middle is your seed's own balance.",
+        "Favour roots when water or nitrogen run short; favour shoots when the leaves are shaded. Drag the bar or use the keys.",
+        "; shoots, ' roots"),
+    e("buds", "Buds", Topic::Controls,
+        "Click a node to wake its bud (it grows as soon as sugar allows), again to pinch it (it stays dormant), again to release it.",
+        "Woken buds show gold, pinched ones dark red. Wake buds in good light to branch toward the sun.",
+        "Click a node"),
+    e("pruning", "Pruning", Topic::Controls,
+        "Ctrl+click a node to cut it and everything above it. The buds just below the cut wake up.",
+        "Prune branches that cost more sugar than they earn, long limbs before a storm, and shoots with aphids. Every cut feeds regrowth, so prune with care.",
+        "Ctrl+click a node"),
+    e("autopilot", "Autopilot", Topic::Controls,
+        "The autopilot makes your plant's daily choices: stomata, roots or shoots, buds and pruning. Each choice and its reason goes in the log.",
+        "Touching a control yourself turns it off. It stays on next time if you leave it on. It plays safe: its plants grow a little less tall than a careful player's.",
+        "P"),
+    // View
+    e("play", "Play", Topic::View, "Starts and pauses time. Green while time runs.", "The game always starts paused.", "Space"),
+    e("speed", "Speed", Topic::View,
+        "How fast days pass. Speed 1 is the slowest: a day takes 4 seconds. Speed 5 takes less than half a second.",
+        "Speeds: 1 = 4 s, 2 = 3 s, 3 = 2 s, 4 = 1 s, 5 = 0.4 s per day. Choosing a speed also starts time.",
+        "1 to 5"),
+    e("home", "Home", Topic::View,
+        "Takes the view back to your plant, at the starting zoom and angle, and follows it again.",
+        "F also follows your plant, but keeps your zoom and angle.",
+        "Home"),
+    e("camera", "Moving the view", Topic::View,
+        "Q and E or right-drag rotate, the wheel zooms, WASD or middle-drag pans, F follows your plant.",
+        "Plants standing between you and your own plant are hidden so they never block it.",
+        "Q E, W A S D, F, wheel"),
+    e("marker", "Plant marker", Topic::View,
+        "A green ring and your plant's name show where it is. They fade when you zoom in close.",
+        "", ""),
+    e("above", "Above", Topic::View, "The plot above ground: your plant's shoot and leaves, and the plants around it.", "", "G switches Above and Below"),
+    e("below", "Below", Topic::View,
+        "Cuts the near half of the plot away to show the soil and your roots.",
+        "The soil has four layers. The map views colour each layer by its water or nitrogen. Roots are half of a plant's life: they take up water and nitrogen and hold the stored sugar.",
+        "G switches Above and Below"),
+    e("map_normal", "Normal", Topic::View, "The plot as it looks.", "", "Tab cycles the map views"),
+    e("map_light", "Light", Topic::View, "Shows how much sunlight reaches the ground: dark purple is deep shade, yellow full sun.", "", "L"),
+    e("map_water", "Water", Topic::View, "Shows how moist the soil is: brown is dry, blue wet.", "", "M"),
+    e("map_nitrogen", "Nitrogen", Topic::View, "Shows how rich the soil is in nitrogen: pale is poor, deep green rich.", "", "N"),
+    e("guide", "Guide", Topic::View, "Opens and closes this Guide: every control, number and idea in the game, by topic.", "It grows with the game: each new version adds and updates its entries, and What's new says what changed. On the seed screen, use F1 (H types into the name).", "F1 or H, Esc closes"),
+    // World
+    e("weather", "Weather events", Topic::World,
+        "Dry spells, heat waves, late frosts, storms, aphids and soaking rain. Each is forecast in the log a few days ahead, with what helps.",
+        "Damage is capped: no event kills your plant outright. How much it hurts depends on your choices: roots, stomata, stem thickness, pruning and stored sugar. Some events help: soaking rain, or a storm that topples the rival shading you.",
+        ""),
+    e("seasons", "Seasons", Topic::World,
+        "Spring flush, summer growth, autumn storage, winter rest. In autumn the plant sets buds and fills its store; in winter it rests.",
+        "", ""),
+    e("rivals", "Other plants", Topic::World,
+        "The plants around you follow the same rules: they compete for light, water and nitrogen, seed into gaps and die. Hover one for its details.",
+        "", ""),
+    e("log", "Event log", Topic::World, "The latest things that happened, newest first: weather, forecasts, the autopilot's choices.", "", ""),
+    // Game
+    e("save", "Save", Topic::Game,
+        "Saves this game now. It also saves by itself when you close the game and at the start of each season.",
+        "Each game is one file in the saves folder next to Phloem.exe. Deleting a file there removes that game from Load.",
+        "Ctrl+S"),
+    e("continue", "Continue", Topic::Game, "Opens the game you played last, paused, where you left it.", "", ""),
+    e("load", "Load", Topic::Game,
+        "Shows all your games. Click one to continue it.",
+        "Each line shows the plant's name, its year and season, and when it was last played. A file that cannot be read is greyed out, with the reason in its tooltip; it is never changed.",
+        ""),
+    e("files", "Log file", Topic::Game,
+        "Problems and crashes are written to phloem.log next to Phloem.exe, with your user and folder names removed.",
+        "If the game ever closes unexpectedly, the next game says so in the event log.",
+        ""),
+    e("whats_new", "What's new", Topic::Game,
+        "What changed in each version.",
+        "0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
+        ""),
+];
+
+pub fn entry(key: &str) -> Option<&'static Entry> {
+    ENTRIES.iter().find(|e| e.key == key)
+}
+
+/// The tooltip for a control: its name, its tip, and its key.
+pub fn tip(key: &str) -> String {
+    match entry(key) {
+        Some(e) if e.keys.is_empty() => format!("{}\n{}", e.name, e.tip),
+        Some(e) => format!("{}\n{}\nKey: {}", e.name, e.tip, e.keys),
+        None => key.to_string(),
+    }
+}

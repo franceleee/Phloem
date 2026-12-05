@@ -3,10 +3,13 @@
 mod below;
 mod camera;
 mod choose;
+mod guide;
+pub mod guide_text;
 mod interact;
 mod marker;
 mod plant_render;
 mod rival_render;
+mod saves;
 mod scene;
 mod smoke;
 mod ui;
@@ -21,7 +24,7 @@ use bevy::window::{PresentMode, WindowPosition, WindowResolution};
 
 pub enum RunMode {
     Play,
-    Smoke { shots: Option<String> },
+    Smoke { shots: Option<String>, saves: Option<String> },
     Headless { days: u32, autopilot: bool },
 }
 
@@ -126,7 +129,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
     if let RunMode::Headless { days, autopilot } = mode {
         return headless(days, seed, autopilot);
     }
-    let shots = if let RunMode::Smoke { shots } = &mode { shots.clone() } else { None };
+    let (shots, smoke_saves) = if let RunMode::Smoke { shots, saves } = &mode { (shots.clone(), saves.clone()) } else { (None, None) };
     let smoke = matches!(mode, RunMode::Smoke { .. });
     let mut window = Window {
         title: "Phloem".into(),
@@ -162,6 +165,8 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         .init_resource::<DayTicked>()
         .init_resource::<Toast>()
         .init_resource::<HomeRequest>()
+        // Saved games live next to Phloem.exe; the smoke test saves only into a folder it is given.
+        .insert_resource(saves::SaveDir(if smoke { smoke_saves.map(std::path::PathBuf::from) } else { files::exe_dir().map(|d| d.join("saves")) }))
         .add_plugins((
             widgets::WidgetsPlugin,
             camera::CameraPlugin,
@@ -173,6 +178,8 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             interact::InteractPlugin,
             choose::ChoosePlugin,
             marker::MarkerPlugin,
+            guide::GuidePlugin,
+            saves::SavesPlugin,
         ))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {

@@ -12,7 +12,7 @@ pub struct RivalRenderPlugin;
 
 impl Plugin for RivalRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_rival_assets).add_systems(Update, (sync_rivals, cutaway.after(sync_rivals)));
+        app.add_systems(Startup, setup_rival_assets).add_systems(Update, (regen_rivals, sync_rivals.after(regen_rivals), cutaway.after(sync_rivals)));
     }
 }
 
@@ -33,6 +33,19 @@ struct RivalAssets {
 #[derive(Component)]
 #[allow(dead_code)] // the rival id, kept for picking and debugging
 pub struct RivalVisual(pub u32);
+
+/// Another world was loaded: drop every rival drawn for the old one.
+fn regen_rivals(mut commands: Commands, world_gen: Res<super::saves::WorldGen>, mut seen: Local<u64>, mut assets: ResMut<RivalAssets>) {
+    if *seen == world_gen.0 {
+        return;
+    }
+    *seen = world_gen.0;
+    for (_, (ce, te)) in assets.shown.drain() {
+        commands.entity(ce).despawn();
+        commands.entity(te).despawn();
+    }
+    assets.first = true;
+}
 
 fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let crown = meshes.add(Sphere::new(1.0).mesh().ico(1).expect("icosphere"));

@@ -5,7 +5,9 @@
 use super::below::root_segments;
 use super::plant_render::species_green;
 use super::widgets::*;
-use super::{Clock, CrashNote, HomeRequest, Phase, Sim, DAY_SECONDS, MORNING};
+use super::saves::{self, CurrentGame, Listed, SaveDir, WorldGen};
+use super::{Clock, CrashNote, HomeRequest, Phase, Sim, Toast, DAY_SECONDS, MORNING};
+use crate::files;
 use crate::sim::dna::Dna;
 use crate::sim::plant::Plant;
 use crate::sim::preview::{grow_preview, PREVIEW_DAYS};
@@ -19,7 +21,7 @@ pub struct ChoosePlugin;
 
 impl Plugin for ChoosePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(Update, (rebuild, card_clicks, card_looks, type_name, actions, plant_button));
+        app.add_systems(Startup, setup).add_systems(Update, (rebuild, card_clicks, card_looks, type_name, actions, plant_button, menu_buttons));
     }
 }
 
@@ -32,6 +34,10 @@ pub struct ChooseState {
     pub selected: Option<usize>,
     pub name: String,
     dirty: bool,
+    /// Showing the list of saved games instead of the seeds.
+    loading: bool,
+    games: Vec<Listed>,
+    error: Option<String>,
 }
 
 #[derive(Component)]
@@ -48,10 +54,22 @@ const PREVIEW_H: f32 = 190.0;
 /// Share of the preview box above the ground line.
 const ABOVE_SHARE: f32 = 0.66;
 
-fn setup(mut commands: Commands, sim: Res<Sim>) {
+fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = sim.0.seed_offers(0);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS)).collect();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, name: String::new(), dirty: true });
+    let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, name: String::new(), dirty: true, loading: false, games, error: None });
+}
+
+impl ChooseState {
+    /// There is a saved game Continue would open.
+    pub fn can_continue(&self) -> bool {
+        self.games.iter().any(|g| matches!(g, Listed::Game(_)))
+    }
+}
+
+fn game_label(h: &saves::SaveHead) -> String {
+    format!("{}   Year {}, {}   {}", h.name, h.year, h.season, saves::ago(h.saved_at))
 }
 
 fn word(t: &crate::sim::dna::Tendency) -> &'static str {
@@ -86,7 +104,8 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
     }
     let scale = (PREVIEW_H * ABOVE_SHARE * 0.9 / up).min(PREVIEW_H * (1.0 - ABOVE_SHARE) * 0.9 / down).min(PREVIEW_W * 0.45 / wide);
 
-    let name_tip = format!("Name\nWhat your plant is called. Type to change it. Left empty, it is called {DEFAULT_NAME}.");
+    let name_tip = super::guide_text::tip("name");
+    let _ = DEFAULT_NAME;
     commands
         .spawn((
             Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), bottom: px(0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
@@ -103,6 +122,10 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                 BorderColor::all(PANEL_EDGE),
             ))
             .with_children(|panel| {
+                if st.loading {
+                    spawn_games(panel, &st);
+                    return;
+                }
                 panel.spawn((Text::new("Choose your seed"), font(TYPE_FIGURE), TextColor(TEXT)));
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
                     for (i, dna) in st.offers.iter().enumerate() {
@@ -120,16 +143,51 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                         children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), NameText)],
                     ));
                     row.spawn(Node { flex_grow: 1.0, ..default() });
-                    row.spawn(button("Reroll", Action::Reroll, "Reroll\nThree new seeds to choose from."));
-                    row.spawn(button("Plant", Action::Plant, ""));
+                    row.spawn(gbutton("Guide", Action::Guide));
+                    row.spawn(gbutton("Continue", Action::Continue));
+                    row.spawn(gbutton("Load", Action::Load));
+                    row.spawn(Node { width: px(12), ..default() });
+                    row.spawn(gbutton("Reroll", Action::Reroll));
+                    row.spawn(gbutton("Plant", Action::Plant));
                 });
             });
         });
 }
 
+/// The Load view: every saved game, newest first. Unreadable files are shown greyed out with the
+/// reason in their tooltip, and are never changed.
+fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
+    panel.spawn((Text::new("Your games"), font(TYPE_FIGURE), TextColor(TEXT)));
+    panel.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), width: px(620), max_height: px(520), overflow: Overflow::clip(), ..default() }).with_children(|list| {
+        if st.games.is_empty() {
+            list.spawn((Text::new("No saved games yet."), font(TYPE_BODY), TextColor(MUTED)));
+        }
+        for (i, g) in st.games.iter().enumerate() {
+            match g {
+                Listed::Game(h) => {
+                    let tip = format!("{}\nContinues this game where you left it, paused.", h.name);
+                    list.spawn((Node { width: percent(100), ..default() }, children![button(game_label(h), Action::LoadGame(i), tip)]));
+                }
+                Listed::Unreadable { path, why } => {
+                    let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                    let tip = format!("{file}\nThis file cannot be loaded: {why}. It is left as it is.");
+                    list.spawn((Node { width: percent(100), ..default() }, children![button(file.clone(), Action::LoadGame(i), tip)]));
+                }
+            }
+        }
+    });
+    if let Some(e) = &st.error {
+        panel.spawn((Text::new(e.clone()), font(TYPE_BODY), TextColor(Color::srgb(0.95, 0.55, 0.45))));
+    }
+    panel.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+        row.spawn(Node { flex_grow: 1.0, ..default() });
+        row.spawn(button("Back", Action::Back, "Back\nBack to choosing a seed."));
+    });
+}
+
 fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Plant, scale: f32) {
     let green = species_green(dna.traits().hue);
-    let card_tip = "Seed\nClick to choose this seed. Its tendencies come from its DNA; your choices in the game shape the rest.".to_string();
+    let card_tip = super::guide_text::tip("choose_seed");
     row.spawn((
         Node { width: px(CARD_W), flex_direction: FlexDirection::Column, padding: UiRect::all(px(11)), row_gap: px(4), border: UiRect::all(px(2)), ..default() },
         BackgroundColor(OVERLAY_FILL),
@@ -144,7 +202,7 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
             Node { width: px(PREVIEW_W), height: px(PREVIEW_H), overflow: Overflow::clip(), margin: UiRect::bottom(px(6)), ..default() },
             BackgroundColor(Color::srgb(0.16, 0.19, 0.24)),
             RelativeCursorPosition::default(),
-            Tip("Preview\nRoughly how this seed grows in one season, alone in good weather, above and below ground. In the game, shade, dry spells, rivals and your choices change it.".into()),
+            Tip(super::guide_text::tip("preview")),
         ))
         .with_children(|b| draw_preview(b, preview, scale, green));
         card.spawn((Text::new(dna.summary()), font(TYPE_TITLE), TextColor(TEXT), Node { margin: UiRect::bottom(px(4)), ..default() }));
@@ -282,13 +340,56 @@ fn plant_button(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
             b.enabled = ready;
         }
         let t = if ready {
-            "Plant\nPuts the chosen seed in the ground. The game starts paused at the slowest speed.\nKey: Enter"
+            "_GUIDE_"
         } else {
             "Plant\nPick a seed first: click one of the three."
         };
+        let t = if t == "_GUIDE_" { super::guide_text::tip("plant") } else { t.to_string() };
         if tip.0 != t {
-            tip.0 = t.to_string();
+            tip.0 = t;
         }
+    }
+}
+
+/// Continue is greyed out until there is a game to continue; its tooltip names that game.
+fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
+    let latest = st.games.iter().find_map(|g| if let Listed::Game(h) = g { Some(h) } else { None });
+    for (mut b, mut tip) in &mut q {
+        match b.action {
+            Action::Continue => {
+                let ready = latest.is_some();
+                if b.enabled != ready {
+                    b.enabled = ready;
+                }
+                let t = match latest {
+                    Some(h) => format!("{}\n{}", super::guide_text::tip("continue"), game_label(h)),
+                    None => "Continue\nNo saved games yet. Plant a seed: the game saves itself.".to_string(),
+                };
+                if tip.0 != t {
+                    tip.0 = t;
+                }
+            }
+            Action::LoadGame(i) => {
+                let ok = matches!(st.games.get(i), Some(Listed::Game(_)));
+                if b.enabled != ok {
+                    b.enabled = ok;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Start playing: shared by Plant, Continue and Load.
+fn start_playing(commands: &mut Commands, phase: &mut Phase, sim: &mut Sim, crash: &mut CrashNote, home: &mut HomeRequest, overlay: &Query<Entity, With<Overlay>>) {
+    if crash.0 {
+        crash.0 = false;
+        sim.0.log("The last session ended unexpectedly. Details are in phloem.log.".into());
+    }
+    *phase = Phase::Playing;
+    home.0 = true;
+    for e in overlay {
+        commands.entity(e).despawn();
     }
 }
 
@@ -302,12 +403,17 @@ fn actions(
     mut clock: ResMut<Clock>,
     mut crash: ResMut<CrashNote>,
     mut home: ResMut<HomeRequest>,
+    dir: Res<SaveDir>,
+    mut current: ResMut<CurrentGame>,
+    mut world_gen: ResMut<WorldGen>,
+    mut toast: ResMut<Toast>,
     overlay: Query<Entity, With<Overlay>>,
 ) {
     for Pressed(a) in pressed.read() {
         if *phase != Phase::Choosing {
             continue;
         }
+        let mut load = None;
         match *a {
             Action::Reroll => {
                 st.round += 1;
@@ -316,23 +422,54 @@ fn actions(
                 st.selected = None;
                 st.dirty = true;
             }
+            Action::Load => {
+                st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                st.loading = true;
+                st.error = None;
+                st.dirty = true;
+            }
+            Action::Back => {
+                st.loading = false;
+                st.dirty = true;
+            }
+            Action::Continue => load = st.games.iter().find_map(|g| if let Listed::Game(h) = g { Some(h.path.clone()) } else { None }),
+            Action::LoadGame(i) => {
+                if let Some(Listed::Game(h)) = st.games.get(i) {
+                    load = Some(h.path.clone());
+                }
+            }
             Action::Plant => {
                 let Some(i) = st.selected else { continue };
                 let dna = st.offers[i].clone();
                 let name = st.name.clone();
                 sim.0.plant_player(dna, &name);
-                if crash.0 {
-                    crash.0 = false;
-                    sim.0.log("The last session ended unexpectedly. Details are in phloem.log.".into());
-                }
                 *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING };
-                *phase = Phase::Playing;
-                home.0 = true;
-                for e in &overlay {
-                    commands.entity(e).despawn();
-                }
+                // A new game: its own save file, written now so it shows in Load straight away.
+                *current = CurrentGame { path: None, created: saves::now() };
+                saves::save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
+                start_playing(&mut commands, &mut phase, &mut sim, &mut crash, &mut home, &overlay);
             }
             _ => {}
+        }
+        if let Some(path) = load {
+            match saves::read_save(&path) {
+                Ok((world, day_frac, created)) => {
+                    sim.0 = world;
+                    *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * day_frac.clamp(0.0, 0.999) };
+                    *current = CurrentGame { path: Some(path), created };
+                    world_gen.0 += 1;
+                    start_playing(&mut commands, &mut phase, &mut sim, &mut crash, &mut home, &overlay);
+                }
+                Err(why) => {
+                    let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                    let msg = format!("{file} {why}. The file is left as it is.");
+                    files::log_line(&files::anonymize(&format!("Load failed: {msg}")));
+                    st.error = Some(msg);
+                    st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                    st.loading = true;
+                    st.dirty = true;
+                }
+            }
         }
     }
 }

@@ -2,10 +2,24 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
-## 2026-12-05 [Claude], branch 0.0.3: save and Guide (work in progress, stopped at the usage limit)
-Franz asked for: one ongoing save per game that feels like a single save (autosave on close, each season, and a Save button; Continue on the seed screen), Load to pick any earlier game (one file per game in saves\ next to Phloem.exe), and an in-game Guide that grows with the game and is updated with every change.
-- Done: the whole simulation can be saved and loaded (serde on every sim struct, Vec3 as [x, y, z], the light field rebuilt instead of saved). Test a_saved_world_continues_exactly: a world saved after 40 days and loaded runs the next 40 days the same as the original. `cargo test --lib`: 24 passed.
-- Left: save files, autosave, Save / Continue / Load buttons, rebuilding the scene after loading another world, the Guide (entries in one file, tooltips taken from it, a test that every control has an entry), AGENTS.md rule that every change updates the Guide.
+## 2026-12-05 [Claude], branch 0.0.3: saving and the Guide
+Franz asked for one ongoing save per game that feels like a single save, the ability to load other games, and an in-game Guide that grows with the game and is updated with every change.
+- Saving the world: serde on every simulation struct (Vec3 as [x, y, z]; the light field is rebuilt, not saved). A saved world continues exactly like the original (test).
+- Save files (src/game/saves.rs): one JSON file per game in saves\ next to Phloem.exe, named after the plant and the time it was planted (UTC). Written to a .tmp file first, then renamed over the old one. Saved on planting, at each new season, on Save (button or Ctrl+S) and when the window closes. A failed save shows a message and goes to phloem.log.
+- Seed screen: Continue (the latest game, greyed out until there is one; its tooltip names the game) and Load (all games, newest first, with name, year, season and how long ago; unreadable files greyed out with the reason and never touched). Loading another world rebuilds the ground, walls, grass, rocks, rivals and the plant (WorldGen).
+- Guide (src/game/guide.rs, guide_text.rs): F1, H (in the game) or the Guide buttons; six topics, 43 entries, What's new. All HUD and seed-screen tooltips now come from the Guide text. AGENTS.md (new) makes updating the Guide part of every change; tests fail if a control has no entry, an entry is too long, or What's new has no line for the version in Cargo.toml.
+- Buttons never wrap their label (no-wrap, no shrink).
+- Smoke test: `--saves DIR` saves there; if a game is already there, the run presses Continue instead of planting. Also opens the Guide once (screenshot 6_guide).
+
+### Checked
+- `cargo build`: OK, no warnings. `cargo test --lib`: 29 passed (new: save round trip with a broken file left untouched, file names and dates, Guide completeness and limits, What's new).
+- Smoke, 3 runs on one saves folder (seeds 9, 33, 77): run 1 planted and saved on exit (one 2.0 MB file); runs 2 and 3 pressed Continue and carried on from day 627 and day 1326 in a world with a different start seed; same file updated each time. All SMOKE OK. Screenshots checked: seed screen with Guide / Continue / Load, a continued game drawn correctly, the Guide panel.
+- Not tested: Load list clicks and the Save button by mouse (Franz's part), a disk-full or read-only save folder.
+
+### Known issues and next
+- Save files are about 2-3 MB (larger than the "few hundred KB" estimated): plain JSON of every phytomer, rival and soil cell. Fine for now; compress later if needed.
+- File names use UTC time.
+- Games can only be continued from the seed screen; there is no "back to the seed screen" during play yet.
 
 ## 2026-12-05 [Claude], branch 0.0.2: first contact
 Franz's first play: lost on entering the game, it started running fast, he could not find his seed. He asked for a start paused at the slowest speed, a way to find his plant, Home, autopilot, a seed choice screen with previews and an open species, no console window, the UI approach of his other apps, a Below layer for roots, and no "treasury".

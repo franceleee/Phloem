@@ -118,26 +118,30 @@ fn spawn_ui(mut commands: Commands) {
         .with_children(|bar| {
             bar.spawn((Node { width: px(330), flex_shrink: 0.0, ..default() }, children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), TextLayout::default().with_no_wrap(), DateText)]));
             bar.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|mid| {
-                mid.spawn(button("Play", Action::Pause, "Play\nStarts and pauses time. Green while time runs.\nKey: Space"));
+                mid.spawn(gbutton("Play", Action::Pause));
                 for n in 1..=5 {
                     mid.spawn(button(n.to_string(), Action::Speed(n), speed_tip(n)));
                 }
                 mid.spawn(Node { width: px(12), ..default() });
-                mid.spawn(button("Home", Action::Home, "Home\nTakes the view back to your plant, at the starting zoom and angle, and follows it again.\nKey: Home. F follows your plant but keeps your zoom and angle."));
-                mid.spawn(button("Autopilot", Action::Autopilot, ""));
+                mid.spawn(gbutton("Home", Action::Home));
+                mid.spawn(gbutton("Autopilot", Action::Autopilot));
+                mid.spawn(gbutton("Save", Action::Save));
             });
             bar.spawn(Node { column_gap: px(6), width: px(470), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|right| {
-                right.spawn(button("Above", Action::Layer(super::Layer::Above), "Above\nThe plot above ground: your plant's shoot and leaves, and the plants around it.\nKey: G switches between Above and Below"));
-                right.spawn(button("Below", Action::Layer(super::Layer::Below), "Below\nCuts the near half of the plot away to show the soil and your roots. The map views colour the soil layers.\nKey: G switches between Above and Below"));
+                right.spawn(gbutton("Above", Action::Layer(super::Layer::Above)));
+                right.spawn(gbutton("Below", Action::Layer(super::Layer::Below)));
                 right.spawn(Node { width: px(12), ..default() });
                 for (label, m, tip) in [
-                    ("Normal", MapMode::Normal, "Normal\nThe plot as it looks.\nKey: Tab cycles the map views"),
-                    ("Light", MapMode::Light, "Light\nShows how much sunlight reaches the ground.\nKey: L"),
-                    ("Water", MapMode::Moisture, "Water\nShows how moist the soil is.\nKey: M"),
-                    ("Nitrogen", MapMode::Nitrogen, "Nitrogen\nShows how rich the soil is in nitrogen.\nKey: N"),
+                    ("Normal", MapMode::Normal, ()),
+                    ("Light", MapMode::Light, ()),
+                    ("Water", MapMode::Moisture, ()),
+                    ("Nitrogen", MapMode::Nitrogen, ()),
                 ] {
-                    right.spawn(button(label, Action::Map(m), tip));
+                    let _ = tip;
+                    right.spawn(gbutton(label, Action::Map(m)));
                 }
+                right.spawn(Node { width: px(12), ..default() });
+                right.spawn(gbutton("Guide", Action::Guide));
             });
         });
 
@@ -160,27 +164,27 @@ fn spawn_ui(mut commands: Commands) {
             p.spawn((Text::new(""), font(TYPE_TITLE), TextColor(TEXT), NameText, Node { margin: UiRect::bottom(px(4)), ..default() }));
             p.spawn((Text::new(""), font(TYPE_BODY), TextColor(MUTED), DeadText));
             for (label, stat, tip) in [
-                ("Height", Stat::Height, "Height\nHow tall your plant stands, from the ground to its highest tip."),
-                ("Leaves", Stat::Leaves, "Leaves\nHow many leaves your plant carries."),
-                ("Leaf area", Stat::LeafArea, "Leaf area\nThe total surface of all leaves. More area catches more light."),
-                ("Sugar today", Stat::Sugar, "Sugar today\nSugar the leaves made today from light (grams of carbon)."),
-                ("Upkeep", Stat::Upkeep, "Upkeep\nSugar burned today to keep leaves, stems and roots alive."),
-                ("Roots", Stat::Roots, "Roots\nThe mass of fine roots. More roots take up more water and nitrogen."),
-                ("Stored sugar", Stat::Stored, "Stored sugar\nSugar and starch kept in the roots. It carries the plant through nights, dry days and winter, and pushes out new growth in spring."),
-                ("Nitrogen", Stat::Nitrogen, "Nitrogen\nNitrogen held in the plant. Leaves need it to make sugar; without it they turn yellow."),
+                ("Height", Stat::Height, "height"),
+                ("Leaves", Stat::Leaves, "leaves"),
+                ("Leaf area", Stat::LeafArea, "leaf_area"),
+                ("Sugar today", Stat::Sugar, "sugar_today"),
+                ("Upkeep", Stat::Upkeep, "upkeep"),
+                ("Roots", Stat::Roots, "root_mass"),
+                ("Stored sugar", Stat::Stored, "stored_sugar"),
+                ("Nitrogen", Stat::Nitrogen, "nitrogen"),
             ] {
-                p.spawn((row(), RelativeCursorPosition::default(), Tip(tip.into()))).with_children(|r| {
+                p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
                     r.spawn((Text::new(""), font(TYPE_BODY), TextColor(TEXT), StatValue(stat)));
                 });
             }
             p.spawn(Node { height: px(6), ..default() });
             for (label, kind, col, tip) in [
-                ("Water", MeterKind::Water, Color::srgb(0.35, 0.60, 0.90), "Water\nHow well the roots keep up with what the leaves lose. Low: the leaves droop and the stomata close."),
-                ("Sugar", MeterKind::Sugar, Color::srgb(0.95, 0.75, 0.30), "Sugar\nSugar in stems and roots compared to the plant's size. Low: growth slows and branches may be shed."),
-                ("Nitrogen", MeterKind::Nitrogen, Color::srgb(0.45, 0.75, 0.40), "Nitrogen\nNitrogen compared to what the leaves need. Low: the leaves turn yellow and earn less."),
+                ("Water", MeterKind::Water, Color::srgb(0.35, 0.60, 0.90), "water_meter"),
+                ("Sugar", MeterKind::Sugar, Color::srgb(0.95, 0.75, 0.30), "sugar_meter"),
+                ("Nitrogen", MeterKind::Nitrogen, Color::srgb(0.45, 0.75, 0.40), "nitrogen_meter"),
             ] {
-                p.spawn((row(), RelativeCursorPosition::default(), Tip(tip.into()))).with_children(|r| {
+                p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
                     r.spawn((Node { width: px(150), height: px(8), ..default() }, BackgroundColor(FIELD_FILL))).with_children(|b| {
                         b.spawn((Node { width: percent(50), height: percent(100), ..default() }, BackgroundColor(col), Meter(kind)));
@@ -189,10 +193,10 @@ fn spawn_ui(mut commands: Commands) {
             }
             p.spawn(Node { height: px(6), ..default() });
             for (label, s, tip) in [
-                ("Stomata", Slider::Stomata, "Stomata\nHow far the pores in the leaves open. Open: more sugar, more water lost. Closed: saves water, earns less.\nDrag the bar. Keys: [ closes, ] opens"),
-                ("Roots", Slider::Roots, "Roots\nWhere new growth goes. Left: shoots and leaves. Right: roots. The middle is your seed's own balance.\nDrag the bar. Keys: ; shoots, ' roots"),
+                ("Stomata", Slider::Stomata, "stomata"),
+                ("Roots", Slider::Roots, "roots_slider"),
             ] {
-                p.spawn((row(), RelativeCursorPosition::default(), Tip(tip.into()))).with_children(|r| {
+                p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
                     r.spawn((
                         Node { width: px(150), height: px(14), border: UiRect::all(px(1)), ..default() },
@@ -284,13 +288,10 @@ fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: R
             b.on = on;
         }
         if b.action == Action::Autopilot {
-            let t = if sim.0.autopilot {
-                "Autopilot (on)\nThe autopilot makes your plant's daily choices: stomata, roots or shoots, buds and pruning. Each choice and its reason goes in the log. Touching a control yourself turns it off.\nKey: P"
-            } else {
-                "Autopilot (off)\nTurn it on to let the autopilot make your plant's daily choices while you watch. Each choice and its reason goes in the log. It stays on next time if you leave it on.\nKey: P"
-            };
+            let base = super::guide_text::tip("autopilot");
+            let t = base.replacen("Autopilot", if sim.0.autopilot { "Autopilot (on)" } else { "Autopilot (off)" }, 1);
             if tip.0 != t {
-                tip.0 = t.to_string();
+                tip.0 = t;
             }
         }
         if b.action == Action::Pause {

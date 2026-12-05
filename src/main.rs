@@ -34,16 +34,21 @@ fn main() {
     let mut mode = RunMode::Play;
     let mut seed: u64 = 0;
     let mut autopilot = false;
+    let mut smoke_saves: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "--smoke-test" => {
                 if !matches!(mode, RunMode::Smoke { .. }) {
-                    mode = RunMode::Smoke { shots: None };
+                    mode = RunMode::Smoke { shots: None, saves: None };
                 }
             }
             "--shots" => {
-                mode = RunMode::Smoke { shots: args.get(i + 1).cloned() };
+                mode = RunMode::Smoke { shots: args.get(i + 1).cloned(), saves: None };
+                i += 1;
+            }
+            "--saves" => {
+                smoke_saves = args.get(i + 1).cloned();
                 i += 1;
             }
             "--sim-days" => {
@@ -57,8 +62,9 @@ fn main() {
                 i += 1;
             }
             "--help" | "-h" => {
-                println!("phloem [--seed N] [--smoke-test [--shots DIR]] [--sim-days N [--autopilot]]");
+                println!("phloem [--seed N] [--smoke-test [--shots DIR] [--saves DIR]] [--sim-days N [--autopilot]]");
                 println!("  --smoke-test   run hidden off-screen, simulate ~2 years, print a report, exit 0 if healthy");
+                println!("  --saves DIR    with --smoke-test: save there on exit; if a game is there, continue it first");
                 println!("  --sim-days N   run the simulation only (no window) for N days and print a summary");
                 println!("  --autopilot    with --sim-days: the autopilot makes the player's choices");
                 return;
@@ -72,6 +78,9 @@ fn main() {
     }
     if let RunMode::Headless { autopilot: a, .. } = &mut mode {
         *a = autopilot;
+    }
+    if let RunMode::Smoke { saves, .. } = &mut mode {
+        *saves = smoke_saves;
     }
     if seed == 0 {
         seed = std::time::SystemTime::now()

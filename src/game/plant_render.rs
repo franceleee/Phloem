@@ -39,8 +39,13 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
     commands.insert_resource(PlantMeshes { stems, leaves, built_version: sim.0.version, since: 0.0 });
 }
 
-fn rebuild_plant(time: Res<Time>, sim: Res<Sim>, mut pm: ResMut<PlantMeshes>, mut meshes: ResMut<Assets<Mesh>>) {
+fn rebuild_plant(time: Res<Time>, sim: Res<Sim>, world_gen: Res<super::saves::WorldGen>, mut seen: Local<u64>, mut pm: ResMut<PlantMeshes>, mut meshes: ResMut<Assets<Mesh>>) {
     pm.since += time.delta_secs();
+    if *seen != world_gen.0 {
+        *seen = world_gen.0; // another world was loaded: rebuild now
+        pm.built_version = u64::MAX;
+        pm.since = 1.0;
+    }
     if pm.built_version == sim.0.version || pm.since < 0.15 {
         return;
     }

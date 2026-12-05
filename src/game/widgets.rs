@@ -48,6 +48,43 @@ pub enum Action {
     Layer(super::Layer),
     Reroll,
     Plant,
+    Save,
+    Continue,
+    Load,
+    LoadGame(usize),
+    Back,
+    Guide,
+    GuideTopic(usize),
+    GuideEntry(usize),
+}
+
+impl Action {
+    /// The Guide entry that explains this control; its tooltip is taken from there.
+    pub fn guide_key(self) -> &'static str {
+        match self {
+            Action::Pause => "play",
+            Action::Speed(_) => "speed",
+            Action::Home => "home",
+            Action::Autopilot => "autopilot",
+            Action::Map(MapMode::Normal) => "map_normal",
+            Action::Map(MapMode::Light) => "map_light",
+            Action::Map(MapMode::Moisture) => "map_water",
+            Action::Map(MapMode::Nitrogen) => "map_nitrogen",
+            Action::Layer(super::Layer::Above) => "above",
+            Action::Layer(super::Layer::Below) => "below",
+            Action::Reroll => "reroll",
+            Action::Plant => "plant",
+            Action::Save => "save",
+            Action::Continue => "continue",
+            Action::Load | Action::LoadGame(_) | Action::Back => "load",
+            Action::Guide | Action::GuideTopic(_) | Action::GuideEntry(_) => "guide",
+        }
+    }
+}
+
+/// A button whose tooltip comes from its Guide entry.
+pub fn gbutton(label: impl Into<String>, action: Action) -> impl Bundle {
+    button(label, action, super::guide_text::tip(action.guide_key()))
 }
 
 /// A button. `on`: shown lit (green text on the "on" fill). `enabled`: greyed out when false
@@ -85,6 +122,7 @@ pub fn button(label: impl Into<String>, action: Action, tip: impl Into<String>) 
             border: UiRect::all(px(1)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
+            flex_shrink: 0.0,
             ..default()
         },
         BackgroundColor(BUTTON),
@@ -92,7 +130,7 @@ pub fn button(label: impl Into<String>, action: Action, tip: impl Into<String>) 
         RelativeCursorPosition::default(),
         Btn { action, on: false, enabled: true },
         Tip(tip.into()),
-        children![(Text::new(label.into()), font(TYPE_BODY), TextColor(TEXT), BtnLabel)],
+        children![(Text::new(label.into()), font(TYPE_BODY), TextColor(TEXT), TextLayout::default().with_no_wrap(), BtnLabel)],
     )
 }
 
