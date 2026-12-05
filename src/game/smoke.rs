@@ -29,7 +29,7 @@ struct SmokeState {
     codes: Vec<String>,
 }
 
-const FRAMES: u32 = 400;
+const FRAMES: u32 = 420;
 
 #[allow(clippy::too_many_arguments)]
 fn smoke_drive(
@@ -44,6 +44,8 @@ fn smoke_drive(
     phase: Res<Phase>,
     mut choose: ResMut<ChooseState>,
     mut press: MessageWriter<Pressed>,
+    current: Res<super::saves::CurrentGame>,
+    save_as: Res<super::manual::SaveAsUi>,
     mut rig: Query<&mut CameraRig>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -139,6 +141,21 @@ fn smoke_drive(
     if st.frames == 388 {
         shot(&mut commands, "7_settings");
     }
+    // Save as once: open, type is skipped (the default name stays), Save.
+    if st.frames == 398 {
+        press.write(Pressed(Action::SaveAs));
+    }
+    if st.frames == 404 {
+        if !save_as.open {
+            println!("SMOKE FAILED: Save as did not open");
+            exit.write(AppExit::error());
+            return;
+        }
+        shot(&mut commands, "9_save_as");
+    }
+    if st.frames == 408 {
+        press.write(Pressed(Action::ConfirmSaveAs));
+    }
     if st.frames > 100 {
         st.frame_ms.push(time.delta_secs() * 1000.0);
     }
@@ -197,6 +214,15 @@ fn smoke_drive(
     println!("SMOKE rivals alive={} events={}", w.alive_rivals(), w.events.len());
     let ap = w.events.iter().filter(|e| e.text.starts_with("Autopilot:")).count();
     println!("SMOKE autopilot={} lines_in_log={ap} stomata={:.2} roots={:.2}", w.autopilot, p.stomata, p.root_priority);
+    if let Some(game) = &current.path {
+        let n = super::saves::manual_saves(game).len();
+        println!("SMOKE manual_saves={n} save_as_open={}", save_as.open);
+        if n == 0 || save_as.open {
+            println!("SMOKE FAILED: Save as wrote no manual save");
+            exit.write(AppExit::error());
+            return;
+        }
+    }
     let healthy = p.height().is_finite() && w.rivals.iter().all(|r| r.height.is_finite() && r.reserve.is_finite()) && w.alive_rivals() > 0;
     if healthy {
         println!("SMOKE OK");

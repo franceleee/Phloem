@@ -505,6 +505,27 @@ mod tests {
     }
 
     #[test]
+    fn deciduous_rivals_drop_leaves_for_winter() {
+        let mut w = World::new(31);
+        let foliage = |w: &World| {
+            let d: Vec<f32> = w.rivals.iter().filter(|r| r.alive && r.deciduous()).map(|r| r.foliage()).collect();
+            d.iter().sum::<f32>() / d.len().max(1) as f32
+        };
+        // Into the first summer, then into midwinter.
+        while w.climate.day_of_year() != 200 {
+            w.step_day();
+        }
+        let summer = foliage(&w);
+        while w.climate.day_of_year() != 20 {
+            w.step_day();
+        }
+        let winter = foliage(&w);
+        assert!(summer > 0.5, "summer foliage {summer}");
+        assert!(winter < 0.15, "winter foliage {winter}");
+        assert!(w.alive_rivals() > 100);
+    }
+
+    #[test]
     fn gaea_switches() {
         let mut w = World::new(12);
         for _ in 0..30 {

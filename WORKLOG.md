@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.8: real winter, better autopilot, manual saves
+- Simulation: deciduous rivals (leaf life under 300 days) drop their leaves on short days below 12 C (8% of what is left per day, down to 2%), taking back a quarter of the leaf sugar and half the leaf nitrogen; they leaf out again in spring through normal growth. Light reaches the ground in winter and early spring. `Rival::deciduous` and `Rival::foliage` are shared with the drawing, which now follows the real leaf area. Test: deciduous_rivals_drop_leaves_for_winter. 3-year runs: rival numbers and the plant's results in the same range as before.
+- Autopilot: measured which of its actions cost height (3 years, 4 seeds): waking side buds did. It now wakes one only with stored sugar over 3x the winter need, at most once in 9 days. Result: as tall as or taller than a plant left alone (1.7-4.4 m, was 1.5-3.3 m).
+- Manual saves (Franz asked): Save as button and Ctrl+Shift+S open a name box (default: the game date). Saved as saves/<game>/manual-<unix secs> <name>.save next to the history points; the history setting never removes them. While the box is open every key types (ButtonInput is reset in PreUpdate). Load: the game's button is now "Saves (n)"; its list shows Manual saves (Load as a separate copy, Delete asks once more) above Earlier points. Errors go to the toast and the log.
+- Top bar: the weather moved to a second line under the date so all buttons fit.
+- Guide: save_as entry, history wording, What's new 0.0.8.
+
+### Checked
+- `cargo build` no warnings; `cargo test --lib` 32 passed; smoke SMOKE OK twice (opens Save as, screenshot, saves; checks a manual file was written).
+- Not tested by mouse: typing a name, the Load list of manual saves, Delete. Not done: gentle movement (leaf sway).
+
 ## 2026-12-05 [Claude], branch 0.0.7: improvements chosen by Claude
 Franz invited improvements toward the game's goal. Three items from the known-issues list:
 - No messages for the player's own actions (Franz's rule): waking, pinching and pruning no longer show a message (the bud colour and the plant show it). Messages stay for what could not be done (spent bud, seedling base, nothing there).

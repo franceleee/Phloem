@@ -116,8 +116,8 @@ fn spawn_ui(mut commands: Commands) {
             Hud,
         ))
         .with_children(|bar| {
-            bar.spawn((Node { width: px(330), flex_shrink: 0.0, ..default() }, children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), TextLayout::default().with_no_wrap(), DateText)]));
-            bar.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|mid| {
+            bar.spawn((Node { width: px(250), flex_shrink: 0.0, ..default() }, children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), TextLayout::default().with_no_wrap(), DateText)]));
+            bar.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|mid| {
                 mid.spawn(gbutton("Play", Action::Pause));
                 for n in 1..=5 {
                     mid.spawn(button(n.to_string(), Action::Speed(n), speed_tip(n)));
@@ -126,8 +126,9 @@ fn spawn_ui(mut commands: Commands) {
                 mid.spawn(gbutton("Home", Action::Home));
                 mid.spawn(gbutton("Autopilot", Action::Autopilot));
                 mid.spawn(gbutton("Save", Action::Save));
+                mid.spawn(gbutton("Save as", Action::SaveAs));
             });
-            bar.spawn(Node { column_gap: px(6), width: px(470), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|right| {
+            bar.spawn(Node { column_gap: px(6), flex_shrink: 0.0, justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|right| {
                 right.spawn(gbutton("Above", Action::Layer(super::Layer::Above)));
                 right.spawn(gbutton("Below", Action::Layer(super::Layer::Below)));
                 right.spawn(Node { width: px(12), ..default() });
@@ -336,7 +337,7 @@ fn update_texts(
     let weather = if c.rain > 0.5 { format!("rain {:.0} mm", c.rain) } else if c.cloud > 0.6 { "cloudy".into() } else { "clear".into() };
     if let Ok(mut t) = texts.p0().single_mut() {
         t.0 = format!(
-            "Year {}, {} {}   {:02}:{:02}   {:.0} C, {}",
+            "Year {}, {} {}   {:02}:{:02}\n{:.0} C, {}",
             c.year(),
             c.season().name(),
             c.day_of_year(),

@@ -7,6 +7,7 @@ mod gaea;
 mod guide;
 pub mod guide_text;
 mod interact;
+mod manual;
 mod marker;
 mod plant_render;
 mod rival_render;
@@ -185,6 +186,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             saves::SavesPlugin,
             settings::SettingsPlugin,
             gaea::GaeaPlugin,
+            manual::ManualPlugin,
         ))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {

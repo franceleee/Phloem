@@ -345,6 +345,42 @@ pub fn prune(save: &Path, mode: History, dry_run: bool) -> usize {
     gone.len()
 }
 
+/// A game's manual saves, newest first: (when, name, file). They live with the earlier points
+/// as "manual-<unix seconds> <name>.save" and are never removed by the history setting.
+pub fn manual_saves(save: &Path) -> Vec<(u64, String, PathBuf)> {
+    let Ok(rd) = std::fs::read_dir(history_dir(save)) else { return Vec::new() }; // none yet
+    let mut out: Vec<(u64, String, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if p.extension()?.to_str()? != "save" {
+                return None;
+            }
+            let rest = p.file_stem()?.to_str()?.strip_prefix("manual-")?.to_string();
+            let (secs, name) = rest.split_once(' ').unwrap_or((rest.as_str(), ""));
+            Some((secs.parse().ok()?, name.to_string(), p.clone()))
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out
+}
+
+/// A name made safe for a file name.
+fn safe_name(name: &str) -> String {
+    let s: String = name.chars().map(|c| if c.is_alphanumeric() || " ,()-'".contains(c) { c } else { '-' }).collect();
+    let s = s.trim().to_string();
+    if s.is_empty() { "Manual save".into() } else { s }
+}
+
+/// Write a manual save of `world` next to the game file `save`.
+pub fn write_manual(save: &Path, name: &str, world: &World, day_frac: f32, created: u64) -> Result<PathBuf, String> {
+    let dir = history_dir(save);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the folder for manual saves: {e}"))?;
+    let path = dir.join(format!("manual-{} {}.save", now(), safe_name(name)));
+    write_save(&path, world, day_frac, created)?;
+    Ok(path)
+}
+
 /// Every game's save file in the folder (readable or not).
 pub fn all_saves(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && is_save(p)).collect()).unwrap_or_default()
@@ -391,7 +427,8 @@ fn save_on_request(
     mut toast: ResMut<Toast>,
 ) {
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
-    let asked = pressed.read().any(|p| p.0 == Action::Save) || (ctrl && keys.just_pressed(KeyCode::KeyS));
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let asked = pressed.read().any(|p| p.0 == Action::Save) || (ctrl && !shift && keys.just_pressed(KeyCode::KeyS));
     if asked && *phase == Phase::Playing {
         save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
     }
