@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.5: save history and smaller saves
+Franz asked for earlier points per game in tiers (frequent for the latest year, yearly before), a limit on how many are kept, and a setting so the player chooses.
+- Settings window (src/game/settings.rs; Settings button in the top bar and on the seed screen, Esc closes): Save history with five choices: Seasons, then years (default, 10 at most), Months, then years (16), Every year (10), Every month, no limit, Latest only. Remembered in phloem-settings.txt (history=...). A choice that would delete points says how many (across all games) and waits for Apply or Cancel; nothing is deleted without it.
+- Points (src/game/saves.rs): written in saves\<game>\day-NNNNN.save whenever the setting's step (season, month or year) changes, together with the normal save; then trimmed: the latest year keeps one point per step, earlier years the first point of each year, the oldest go first past the cap. Late December counts as the following winter. A failed write shows a message and goes to phloem.log.
+- Load: each game with earlier points has a History (n) button listing them ("Year 3, Spring (April)"). Playing from a point starts a separate copy with its own save; the original game and its history stay unchanged.
+- Saves are gzip-compressed JSON (.save). Plain .json saves from 0.0.3 / 0.0.4 still load (test). Size about a third of before (2.0 MB to 0.65 MB for a 2-year game), not the tenth I estimated.
+- Guide: Settings and Save history entries, What's new 0.0.5. Smoke test opens Settings once (7_settings).
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 30 passed (new: history tiers and caps, point labels, old saves still load).
+- Smoke with --saves, twice on one folder: SMOKE OK both; the second run continued the game; points written and trimmed as designed (one per earlier year, the latest year by season). Screenshot of the Settings window checked.
+- Not tested: clicking History, playing from a point and the Apply / Cancel step by mouse (Franz's part).
+
 ## 2026-12-05 [Claude], branch 0.0.4: updates without touching the open game (dev tool)
 Franz asked that the copy he plays be separate from the builds Claude makes, so updates can land while he plays and are used the next time he starts the game. A dev tool, not part of the game.
 - tools/launch.ps1: the shortcut runs it (hidden PowerShell, minimized). If play\staged\Phloem.exe exists and the game is not open, it replaces Phloem.exe (copy to .new, then move), moves version.txt, logs "Updated to ..." in launcher.log (anonymized), then starts the game. A failed swap is logged and the previous version starts. Saves and settings are never touched.

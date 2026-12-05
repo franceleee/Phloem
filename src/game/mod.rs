@@ -11,6 +11,7 @@ mod plant_render;
 mod rival_render;
 mod saves;
 mod scene;
+mod settings;
 mod smoke;
 mod ui;
 mod widgets;
@@ -158,6 +159,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         // Start paused at the slowest speed: the player starts time when ready.
         .insert_resource(Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING })
         .insert_resource(Phase::Choosing)
+        .insert_resource(saves::History::from_key(&settings.history))
         .insert_resource(SettingsSync { enabled: !smoke, saved: settings })
         .insert_resource(CrashNote(crashed))
         .init_resource::<MapMode>()
@@ -180,6 +182,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             marker::MarkerPlugin,
             guide::GuidePlugin,
             saves::SavesPlugin,
+            settings::SettingsPlugin,
         ))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
@@ -196,11 +199,11 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
 }
 
 /// Save the settings the player expects to be remembered (the autopilot) whenever they change.
-fn save_settings(sim: Res<Sim>, mut sync: ResMut<SettingsSync>, mut toast: ResMut<Toast>) {
-    if !sync.enabled || sync.saved.autopilot == sim.0.autopilot {
+fn save_settings(sim: Res<Sim>, history: Res<saves::History>, mut sync: ResMut<SettingsSync>, mut toast: ResMut<Toast>) {
+    let s = files::Settings { autopilot: sim.0.autopilot, history: history.key().to_string() };
+    if !sync.enabled || sync.saved == s {
         return;
     }
-    let s = files::Settings { autopilot: sim.0.autopilot };
     if let Err(e) = files::save_settings(&s) {
         toast.text = e;
         toast.timer = 5.0;

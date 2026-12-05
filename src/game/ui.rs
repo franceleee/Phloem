@@ -141,6 +141,7 @@ fn spawn_ui(mut commands: Commands) {
                     right.spawn(gbutton(label, Action::Map(m)));
                 }
                 right.spawn(Node { width: px(12), ..default() });
+                right.spawn(gbutton("Settings", Action::Settings));
                 right.spawn(gbutton("Guide", Action::Guide));
             });
         });

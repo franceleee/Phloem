@@ -171,6 +171,11 @@ pub const ENTRIES: &[Entry] = &[
         "Saves this game now. It also saves by itself when you close the game and at the start of each season.",
         "Each game is one file in the saves folder next to Phloem.exe. Deleting a file there removes that game from Load.",
         "Ctrl+S"),
+    e("settings", "Settings", Topic::Game, "Opens the settings: how much save history each game keeps.", "Settings apply to all games and are remembered next to Phloem.exe.", ""),
+    e("history", "Save history", Topic::Game,
+        "Besides its normal save, each game keeps earlier points you can go back to. In Load, History lists them; playing from one starts a separate copy.",
+        "Choose how many in Settings. Seasons, then years (the default): one point per season for the latest year, then one per year, 10 at most. Months, then years: one per month for the latest year, then one per year, 16 at most. Every year: the 10 latest years. Every month, no limit: one per month, never deleted. Latest only: no earlier points. A choice that would delete points says how many first and waits for Apply. The original game and its history are never changed by playing from an earlier point. Save files are compressed.",
+        ""),
     e("continue", "Continue", Topic::Game, "Opens the game you played last, paused, where you left it.", "", ""),
     e("load", "Load", Topic::Game,
         "Shows all your games. Click one to continue it.",
@@ -182,7 +187,7 @@ pub const ENTRIES: &[Entry] = &[
         ""),
     e("whats_new", "What's new", Topic::Game,
         "What changed in each version.",
-        "0.0.4: new versions are picked up the next time you start the game, even if one arrived while you were playing.\n0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
+        "0.0.5: save history (earlier points per game, chosen in Settings) and smaller, compressed save files.\n0.0.4: new versions are picked up the next time you start the game, even if one arrived while you were playing.\n0.0.3: saving (autosave on close and each season, Save, Continue, Load) and this Guide.\n0.0.2: seed choice with previews, a paused start at the slowest speed, the plant marker, Home, Autopilot, the Below layer, new buttons and tooltips, no console window.\n0.0.1: the first playable plant.",
         ""),
 ];
 

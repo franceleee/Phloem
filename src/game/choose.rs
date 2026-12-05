@@ -38,6 +38,9 @@ pub struct ChooseState {
     loading: bool,
     games: Vec<Listed>,
     error: Option<String>,
+    /// Showing the earlier points of this game (index into `games`).
+    history_of: Option<usize>,
+    points: Vec<(u32, std::path::PathBuf)>,
 }
 
 #[derive(Component)]
@@ -58,7 +61,7 @@ fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = sim.0.seed_offers(0);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS)).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, name: String::new(), dirty: true, loading: false, games, error: None });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new() });
 }
 
 impl ChooseState {
@@ -143,6 +146,7 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                         children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), NameText)],
                     ));
                     row.spawn(Node { flex_grow: 1.0, ..default() });
+                    row.spawn(gbutton("Settings", Action::Settings));
                     row.spawn(gbutton("Guide", Action::Guide));
                     row.spawn(gbutton("Continue", Action::Continue));
                     row.spawn(gbutton("Load", Action::Load));
@@ -157,6 +161,26 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
 /// The Load view: every saved game, newest first. Unreadable files are shown greyed out with the
 /// reason in their tooltip, and are never changed.
 fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
+    if let Some(Listed::Game(h)) = st.history_of.and_then(|i| st.games.get(i)) {
+        panel.spawn((Text::new(format!("Earlier points of {}", h.name)), font(TYPE_FIGURE), TextColor(TEXT)));
+        panel.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), width: px(620), max_height: px(520), overflow: Overflow::clip(), ..default() }).with_children(|list| {
+            if st.points.is_empty() {
+                list.spawn((Text::new("No earlier points yet."), font(TYPE_BODY), TextColor(MUTED)));
+            }
+            for (j, (day, _)) in st.points.iter().enumerate() {
+                let tip = format!("{}\nPlays on from this point as a separate copy. The original game and its history stay as they are.", saves::point_label(*day));
+                list.spawn((Node { width: percent(100), ..default() }, children![button(saves::point_label(*day), Action::LoadPoint(j), tip)]));
+            }
+        });
+        if let Some(e) = &st.error {
+            panel.spawn((Text::new(e.clone()), font(TYPE_BODY), TextColor(Color::srgb(0.95, 0.55, 0.45))));
+        }
+        panel.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+            row.spawn(Node { flex_grow: 1.0, ..default() });
+            row.spawn(button("Back", Action::Back, "Back\nBack to your games."));
+        });
+        return;
+    }
     panel.spawn((Text::new("Your games"), font(TYPE_FIGURE), TextColor(TEXT)));
     panel.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), width: px(620), max_height: px(520), overflow: Overflow::clip(), ..default() }).with_children(|list| {
         if st.games.is_empty() {
@@ -166,7 +190,13 @@ fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
             match g {
                 Listed::Game(h) => {
                     let tip = format!("{}\nContinues this game where you left it, paused.", h.name);
-                    list.spawn((Node { width: percent(100), ..default() }, children![button(game_label(h), Action::LoadGame(i), tip)]));
+                    let n = saves::points(&h.path).len();
+                    list.spawn(Node { width: percent(100), column_gap: px(8), ..default() }).with_children(|row| {
+                        row.spawn(button(game_label(h), Action::LoadGame(i), tip));
+                        if n > 0 {
+                            row.spawn(button(format!("History ({n})"), Action::GameHistory(i), format!("History\n{n} earlier points of {}. Click to see them and play on from one.", h.name)));
+                        }
+                    });
                 }
                 Listed::Unreadable { path, why } => {
                     let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
@@ -414,6 +444,7 @@ fn actions(
             continue;
         }
         let mut load = None;
+        let mut from_point = false;
         match *a {
             Action::Reroll => {
                 st.round += 1;
@@ -429,8 +460,27 @@ fn actions(
                 st.dirty = true;
             }
             Action::Back => {
-                st.loading = false;
+                if st.history_of.is_some() {
+                    st.history_of = None;
+                } else {
+                    st.loading = false;
+                }
+                st.error = None;
                 st.dirty = true;
+            }
+            Action::GameHistory(i) => {
+                if let Some(Listed::Game(h)) = st.games.get(i) {
+                    st.points = saves::points(&h.path);
+                    st.history_of = Some(i);
+                    st.error = None;
+                    st.dirty = true;
+                }
+            }
+            Action::LoadPoint(j) => {
+                if let Some((_, p)) = st.points.get(j) {
+                    load = Some(p.clone());
+                    from_point = true;
+                }
             }
             Action::Continue => load = st.games.iter().find_map(|g| if let Listed::Game(h) = g { Some(h.path.clone()) } else { None }),
             Action::LoadGame(i) => {
@@ -456,7 +506,11 @@ fn actions(
                 Ok((world, day_frac, created)) => {
                     sim.0 = world;
                     *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * day_frac.clamp(0.0, 0.999) };
-                    *current = CurrentGame { path: Some(path), created };
+                    // An earlier point plays on as a separate copy with its own save.
+                    *current = if from_point { CurrentGame { path: None, created: saves::now() } } else { CurrentGame { path: Some(path), created } };
+                    if from_point {
+                        saves::save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
+                    }
                     world_gen.0 += 1;
                     start_playing(&mut commands, &mut phase, &mut sim, &mut crash, &mut home, &overlay);
                 }
@@ -465,7 +519,10 @@ fn actions(
                     let msg = format!("{file} {why}. The file is left as it is.");
                     files::log_line(&files::anonymize(&format!("Load failed: {msg}")));
                     st.error = Some(msg);
-                    st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                    if !from_point {
+                        st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                        st.history_of = None;
+                    }
                     st.loading = true;
                     st.dirty = true;
                 }

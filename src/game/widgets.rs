@@ -56,6 +56,12 @@ pub enum Action {
     Guide,
     GuideTopic(usize),
     GuideEntry(usize),
+    Settings,
+    HistoryOption(usize),
+    ConfirmHistory,
+    CancelHistory,
+    GameHistory(usize),
+    LoadPoint(usize),
 }
 
 impl Action {
@@ -78,6 +84,8 @@ impl Action {
             Action::Continue => "continue",
             Action::Load | Action::LoadGame(_) | Action::Back => "load",
             Action::Guide | Action::GuideTopic(_) | Action::GuideEntry(_) => "guide",
+            Action::Settings => "settings",
+            Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
         }
     }
 }

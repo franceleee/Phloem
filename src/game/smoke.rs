@@ -106,6 +106,13 @@ fn smoke_drive(
     if st.frames == 372 {
         shot(&mut commands, "6_guide");
     }
+    // Settings once.
+    if st.frames == 380 || st.frames == 392 {
+        press.write(Pressed(Action::Settings));
+    }
+    if st.frames == 388 {
+        shot(&mut commands, "7_settings");
+    }
     if st.frames > 100 {
         st.frame_ms.push(time.delta_secs() * 1000.0);
     }

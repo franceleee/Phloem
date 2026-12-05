@@ -78,6 +78,11 @@ impl Climate {
         (self.day + START_DOY) % DAYS_PER_YEAR
     }
 
+    /// Year (from 1) and day of the year for a day count since planting.
+    pub fn date_of(day: u32) -> (u32, u32) {
+        ((day + START_DOY) / DAYS_PER_YEAR + 1, (day + START_DOY) % DAYS_PER_YEAR)
+    }
+
     pub fn year(&self) -> u32 {
         (self.day + START_DOY) / DAYS_PER_YEAR + 1
     }

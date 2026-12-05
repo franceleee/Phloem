@@ -26,7 +26,7 @@ Every control is a button or slider in the HUD with a tooltip that says what it 
 - Camera: Q/E or right-drag rotate, wheel zooms, WASD or middle-drag pans, F follows your plant.
 - In the world: click a node to wake or pinch its bud, Ctrl+click to prune there; hover leaves, nodes and rivals for details.
 
-Saving: each game (each seed you plant) is one file in `saves` next to Phloem.exe. It saves itself when you close the game, at each new season and when you press Save. On the seed screen, Continue opens the game you played last and Load lists all of them.
+Saving: each game (each seed you plant) is one file in `saves` next to Phloem.exe. It saves itself when you close the game, at each new season and when you press Save. On the seed screen, Continue opens the game you played last and Load lists all of them. Each game also keeps earlier points (History in Load); how many is chosen in Settings.
 
 The Guide (F1, H or the Guide button) explains every control, number and idea; it is updated with every version (see AGENTS.md).
 

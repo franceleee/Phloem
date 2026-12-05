@@ -134,6 +134,9 @@ pub fn end_session() {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     pub autopilot: bool,
+    /// How many earlier points each game keeps (a key from the game's save-history choices;
+    /// empty: the default).
+    pub history: String,
 }
 
 pub fn load_settings() -> Settings {
@@ -142,8 +145,10 @@ pub fn load_settings() -> Settings {
     let Ok(text) = fs::read_to_string(&p) else { return s }; // no file yet: defaults
     for line in text.lines() {
         if let Some((k, v)) = line.split_once('=') {
-            if k.trim() == "autopilot" {
-                s.autopilot = v.trim() == "on";
+            match k.trim() {
+                "autopilot" => s.autopilot = v.trim() == "on",
+                "history" => s.history = v.trim().to_string(),
+                _ => {}
             }
         }
     }
@@ -152,7 +157,7 @@ pub fn load_settings() -> Settings {
 
 pub fn save_settings(s: &Settings) -> Result<(), String> {
     let p = path(SETTINGS_FILE).ok_or("the game folder could not be found")?;
-    let text = format!("autopilot={}\n", if s.autopilot { "on" } else { "off" });
+    let text = format!("autopilot={}\nhistory={}\n", if s.autopilot { "on" } else { "off" }, s.history);
     fs::write(&p, text).map_err(|e| {
         let msg = format!("Could not save the settings: {e}");
         log_line(&msg);

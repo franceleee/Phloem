@@ -37,10 +37,17 @@ From Franz's first play: he was lost on entering the game.
 - [x] Continue (the latest game) and Load (every game) on the seed screen; unreadable files are shown, explained and left alone
 - [x] In-game Guide (F1 / H / button): every control, number and idea; tooltips come from it; tests keep it complete; What's new per version
 
-## 0.0.4: Updates while playing (current)
+## 0.0.4: Updates while playing
 - [x] Dev launcher: new builds are staged and swapped in the next time the game starts; the open game is never touched
 
-## 0.0.5: Feel and look
+## 0.0.5: Save history (current)
+- [x] Earlier points per game in tiers, chosen in Settings; History in Load; playing from a point makes a copy
+- [x] Compressed saves
+
+## 0.0.6: Gaea mode (developer controls)
+- Franz's request: a developer mode to turn every system on or off and test things
+
+## 0.0.7: Feel and look
 - Art pass (palette, leaf shapes, bark, ground), leaf sway, dew and pollen particles
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play
