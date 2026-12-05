@@ -1,8 +1,8 @@
 # Art handoff (graphics work on Phloem)
 
 Written by [Claude] on 2026-12-05 for whoever picks up the art next (Gemini or another AI).
-Current branch with all art: **0.0.13** (last commit 8782df7). The old separate folder
-`E:\dev\Programs\Phloem-art` (branch 0.0.11) is fully merged and superseded: do not work there.
+Current branch with all art: **0.0.13** (last commit 8782df7). Old scratch copies live in `workspace\` (git-ignored, see
+workspace\README.md): do not work there.
 
 Read first: README.md, AGENTS.md (rules for everyone), VISION.md (section on look: "stylized
 low-poly, soft palette: a diorama or terrarium, not photorealism", "lush first"), WORKLOG.md.
