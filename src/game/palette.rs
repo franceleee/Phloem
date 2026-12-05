@@ -68,6 +68,11 @@ pub const RF_FLOWERS: [Color; 4] = [Color::srgb(0.90, 0.22, 0.18), Color::srgb(0
 /// Stem and centre: vertex colours, multiplied by the petal colour of the material.
 pub const FLOWER_STEM: Color = Color::srgb(0.36, 0.52, 0.26);
 pub const FLOWER_CENTRE: Color = Color::srgb(0.85, 0.62, 0.18);
+pub const PUDDLE: Color = Color::srgb(0.42, 0.52, 0.60);
+/// Cut end of a log.
+pub const WOOD_END: Color = Color::srgb(0.80, 0.68, 0.50);
+pub const BIRD: Color = Color::srgb(0.20, 0.20, 0.24);
+pub const MIST: Color = Color::srgba(0.92, 0.94, 0.96, 0.16);
 pub const MUSHROOM_STEM: Color = Color::srgb(0.92, 0.88, 0.80);
 pub const MUSHROOM_CAP: Color = Color::srgb(0.62, 0.38, 0.24);
 /// Butterfly wings (four kinds).

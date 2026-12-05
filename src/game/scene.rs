@@ -113,7 +113,10 @@ fn spawn_scene(
     let mushroom_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() });
     let flower_mesh = meshes.add(flower_mesh());
     let flower_mats = pal::FLOWERS.iter().map(|c| materials.add(StandardMaterial { base_color: *c, perceptual_roughness: 0.7, double_sided: true, cull_mode: None, ..default() })).collect();
-    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat, flower_mesh, flower_mats };
+    let log_mesh = meshes.add(log_mesh());
+    let puddle_mesh = meshes.add(puddle_mesh());
+    let puddle_mat = materials.add(StandardMaterial { base_color: pal::PUDDLE, perceptual_roughness: 0.06, reflectance: 0.7, ..default() });
+    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat, flower_mesh, log_mesh, puddle_mesh, puddle_mat, flower_mats };
     spawn_decor(&mut commands, w, &assets, &cover_mats);
     commands.insert_resource(assets);
     commands.insert_resource(GroundCover { mats: cover_mats });
@@ -130,8 +133,17 @@ pub struct DecorAssets {
     mushroom_mesh: Handle<Mesh>,
     mushroom_mat: Handle<StandardMaterial>,
     flower_mesh: Handle<Mesh>,
+    log_mesh: Handle<Mesh>,
+    puddle_mesh: Handle<Mesh>,
+    puddle_mat: Handle<StandardMaterial>,
     /// Flower colours; recoloured for the rainforest look.
     pub flower_mats: Vec<Handle<StandardMaterial>>,
+}
+
+/// A puddle in a low, damp spot: fills after heavy rain, dries up over the next days.
+#[derive(Component)]
+pub struct Puddle {
+    pub size: f32,
 }
 
 /// A wildflower in a sunny, open spot: blooms in spring and early summer.
@@ -206,6 +218,41 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                         Dew { size, phase: crng.random_range(0.0..6.28) },
                     ));
                 }
+            }
+        }
+    }
+    // Fallen logs here and there in the shade, and puddle hollows in the dampest low spots.
+    let mut lrng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x1065);
+    for z in 1..GRID - 1 {
+        for x in 1..GRID - 1 {
+            let i = w.soil.idx(x, z);
+            let (cx, cz) = w.soil.cell_centre(x, z);
+            if w.soil.rock[i] || (cx - po.x).powi(2) + (cz - po.z).powi(2) < 1.2 * 1.2 {
+                continue;
+            }
+            if w.ground_light[i] < 0.6 && lrng.random::<f32>() < 0.012 {
+                let len = lrng.random_range(0.7..1.6);
+                let r = lrng.random_range(0.05..0.1);
+                commands.spawn((
+                    Decor(Vec3::new(cx, 0.0, cz)),
+                    Mesh3d(a.log_mesh.clone()),
+                    MeshMaterial3d(a.rock_mat.clone()), // white: the log's colours are in its vertices
+                    Transform::from_xyz(cx, w.soil.height[i] + r * 0.8, cz)
+                        .with_scale(Vec3::new(len, r, r))
+                        .with_rotation(Quat::from_rotation_y(lrng.random_range(0.0..std::f32::consts::PI))),
+                ));
+            }
+            if w.soil.capacity[i][0] > 32.0 && lrng.random::<f32>() < 0.18 {
+                commands.spawn((
+                    Decor(Vec3::new(cx, 0.0, cz)),
+                    Mesh3d(a.puddle_mesh.clone()),
+                    MeshMaterial3d(a.puddle_mat.clone()),
+                    Transform::from_xyz(cx + lrng.random_range(-0.1..0.1), w.soil.height[i] + 0.006, cz + lrng.random_range(-0.1..0.1))
+                        .with_scale(Vec3::ZERO)
+                        .with_rotation(Quat::from_rotation_y(lrng.random_range(0.0..6.28))),
+                    bevy::light::NotShadowCaster,
+                    Puddle { size: lrng.random_range(0.18..0.38) },
+                ));
             }
         }
     }
@@ -564,6 +611,50 @@ fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
         }
     }
     let _ = s;
+    build_mesh(pos, nor, col)
+}
+
+/// A fallen log along x (length 1, radius 1 before scaling): bark sides, a mossy top, pale cut ends with rings.
+fn log_mesh() -> Mesh {
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let sides = 7;
+    let ring = |x: f32, k: usize, r: f32| {
+        let a = k as f32 / sides as f32 * std::f32::consts::TAU;
+        Vec3::new(x, a.sin() * r, a.cos() * r)
+    };
+    for k in 0..sides {
+        let a_mid = (k as f32 + 0.5) / sides as f32 * std::f32::consts::TAU;
+        let up = a_mid.sin(); // 1 on top
+        let mut c = shade(pal::BARK_OLD, 0.85 + hash01(k as u32, 11) * 0.2);
+        if up > 0.3 {
+            c = mix(c, pal::MOSS, (up - 0.3) * 1.2);
+        }
+        let cl = lin(c);
+        let (a0, a1, b0, b1) = (ring(-0.5, k, 1.0), ring(-0.5, k + 1, 1.0), ring(0.5, k, 0.9), ring(0.5, k + 1, 0.9));
+        tri(&mut pos, &mut nor, &mut col, a0, b0, b1, cl, cl, cl);
+        tri(&mut pos, &mut nor, &mut col, a0, b1, a1, cl, cl, cl);
+        // Cut ends: pale wood, darker rim.
+        let wood = lin(pal::WOOD_END);
+        let rim = lin(shade(pal::WOOD_END, 0.75));
+        tri(&mut pos, &mut nor, &mut col, Vec3::new(-0.5, 0.0, 0.0), a1, a0, wood, rim, rim);
+        tri(&mut pos, &mut nor, &mut col, Vec3::new(0.5, 0.0, 0.0), b0, b1, wood, rim, rim);
+    }
+    build_mesh(pos, nor, col)
+}
+
+/// A flat, irregular puddle (radius about 1 before scaling).
+fn puddle_mesh() -> Mesh {
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let n = 11;
+    let c = [1.0, 1.0, 1.0, 1.0];
+    let edge = |k: usize| {
+        let a = k as f32 / n as f32 * std::f32::consts::TAU;
+        let r = 0.75 + hash01(k as u32 % n as u32, 13) * 0.35;
+        Vec3::new(a.cos() * r * 1.2, 0.0, a.sin() * r * 0.85)
+    };
+    for k in 0..n {
+        tri(&mut pos, &mut nor, &mut col, Vec3::ZERO, edge(k + 1), edge(k), c, c, c);
+    }
     build_mesh(pos, nor, col)
 }
 

@@ -3,6 +3,7 @@
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
 ## 2026-12-05 [Claude], branch 0.0.13: art merged with the version display
+- Puddles in the dampest low spots fill after heavy rain and dry over a few days (wetness carried day to day; a few always in the rainforest look). Fallen logs (bark, mossy top, pale cut ends) on about 1% of shaded cells. Ground mist: large soft see-through discs drifting low on humid mornings and after rain, a light haze all day in the rainforest look (one shared material, its opacity follows the mist). Seven birds circle high over the canopy by day, banking, with a few flaps now and then. Tests for wetness, birds and mist timing. Checked: build OK, smoke OK, puddles seen in screenshots; logs, mist and birds not seen in the 13:00 shots.
 The other session finished 0.0.12 (version in the window title and on the seed screen). Merged origin/0.0.11 (all the art so far) into it; one conflict in What's new, resolved by keeping both. (First merge used a stale local copy of 0.0.11 and missed the rainforest, critters and flowers; merged again from the fetched 0.0.11.) Cargo version 0.0.13. Art work continues on this branch in the real folder.
 
 ## 2026-12-05 [Claude], branch 0.0.12: version shown

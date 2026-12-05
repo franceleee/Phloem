@@ -3,7 +3,7 @@
 //! They move in real time, so the world still breathes while the game is paused.
 
 use super::palette as pal;
-use super::scene::{Dew, Flower, Mushroom, Tuft};
+use super::scene::{Dew, Flower, Mushroom, Puddle, Tuft};
 use super::{Clock, Sim};
 use crate::sim::climate::Season;
 use crate::sim::world::{CELL, GRID};
@@ -15,8 +15,8 @@ pub struct AmbiencePlugin;
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnowCover>()
-            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters))
-            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies));
+            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_birds, spawn_mist))
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, fill_puddles, glide_birds, drift_mist));
     }
 }
 
@@ -326,6 +326,176 @@ fn bloom_flowers(
     }
 }
 
+/// How full the puddles are (0..1), from today's rain and how wet the last days were.
+fn next_wetness(wet: f32, rain_mm: f32) -> f32 {
+    (wet * 0.6 + rain_mm / 12.0).clamp(0.0, 1.0)
+}
+
+fn fill_puddles(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut state: Local<(Option<u32>, f32)>, mut q: Query<(&mut Transform, &Puddle)>, added: Query<(), Added<Puddle>>) {
+    let day = sim.0.climate.day;
+    let new_day = state.0 != Some(day);
+    if !new_day && added.is_empty() {
+        return;
+    }
+    if new_day {
+        state.1 = next_wetness(state.1, sim.0.climate.rain);
+        state.0 = Some(day);
+    }
+    // Frozen puddles stay as they are; the rainforest look always has a few.
+    let wet = if gaea.rainforest { state.1.max(0.45) } else { state.1 };
+    let fill = ((wet - 0.15) / 0.6).clamp(0.0, 1.0);
+    for (mut tf, p) in &mut q {
+        let s = p.size * fill;
+        let v = Vec3::new(s, 1.0, s);
+        if tf.scale != v {
+            tf.scale = if s > 0.0 { v } else { Vec3::ZERO };
+        }
+    }
+}
+
+const BIRD_COUNT: usize = 7;
+
+#[derive(Component)]
+struct Bird {
+    centre: Vec3,
+    radius: f32,
+    phase: f32,
+    speed: f32,
+}
+
+/// A small gliding bird: two swept wings in a shallow V. Points along +z.
+fn bird_mesh() -> Mesh {
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let c = [1.0, 1.0, 1.0, 1.0];
+    for s in [-1.0f32, 1.0] {
+        let root_f = Vec3::new(0.0, 0.0, 0.25);
+        let root_b = Vec3::new(0.0, 0.0, -0.25);
+        let tip = Vec3::new(s * 1.0, 0.18, -0.35);
+        super::scene::tri(&mut pos, &mut nor, &mut col, root_f, tip, root_b, c, c, c);
+    }
+    // Body and tail.
+    super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.45), Vec3::new(0.08, 0.0, -0.3), Vec3::new(-0.08, 0.0, -0.3), c, c, c);
+    super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, -0.3), Vec3::new(0.14, 0.0, -0.6), Vec3::new(-0.14, 0.0, -0.6), c, c, c);
+    super::scene::build_mesh(pos, nor, col)
+}
+
+fn spawn_birds(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let mesh = meshes.add(bird_mesh());
+    let mat = materials.add(StandardMaterial { base_color: pal::BIRD, double_sided: true, cull_mode: None, perceptual_roughness: 0.9, ..default() });
+    let half = GRID as f32 * CELL * 0.5;
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0xB1BD);
+    for _ in 0..BIRD_COUNT {
+        let centre = Vec3::new(rng.random_range(-half * 0.6..half * 0.6), rng.random_range(7.0..10.0), rng.random_range(-half * 0.6..half * 0.6));
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(centre).with_scale(Vec3::ZERO),
+            bevy::light::NotShadowCaster,
+            Bird { centre, radius: rng.random_range(2.0..5.0), phase: rng.random_range(0.0..6.28), speed: rng.random_range(0.12..0.22) },
+        ));
+    }
+}
+
+/// Birds circle high over the canopy by day, except in heavy rain.
+fn birds_out(hour: f32, rain_mm: f32) -> bool {
+    (6.0..20.0).contains(&hour) && rain_mm < 6.0
+}
+
+fn glide_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Bird)>) {
+    let out = birds_out(clock.hour(), sim.0.climate.rain);
+    let t = time.elapsed_secs();
+    for (mut tf, b) in &mut q {
+        if !out {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        }
+        let a = t * b.speed + b.phase;
+        let p = b.centre + Vec3::new(a.cos() * b.radius, (a * 2.3).sin() * 0.4, a.sin() * b.radius);
+        // Flying counter-clockwise: heading is the tangent; bank into the turn; a few flaps now and then.
+        let heading = Vec3::new(-a.sin(), 0.0, a.cos());
+        let flap = if (t * 0.5 + b.phase).sin() > 0.7 { (t * 12.0).sin() * 0.35 } else { 0.0 };
+        tf.translation = p;
+        tf.rotation = Quat::from_rotation_y(heading.x.atan2(heading.z)) * Quat::from_rotation_z(-0.25);
+        tf.scale = Vec3::new(0.16, 0.16 * (1.0 + flap), 0.16);
+    }
+}
+
+const MIST_COUNT: usize = 18;
+
+#[derive(Component)]
+struct Mist {
+    home: Vec3,
+    phase: f32,
+}
+
+#[derive(Resource)]
+struct MistMat(Handle<StandardMaterial>);
+
+fn spawn_mist(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let mesh = meshes.add(Circle::new(1.0).mesh().resolution(10));
+    let mat = materials.add(StandardMaterial { base_color: pal::MIST.with_alpha(0.0), alpha_mode: AlphaMode::Blend, unlit: true, double_sided: true, cull_mode: None, ..default() });
+    let half = GRID as f32 * CELL * 0.5;
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0x3157);
+    for _ in 0..MIST_COUNT {
+        let home = Vec3::new(rng.random_range(-half..half), rng.random_range(0.15..0.7), rng.random_range(-half..half));
+        let s = rng.random_range(2.0..4.0);
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(home).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)).with_scale(Vec3::new(s * 1.4, s, 1.0)),
+            bevy::light::NotShadowCaster,
+            Visibility::Hidden,
+            Mist { home, phase: rng.random_range(0.0..100.0) },
+        ));
+    }
+    commands.insert_resource(MistMat(mat));
+}
+
+/// How thick the ground mist is (0..1): humid mornings, after rain; a light haze all day in the rainforest look.
+fn mist_amount(hour: f32, humidity: f32, rain_mm: f32, rainforest: bool) -> f32 {
+    let morning = ((hour - 4.0) / 1.5).clamp(0.0, 1.0) * ((10.0 - hour) / 2.5).clamp(0.0, 1.0);
+    let damp = ((humidity - 0.7) / 0.25).clamp(0.0, 1.0).max((rain_mm / 10.0).min(1.0) * 0.6);
+    let m = morning * damp;
+    if rainforest { m.max(0.35) } else { m }
+}
+
+fn drift_mist(
+    time: Res<Time<Real>>,
+    clock: Res<Clock>,
+    sim: Res<Sim>,
+    gaea: Res<super::gaea::GaeaView>,
+    mat: Option<Res<MistMat>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut q: Query<(&mut Transform, &mut Visibility, &Mist)>,
+) {
+    let c = &sim.0.climate;
+    let amount = mist_amount(clock.hour(), c.humidity, c.rain, gaea.rainforest);
+    if let Some(mat) = mat {
+        if let Some(mut m) = mats.get_mut(&mat.0) {
+            let a = pal::MIST.alpha() * amount;
+            if (m.base_color.alpha() - a).abs() > 0.002 {
+                m.base_color = pal::MIST.with_alpha(a);
+            }
+        }
+    }
+    let t = time.elapsed_secs();
+    let half = GRID as f32 * CELL * 0.5;
+    for (mut tf, mut vis, m) in &mut q {
+        let want = if amount > 0.01 { Visibility::Inherited } else { Visibility::Hidden };
+        if *vis != want {
+            *vis = want;
+        }
+        if amount <= 0.01 {
+            continue;
+        }
+        let mut x = m.home.x + t * 0.05 + (t * 0.1 + m.phase).sin() * 0.4;
+        x = (x + half).rem_euclid(2.0 * half) - half;
+        tf.translation = Vec3::new(x, m.home.y + (t * 0.2 + m.phase).sin() * 0.05, m.home.z);
+    }
+}
+
 const BUTTERFLY_COUNT: usize = 24;
 const FIREFLY_COUNT: usize = 60;
 
@@ -471,6 +641,22 @@ mod tests {
         assert_eq!(bloom(Season::Spring, 0.6, 1.0, false), 0.0);
         assert!(bloom(Season::Summer, 0.85, 1.0, false) > 0.5);
         assert_eq!(bloom(Season::Spring, 0.1, 0.0, true), 1.0);
+    }
+
+    #[test]
+    fn puddles_birds_and_mist() {
+        let mut w = 0.0;
+        w = next_wetness(w, 15.0);
+        assert!(w > 0.9);
+        for _ in 0..4 {
+            w = next_wetness(w, 0.0);
+        }
+        assert!(w < 0.15, "dries in a few days: {w}");
+        assert!(birds_out(12.0, 0.0) && !birds_out(23.0, 0.0) && !birds_out(12.0, 20.0));
+        assert!(mist_amount(6.5, 0.95, 0.0, false) > 0.5);
+        assert_eq!(mist_amount(14.0, 0.95, 0.0, false), 0.0);
+        assert_eq!(mist_amount(6.5, 0.4, 0.0, false), 0.0);
+        assert!(mist_amount(14.0, 0.4, 0.0, true) > 0.3);
     }
 
     #[test]
