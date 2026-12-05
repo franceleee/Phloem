@@ -30,10 +30,12 @@ struct RivalAssets {
     crown_mats: Vec<Handle<StandardMaterial>>,
     bark: Handle<StandardMaterial>,
     herb_stem: Handle<StandardMaterial>,
-    shown: HashMap<u32, (Entity, Entity)>,
+    /// Crown entity, trunk entity and the mesh slot (kind * VARIANTS + style) they show.
+    shown: HashMap<u32, (Entity, Entity, usize)>,
     /// Dead trees left standing as bare grey snags for a while: trunk entity and the day it died.
     snags: HashMap<u32, (Entity, u32)>,
     snag: Handle<StandardMaterial>,
+    rf_snag: Handle<StandardMaterial>,
     first: bool,
 }
 
@@ -47,7 +49,7 @@ fn regen_rivals(mut commands: Commands, world_gen: Res<super::saves::WorldGen>, 
         return;
     }
     *seen = world_gen.0;
-    for (_, (ce, te)) in assets.shown.drain() {
+    for (_, (ce, te, _)) in assets.shown.drain() {
         commands.entity(ce).despawn();
         commands.entity(te).despawn();
     }
@@ -62,12 +64,15 @@ fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
     let trunks = temperate_trunks().into_iter().map(|m| meshes.add(m)).collect();
     let trunk = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(6));
     let crown_mats = (0..2 * HUES * HEALTH)
-        .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() }))
+        // Both faces drawn: palm and fern fronds, lianas and herb leaves are single sheets that
+        // would vanish when seen from their back.
+        .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
     let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, perceptual_roughness: 1.0, ..default() });
     let herb_stem = materials.add(StandardMaterial { base_color: pal::STEM_GREEN, perceptual_roughness: 1.0, ..default() });
     let snag = materials.add(StandardMaterial { base_color: pal::SNAG, perceptual_roughness: 1.0, ..default() });
-    commands.insert_resource(RivalAssets { crowns, trunks, trunk, crown_mats, bark, herb_stem, shown: HashMap::new(), snags: HashMap::new(), snag, first: true });
+    let rf_snag = materials.add(StandardMaterial { base_color: pal::RF_SNAG, perceptual_roughness: 1.0, ..default() });
+    commands.insert_resource(RivalAssets { crowns, trunks, trunk, crown_mats, bark, herb_stem, shown: HashMap::new(), snags: HashMap::new(), snag, rf_snag, first: true });
 }
 
 /// Cut-away: rivals standing between the camera and the camera's focus are hidden,
@@ -84,7 +89,7 @@ fn cutaway(
     let back = ct.back().as_vec3(); // from focus toward the camera
     let w = &sim.0;
     for r in w.rivals.iter().filter(|r| r.alive) {
-        let Some(&(ce, te)) = assets.shown.get(&r.id) else { continue };
+        let Some(&(ce, te, _)) = assets.shown.get(&r.id) else { continue };
         let ground = w.soil.ground_height(r.x, r.z);
         let c = Vec3::new(r.x, ground + r.height - r.crown_depth() * 0.5, r.z);
         let rel = c - focus;
@@ -113,6 +118,8 @@ fn deciduous(r: &Rival) -> bool {
 
 /// How long a dead tree stands as a snag, in days.
 const SNAG_DAYS: u32 = 240;
+/// In the rainforest dead wood rots fast: a snag stands about two months.
+const RF_SNAG_DAYS: u32 = 60;
 
 fn mat_index(r: &Rival) -> usize {
     let h = ((r.traits.hue * HUES as f32) as usize).min(HUES - 1);
@@ -136,10 +143,13 @@ fn deciduous_crown_width(leafy: f32) -> f32 {
     if leafy < BARE_BELOW { 0.0 } else { leafy.sqrt() }
 }
 
-/// Which crown shape a rival gets: evergreen trees are conifers, other trees broadleaf;
-/// shrubs are low mounds of small blobs, herbs a clump of strap leaves.
-fn crown_kind(r: &Rival) -> usize {
+/// Which crown shape a rival gets. Woodland: evergreen trees are conifers, other trees broadleaf;
+/// shrubs are low mounds of small blobs, herbs a clump of strap leaves. Rainforest (`rf`): most
+/// tree species are dipterocarps (kind 0), evergreen or not; about one in six is a palm (kind 1);
+/// shrubs are tree ferns and herbs big-leaved clumps.
+fn crown_kind(r: &Rival, rf: bool) -> usize {
     match r.form {
+        Form::Tree if rf => palm_species(r) as usize,
         Form::Tree if !deciduous(r) => 1,
         Form::Tree => 0,
         Form::Shrub => 2,
@@ -147,11 +157,39 @@ fn crown_kind(r: &Rival) -> usize {
     }
 }
 
+/// Share of rainforest tree species drawn as palms; the rest are dipterocarps.
+const PALM_SHARE: f32 = 1.0 / 6.0;
+
+/// Whether a rainforest tree's species is a palm (fixed by the species, so a species looks alike).
+fn palm_species(r: &Rival) -> bool {
+    hash01(r.species, 41) < PALM_SHARE
+}
+
+/// Below this height a dipterocarp wears the young, narrow crown (style 3).
+const YOUNG_DIPTEROCARP: f32 = 6.0;
+
+/// Drawn crown depth of a dipterocarp, as a share of its crown radius: a broad, shallow crown on a
+/// long clean bole. Only the drawing; the light the tree casts is unchanged.
+const DIPTEROCARP_DEPTH: f32 = 0.9;
+
+fn dipterocarp(r: &Rival, rf: bool) -> bool {
+    rf && r.form == Form::Tree && !palm_species(r)
+}
+
 use super::tree_shapes::{self as shapes, VARIANTS};
 
 /// Which of the styles of its kind a plant gets (fixed by its id).
-fn variant(r: &Rival) -> usize {
+/// Rainforest dipterocarps: the young style until grown, then one of the three grown ones.
+fn variant(r: &Rival, rf: bool) -> usize {
+    if dipterocarp(r, rf) {
+        return if r.height < YOUNG_DIPTEROCARP { 3 } else { ((hash01(r.id, 31) * 3.0) as usize).min(2) };
+    }
     ((hash01(r.id, 31) * VARIANTS as f32) as usize).min(VARIANTS - 1)
+}
+
+/// The mesh slot (crown kind and style) a rival is drawn with.
+fn slot(r: &Rival, rf: bool) -> usize {
+    crown_kind(r, rf) * VARIANTS + variant(r, rf)
 }
 
 fn temperate_crowns() -> Vec<Mesh> {
@@ -170,10 +208,10 @@ fn temperate_trunks() -> Vec<Mesh> {
     v
 }
 
-/// The rainforest look: canopy giants, palms, tree ferns and big-leaved herbs.
+/// The rainforest look: dipterocarps (four styles), palms, tree ferns and big-leaved herbs.
 fn rainforest_crowns() -> Vec<Mesh> {
-    let mut v = Vec::new();
-    for f in [super::rainforest::emergent_mesh as fn() -> Mesh, super::rainforest::palm_mesh, super::rainforest::tree_fern_mesh, super::rainforest::big_leaf_mesh] {
+    let mut v: Vec<Mesh> = (0..VARIANTS).map(super::rainforest::dipterocarp_mesh).collect();
+    for f in [super::rainforest::palm_mesh as fn() -> Mesh, super::rainforest::tree_fern_mesh, super::rainforest::big_leaf_mesh] {
         v.extend((0..VARIANTS).map(|_| f()));
     }
     v
@@ -187,8 +225,9 @@ fn rainforest_trunks() -> Vec<Mesh> {
     v
 }
 
-fn transforms(r: &Rival, ground: f32, leafy: f32) -> (Transform, Transform) {
+fn transforms(r: &Rival, ground: f32, leafy: f32, rf: bool) -> (Transform, Transform) {
     let depth = r.crown_depth().max(0.02);
+    let depth = if dipterocarp(r, rf) { depth.min(r.crown_r * DIPTEROCARP_DEPTH).max(0.02) } else { depth };
     let crown_c = Vec3::new(r.x, ground + r.height - depth * 0.5, r.z);
     // Crown fullness follows leaf area: a thin crown is drawn smaller.
     let width = if deciduous(r) { deciduous_crown_width(leafy) } else { (r.lai() / 3.0).clamp(0.35, 1.0).sqrt() };
@@ -208,13 +247,30 @@ fn transforms(r: &Rival, ground: f32, leafy: f32) -> (Transform, Transform) {
     let yaw = Quat::from_rotation_y(hash01(r.id, 33) * std::f32::consts::TAU);
     let crown = crown.with_rotation(yaw);
     let at = Vec3::new(r.x, ground + trunk_h * 0.5, r.z);
-    let trunk = if crown_kind(r) < 3 {
+    let trunk = if crown_kind(r, rf) < 3 {
         // Branching trunks are modelled in proportion: scale them evenly by the bole height.
         Transform::from_translation(at).with_scale(Vec3::splat(trunk_h)).with_rotation(yaw)
     } else {
         Transform::from_translation(at).with_scale(Vec3::new(trunk_r, trunk_h, trunk_r))
     };
     (crown, trunk)
+}
+
+/// A dead tree's trunk, from how it stood alive: standing on as a snag, leaning a little, or
+/// after a storm lying on the ground. Branching trunks are scaled evenly by the bole height, so
+/// their real radius is `BOLE_R` times that; plain stems are scaled by their radius.
+fn snag_pose(mut t: Transform, id: u32, storm: bool) -> Transform {
+    let lean = if storm { std::f32::consts::FRAC_PI_2 - 0.04 } else { 0.06 + pal::hash01(id, 7) * 0.08 };
+    let yaw = pal::hash01(id, 8) * std::f32::consts::TAU;
+    let even = (t.scale.x - t.scale.y).abs() < 1e-4;
+    let radius = if even { t.scale.x * shapes::BOLE_R } else { t.scale.x };
+    let foot = t.translation - Vec3::Y * t.scale.y * 0.5 + if storm { Vec3::Y * radius } else { Vec3::ZERO };
+    let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(lean);
+    t.rotation = rot;
+    t.translation = foot + rot * Vec3::Y * t.scale.y * 0.5;
+    t.scale.x *= 0.85;
+    t.scale.z *= 0.85;
+    t
 }
 
 fn sync_rivals(
@@ -290,10 +346,11 @@ fn sync_rivals(
     for r in w.rivals.iter().filter(|r| r.alive) {
         alive_ids.insert(r.id);
         let ground = w.soil.ground_height(r.x, r.z);
-        let (ct, tt) = transforms(r, ground, leafiness(r));
+        let (ct, tt) = transforms(r, ground, leafiness(r), rf);
+        let want = slot(r, rf);
         let mat = assets.crown_mats[mat_index(r)].clone();
         match assets.shown.get(&r.id) {
-            Some(&(ce, te)) => {
+            Some(&(ce, te, had)) => {
                 if let Ok(mut t) = q.get_mut(ce) {
                     *t = ct;
                 }
@@ -301,14 +358,22 @@ fn sync_rivals(
                     *t = tt;
                 }
                 commands.entity(ce).insert(MeshMaterial3d(mat));
+                // A young dipterocarp grown into the canopy, or the look switched: new shapes.
+                if had != want {
+                    let (kind, var) = (want / VARIANTS, want % VARIANTS);
+                    commands.entity(ce).insert(Mesh3d(assets.crowns[want].clone()));
+                    let tmesh = if kind < 3 { assets.trunks[kind * VARIANTS + var].clone() } else { assets.trunk.clone() };
+                    commands.entity(te).insert(Mesh3d(tmesh));
+                    assets.shown.insert(r.id, (ce, te, want));
+                }
             }
             None => {
-                let (kind, var) = (crown_kind(r), variant(r));
-                let ce = commands.spawn((Mesh3d(assets.crowns[kind * VARIANTS + var].clone()), MeshMaterial3d(mat), ct, RivalVisual(r.id))).id();
+                let (kind, var) = (want / VARIANTS, want % VARIANTS);
+                let ce = commands.spawn((Mesh3d(assets.crowns[want].clone()), MeshMaterial3d(mat), ct, RivalVisual(r.id))).id();
                 let tm = if r.form == Form::Herb { assets.herb_stem.clone() } else { assets.bark.clone() };
                 let tmesh = if kind < 3 { assets.trunks[kind * VARIANTS + var].clone() } else { assets.trunk.clone() };
                 let te = commands.spawn((Mesh3d(tmesh), MeshMaterial3d(tm), tt, RivalVisual(r.id))).id();
-                assets.shown.insert(r.id, (ce, te));
+                assets.shown.insert(r.id, (ce, te, want));
             }
         }
     }
@@ -316,21 +381,14 @@ fn sync_rivals(
     // Trees that die in a storm were blown over: they lie on the ground instead of standing.
     let storm = matches!(&w.hazards.current, Some(h) if h.kind == crate::sim::events::HazardKind::Storm && day <= h.start + h.days + 1);
     for id in gone {
-        if let Some((ce, te)) = assets.shown.remove(&id) {
+        if let Some((ce, te, _)) = assets.shown.remove(&id) {
             commands.entity(ce).despawn();
             // A dead tree stands on as a bare grey snag, leaning a little, before it falls; smaller plants just go.
             let tall = q.get(te).map(|t| t.scale.y > 1.2).unwrap_or(false);
             if tall && !assets.first {
-                let snag = assets.snag.clone();
+                let snag = if rf { assets.rf_snag.clone() } else { assets.snag.clone() };
                 if let Ok(mut t) = q.get_mut(te) {
-                    let lean = if storm { std::f32::consts::FRAC_PI_2 - 0.04 } else { 0.06 + pal::hash01(id, 7) * 0.08 };
-                    let yaw = pal::hash01(id, 8) * std::f32::consts::TAU;
-                    let foot = t.translation - Vec3::Y * t.scale.y * 0.5 + if storm { Vec3::Y * t.scale.x * 0.8 } else { Vec3::ZERO };
-                    let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(lean);
-                    t.rotation = rot;
-                    t.translation = foot + rot * Vec3::Y * t.scale.y * 0.5;
-                    t.scale.x *= 0.85;
-                    t.scale.z *= 0.85;
+                    *t = snag_pose(*t, id, storm);
                 }
                 commands.entity(te).insert(MeshMaterial3d(snag));
                 assets.snags.insert(id, (te, day));
@@ -340,7 +398,9 @@ fn sync_rivals(
         }
     }
     // Snags fall and rot away after about two thirds of a year.
-    let fallen: Vec<u32> = assets.snags.iter().filter(|(_, (_, d))| day.saturating_sub(*d) > SNAG_DAYS || day < *d).map(|(id, _)| *id).collect();
+    // In the rainforest they go within about two months.
+    let snag_days = if rf { RF_SNAG_DAYS } else { SNAG_DAYS };
+    let fallen: Vec<u32> = assets.snags.iter().filter(|(_, (_, d))| day.saturating_sub(*d) > snag_days || day < *d).map(|(id, _)| *id).collect();
     for id in fallen {
         if let Some((te, _)) = assets.snags.remove(&id) {
             commands.entity(te).despawn();
@@ -351,6 +411,58 @@ fn sync_rivals(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn storm_log_lies_on_the_ground() {
+        // A 10 m branching trunk (scaled evenly) and a thin herb-like stem, both standing on y = 0.
+        for t in [Transform::from_xyz(3.0, 5.0, 2.0).with_scale(Vec3::splat(10.0)), Transform::from_xyz(0.0, 1.0, 0.0).with_scale(Vec3::new(0.05, 2.0, 0.05))] {
+            for id in 0..20 {
+                let log = snag_pose(t, id, true);
+                let axis = log.rotation * Vec3::Y;
+                assert!(axis.y.abs() < 0.1, "a storm log lies flat");
+                let radius = if t.scale.x == t.scale.y { t.scale.x * shapes::BOLE_R } else { t.scale.x };
+                // The log's underside touches the ground, give or take its slight tilt.
+                let low = log.translation.y - axis.y.abs() * t.scale.y * 0.5 - radius;
+                assert!(low.abs() < 0.5, "log {id} floats {low} m");
+            }
+            let snag = snag_pose(t, 3, false);
+            assert!((snag.translation.y - t.translation.y).abs() < 0.1, "a snag stays standing on its foot");
+        }
+    }
+
+    #[test]
+    fn rainforest_trees_are_mostly_dipterocarps() {
+        use rand::SeedableRng;
+        let dna = crate::sim::dna::Dna::random(&mut rand_chacha::ChaCha8Rng::seed_from_u64(5));
+        let (mut palms, mut trees) = (0, 0);
+        for s in 0..600 {
+            let mut r = Rival::new(s, s, 0.0, 0.0, dna.clone(), 0.0);
+            r.form = Form::Tree;
+            trees += 1;
+            match crown_kind(&r, true) {
+                1 => palms += 1,
+                0 => {}
+                k => panic!("a rainforest tree got crown kind {k}"),
+            }
+            // The woodland keeps its old rule: evergreen trees are conifers.
+            assert_eq!(crown_kind(&r, false), if r.deciduous() { 0 } else { 1 });
+        }
+        let share = palms as f32 / trees as f32;
+        assert!(share > 0.08 && share < 0.25, "palm share {share}");
+        // A young dipterocarp wears the young crown, a grown one one of the three grown styles.
+        let mut r = Rival::new(1, 7, 0.0, 0.0, dna, 0.0);
+        r.form = Form::Tree;
+        r.species = (0..1000).find(|s| hash01(*s, 41) >= PALM_SHARE).unwrap();
+        r.height = 3.0;
+        assert_eq!(variant(&r, true), 3);
+        r.height = 12.0;
+        assert!(variant(&r, true) < 3);
+        // Grown, it is drawn with a crown no deeper than 0.9 of its radius on a long bole.
+        r.crown_r = 3.0;
+        let (c, t) = transforms(&r, 0.0, 1.0, true);
+        assert!(c.scale.y * 2.0 <= 3.0 * DIPTEROCARP_DEPTH + 1e-3);
+        assert!(t.scale.y > r.height * 0.6);
+    }
 
     #[test]
     fn winter_crowns_are_bare() {

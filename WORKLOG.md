@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.15 (version 0.0.16): rainforest of dipterocarps, not palms
+Shell: PowerShell (through Claude Code's Git Bash for scripts) on the laptop. Franz: "the rainforest looks like a palm grove; real rainforests are full of dipterocarps". Handoff items 1, 2 and art item 4 of HANDOFF_RAINFOREST.md.
+- Cause: `crown_kind` chose the crown by leaf habit only. Evergreen trees got kind 1, which in the rainforest is the palm, and 75% of rainforest species are evergreen, so nearly every tree was a palm.
+- Rainforest crowns now by species and size (src/game/rival_render.rs): about 5 tree species in 6 are dipterocarps (kind 0, evergreen or drought-deciduous), 1 in 6 palms (`PALM_SHARE`, by species hash). Dipterocarps under 6 m wear a young, narrow crown, then one of three grown styles; the mesh is swapped when a tree grows up or the look switches (the shown map keeps each rival's mesh slot). Woodland rule unchanged.
+- Four dipterocarp crowns (src/game/rainforest.rs `dipterocarp_mesh`, replacing `emergent_mesh`): cauliflower dome, flat emergent umbrella with lianas, layered pads with gaps, young narrow crown. Drawn crown depth of a dipterocarp capped at 0.9 of its crown radius, so it sits broad and shallow on a long clean bole (drawing only; light and simulation unchanged). Buttressed trunk limbs shortened so they stay inside the crown.
+- Rival crown materials are now double-sided: palm and fern fronds, lianas and herb leaves are single sheets and vanished when seen from their back (part of the "bare trunk" look).
+- Bare trunks, proven: a probe coloured snags magenta in the rainforest smoke run; about 30 leaning magenta trunks in the wet-season plot. A second probe (crown sizes of all tall live trees, seed 7) showed no live tree with a vanished crown. Snags now stand 60 days in the rainforest (`RF_SNAG_DAYS`; woodland keeps 240) and are bleached pale (`pal::RF_SNAG`). Probe code in workspace\probes\probe_snags_crowns.diff (not committed).
+- Floating storm log fixed: `snag_pose` lifts a felled trunk by its real radius (`BOLE_R` times the bole height for evenly scaled trunks) instead of 0.8 times the bole height. Test storm_log_lies_on_the_ground.
+- Guide: Other plants (dipterocarps, palms, tree ferns), Life on the ground (rainforest snags), What's new 0.0.16 (the 0.0.11 line shortened again to stay within 400 words). Cargo version 0.0.16.
+
+### Checked
+- `cargo build` (CARGO_HOME on E:): no warnings. `cargo test --lib`: 57 passed (new: storm_log_lies_on_the_ground, rainforest_trees_are_mostly_dipterocarps). The Guide length test failed twice on the way (What's new 435, then 404 words); fixed by shortening.
+- Woodland smoke `--shots --saves` then `--saves` again: SMOKE OK both; second continued the save (day 666 to 1408, 2 manual saves). Woodland screenshots look as before.
+- Rainforest smoke, seed 7, `--shots`: SMOKE OK, 420 frames, 41.5 ms average, 84.0 ms p95. Screenshots looked at: rf2, rf3, rf4, rf6, rf8. Canopy of buttressed dipterocarps with broad crowns, palms and tree ferns below; in the dry season drought-deciduous dipterocarps stand bare and a dead tree stands pale. Pictures in workspace\smoke-dipt (laptop only).
+- Not checked: a storm-felled log on screen (no log was lying in a screenshot; covered by the unit test); real mouse and keyboard play; frame time on a weak iGPU with double-sided crowns.
+
 ## 2026-12-05 [Claude], branch 0.0.14 (version 0.0.15): stopped pass finished, rainforest handoff
 Shell: PowerShell on the laptop. Franz stopped a fixes-and-art pass after about 2 minutes, then asked for the edits in progress to be completed and a handoff.
 - The stopped session had only added two temporary `#[ignore]` probe tests (rival_render.rs, world.rs); no fix was started. Ran them once, saved them to workspace\probes\probe_tmp.diff, reverted both files. No game code changed, so no Guide or version change.

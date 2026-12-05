@@ -2,7 +2,10 @@
 
 Branch 0.0.14, game version 0.0.15 (Cargo.toml). Nothing player-visible changed in this pass, so the version stays 0.0.15.
 
-## Current state
+## Update 2026-12-05, branch 0.0.15, version 0.0.16 ([Claude])
+Done: items 1 (bare trunks), 2 (floating log) and art item 4 (rainforest crowns). Rainforest trees are now mostly dipterocarps (four crown styles, buttressed trunks), about 1 species in 6 a palm; the bare trunks were proven to be snags, which now stand 60 days in the rainforest and are bleached pale; crowns are double-sided so palm fronds no longer vanish; storm logs lie on the ground. Details in WORKLOG.md. Still open: items 3 (dry-season brown), 4 (smoke test with a missing --shots folder), 5 (balance), item 1 step 3 (why rainforest trees die about twice as often) and the ART_HANDOFF backlog. Possible next art step: rainforest trees reach only 14 m (the tree form's max height in src/sim/rival.rs); real dipterocarps reach 45 to 60 m. Raising it changes shading and balance, so it needs Franz's decision.
+
+## State before 0.0.16
 - 0.0.15 (commit b147a42) is the rainforest biome: own climate with one dry season a year, aestivation (dry-season rest), drought-deciduous plants, own soil, own neighbour species, own events, Place buttons on the seed screen, Gaea switch. Details in WORKLOG.md (entry "rainforest biome basics").
 - This pass: a fixes-and-art pass was planned (smoke test fails loudly on a missing --shots folder, rainforest bare trunks, stronger dry-season brown zoomed out, a balance proposal, the art backlog). Franz stopped it after about 2 minutes, then asked for the edits in progress to be completed and a handoff.
 
@@ -31,7 +34,7 @@ Branch 0.0.14, game version 0.0.15 (Cargo.toml). Nothing player-visible changed 
 
 ## Open items, with exact next steps
 
-### 1. Rainforest bare trunks (not fixed)
+### 1. Rainforest bare trunks (done in 0.0.16, except step 3)
 What it looks like: in both wet and dry season the rainforest plot shows many dark trunks with no crown, many leaning slightly.
 Most likely cause (from the probe and the code, not yet proven): they are snags. A dead tree stands as a bare snag for 240 days (`SNAG_DAYS`, src/game/rival_render.rs line 115) and leans 0.06 to 0.14 rad, which matches the slight lean. The rainforest has almost twice the tall deaths of the woodland, so about 30 snags stand among 90 to 130 live trees. Drought-deciduous trees are not the cause (only 0 to 2 in the rainforest).
 Next steps:
@@ -40,7 +43,7 @@ Next steps:
 3. Separately check why rainforest trees die so often (95 tall deaths in 650 days against 52): neighbour mortality in src/sim/rival.rs and the rainforest species table in src/sim/biome.rs.
 4. Second, smaller cause: evergreen crowns thin to under 0.1 foliage in the dry season (up to 14 trees). Evergreen crown width uses `(lai / 3).clamp(0.35, 1.0).sqrt()` (rival_render.rs `transforms`), so they shrink but should not vanish.
 
-### 2. Floating log bug (found in this pass, not fixed)
+### 2. Floating log bug (fixed in 0.0.16)
 A tree that dies in a storm is laid flat, but its log can float metres up in the air (seen top right in rf4_dry_season_plot). Cause in rival_render.rs, `sync_rivals`, the snag block (about line 328): the log is lifted by `t.scale.x * 0.8`, meant as the trunk radius. Branching trunks are scaled evenly by the whole bole height (`Vec3::splat(trunk_h)`), so `scale.x` is several metres. Fix: lift by the real trunk radius (for example `0.03 + 0.022 * height` as in `transforms`, or `t.scale.x * 0.03` for evenly scaled trunks), and add a test that a storm log lies within about 0.5 m of the ground.
 
 ### 3. Dry-season brown zoomed out (not started)
@@ -70,7 +73,7 @@ Today the player's plant lived in all 6 three-year runs (seeds 1 to 3, with and 
 Goal to test against: with `--sim-days 1095 --biome rainforest`, seeds 1 to 6, hands-off, the plant should come out of a dry season low on sugar in most runs and die in about 1 run in 6; with autopilot it should live in all. Change one number at a time. Note the rainforest smoke run already ended with only 0.28 g stored sugar (wet season, year 3), so the margin may be smaller than the 3-year runs suggested; check before making it harder.
 
 ### 6. Art backlog order (not started)
-ART_HANDOFF.md has the full backlog. Suggested order for the rainforest: (1) bare trunks / snags, item 1 above; (2) floating log, item 2; (3) dry-season brown, item 3; (4) rainforest crowns: almost every rainforest tree is evergreen and so drawn as a palm (crown kind 1), and the emergent giant crown (kind 0) is only used for the 0 to 2 deciduous trees, so the canopy reads as a palm grove; choose the rainforest crown by size or species instead of by leaf habit; (5) the remaining ART_HANDOFF backlog items in their listed order.
+ART_HANDOFF.md has the full backlog. Suggested order for the rainforest: (1) bare trunks / snags, item 1 above; (2) floating log, item 2; (3) dry-season brown, item 3; (4) rainforest crowns (done in 0.0.16): almost every rainforest tree is evergreen and so drawn as a palm (crown kind 1), and the emergent giant crown (kind 0) is only used for the 0 to 2 deciduous trees, so the canopy reads as a palm grove; choose the rainforest crown by size or species instead of by leaf habit; (5) the remaining ART_HANDOFF backlog items in their listed order.
 
 ## Tunable numbers and where they are
 - Snag time: `SNAG_DAYS` 240, src/game/rival_render.rs line 115. Snag lean 0.06 to 0.14 rad, line 326.

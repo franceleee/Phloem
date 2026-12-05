@@ -91,6 +91,8 @@ pub const DRY_GRASS: Color = Color::srgb(0.74, 0.66, 0.42);
 pub const FROST: Color = Color::srgb(0.86, 0.90, 0.94);
 /// A dead tree left standing.
 pub const SNAG: Color = Color::srgb(0.58, 0.56, 0.52);
+/// A dead rainforest tree: bleached pale by sun and rot.
+pub const RF_SNAG: Color = Color::srgb(0.76, 0.73, 0.67);
 /// Seed fluff drifting in late summer.
 pub const SEED_FLUFF: Color = Color::srgb(0.97, 0.96, 0.90);
 pub const PUDDLE: Color = Color::srgb(0.42, 0.52, 0.60);

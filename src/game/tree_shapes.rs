@@ -254,7 +254,7 @@ pub fn herb_crown(v: usize) -> Mesh {
 /// Bark colour multiplier: the bark material brings the colour; vertices only shade it.
 const BARK: Color = Color::WHITE;
 /// Trunk radius at the foot, as a share of the bole height.
-const BOLE_R: f32 = 0.04;
+pub(crate) const BOLE_R: f32 = 0.04;
 
 /// A broadleaf trunk: a flared foot, a bole that forks into 2-4 limbs reaching up into the crown,
 /// each limb with a side branch or two. Bare in winter, these are what you see.
@@ -370,7 +370,8 @@ pub fn buttress_trunk(v: usize) -> Mesh {
     for k in 0..3u32 {
         let a = k as f32 / 3.0 * TAU + r.random_range(-0.3..0.3);
         let out = Vec3::new(a.cos(), 0.0, a.sin());
-        let end = crown_base + out * 0.3 + Vec3::Y * 0.22;
+        // Short and spreading, so they stay inside the broad, shallow crown.
+        let end = crown_base + out * 0.12 + Vec3::Y * 0.05;
         m.tube(crown_base - Vec3::Y * 0.05, end, BOLE_R * 0.45, BOLE_R * 0.15, 5, BARK, 80 + k);
     }
     m.mesh()

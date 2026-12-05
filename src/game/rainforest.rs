@@ -45,22 +45,13 @@ fn blob(b: &mut Buf, c: Vec3, r: Vec3, seed: u32) {
     }
 }
 
-/// Emergent canopy tree: a broad, flat umbrella of blobs with lianas hanging underneath.
-pub fn emergent_mesh() -> Mesh {
-    let mut b = buf();
-    blob(&mut b, Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.62, 0.42, 0.62), 1);
-    for k in 0..7u32 {
-        let a = k as f32 / 7.0 * TAU + 0.2;
-        let r = 0.62 + hash01(k, 1) * 0.15;
-        let c = Vec3::new(a.cos() * r, 0.05 + hash01(k, 2) * 0.3, a.sin() * r);
-        blob(&mut b, c, Vec3::new(0.42, 0.3, 0.42) * (0.85 + hash01(k, 3) * 0.3), 10 + k);
-    }
-    // Lianas: thin ribbons hanging from the crown's underside, swinging out a little.
-    for k in 0..9u32 {
-        let a = hash01(k, 20) * TAU;
-        let r = 0.3 + hash01(k, 21) * 0.6;
-        let top = Vec3::new(a.cos() * r, -0.15, a.sin() * r);
-        let len = 0.9 + hash01(k, 22) * 1.1;
+/// Lianas: thin ribbons hanging from the crown's underside, swinging out a little.
+fn lianas(b: &mut Buf, n: u32, spread: f32, from_y: f32, seed: u32) {
+    for k in 0..n {
+        let a = hash01(k + seed, 20) * TAU;
+        let r = 0.3 + hash01(k + seed, 21) * spread;
+        let top = Vec3::new(a.cos() * r, from_y, a.sin() * r);
+        let len = 0.9 + hash01(k + seed, 22) * 1.1;
         let side = Vec3::new(-a.sin(), 0.0, a.cos()) * 0.025;
         let mut prev = top;
         let segs = 5;
@@ -69,8 +60,67 @@ pub fn emergent_mesh() -> Mesh {
             let p = top + Vec3::new(a.cos() * f * 0.12, -len * f, a.sin() * f * 0.12) + side * (f * 9.0).sin() * 2.0;
             let c0 = light(-0.4, k * 10 + s);
             let c1 = light(-0.9, k * 10 + s);
-            quad(&mut b, prev - side, p - side, p + side, prev + side, c0, c1);
+            quad(b, prev - side, p - side, p + side, prev + side, c0, c1);
             prev = p;
+        }
+    }
+}
+
+/// Dipterocarp crowns, the trees that make up most of a lowland rainforest in South East Asia.
+/// The tall straight bole carries the crown high up; the crown itself is broad and lumpy, made of
+/// separate clumps of leaves on a few heavy limbs. Styles:
+/// 0 cauliflower: a dome of many tight clumps, the common canopy tree;
+/// 1 emergent umbrella: a wide, flat crown standing above the rest, lianas hanging underneath;
+/// 2 layered: a few flat pads of leaves on separate limbs, with gaps of sky between them;
+/// 3 young: a narrower, taller crown, worn by trees still growing up into the canopy.
+pub fn dipterocarp_mesh(v: usize) -> Mesh {
+    let mut b = buf();
+    match v % 4 {
+        0 => {
+            blob(&mut b, Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.6, 0.45, 0.6), 1);
+            // Clumps spread over a dome: a golden-angle spiral from the rim up to the top.
+            let n = 15u32;
+            for k in 0..n {
+                let f = (k as f32 + 0.5) / n as f32;
+                let a = k as f32 * 2.39996 + hash01(k, 4) * 0.3;
+                let up = f * 1.2;
+                let ring = 0.72 * up.cos().max(0.25);
+                let c = Vec3::new(a.cos() * ring, -0.25 + up.sin() * 0.75, a.sin() * ring);
+                blob(&mut b, c, Vec3::splat(0.3 + hash01(k, 5) * 0.08) * Vec3::new(1.0, 0.85, 1.0), 20 + k);
+            }
+            lianas(&mut b, 4, 0.5, -0.35, 0);
+        }
+        1 => {
+            blob(&mut b, Vec3::new(0.0, 0.3, 0.0), Vec3::new(0.62, 0.36, 0.62), 1);
+            for k in 0..8u32 {
+                let a = k as f32 / 8.0 * TAU + 0.2;
+                let r = 0.66 + hash01(k, 1) * 0.15;
+                let c = Vec3::new(a.cos() * r, 0.1 + hash01(k, 2) * 0.25, a.sin() * r);
+                blob(&mut b, c, Vec3::new(0.42, 0.26, 0.42) * (0.85 + hash01(k, 3) * 0.3), 10 + k);
+            }
+            lianas(&mut b, 9, 0.6, -0.05, 0);
+        }
+        2 => {
+            // A top pad and four pads lower down on their own limbs, apart from each other.
+            blob(&mut b, Vec3::new(0.05, 0.55, -0.05), Vec3::new(0.5, 0.22, 0.5), 1);
+            for k in 0..4u32 {
+                let a = k as f32 / 4.0 * TAU + hash01(k, 6) * 0.6;
+                let r = 0.62 + hash01(k, 7) * 0.12;
+                let c = Vec3::new(a.cos() * r, -0.35 + hash01(k, 8) * 0.55, a.sin() * r);
+                blob(&mut b, c, Vec3::new(0.4, 0.2, 0.4) * (0.9 + hash01(k, 9) * 0.25), 30 + k);
+                blob(&mut b, c + Vec3::new(a.sin() * 0.22, 0.08, -a.cos() * 0.22), Vec3::new(0.26, 0.16, 0.26), 40 + k);
+            }
+            lianas(&mut b, 5, 0.5, -0.45, 3);
+        }
+        _ => {
+            for (k, (y, r)) in [(-0.45, 0.55), (0.1, 0.6), (0.6, 0.42)].into_iter().enumerate() {
+                blob(&mut b, Vec3::new(0.0, y, 0.0), Vec3::new(r, 0.42, r), 50 + k as u32);
+            }
+            for k in 0..5u32 {
+                let a = k as f32 / 5.0 * TAU + hash01(k, 10) * 0.5;
+                let c = Vec3::new(a.cos() * 0.5, -0.4 + hash01(k, 11) * 0.9, a.sin() * 0.5);
+                blob(&mut b, c, Vec3::splat(0.3), 60 + k);
+            }
         }
     }
     done(b)
@@ -185,7 +235,7 @@ mod tests {
 
     #[test]
     fn meshes_build_and_stay_near_unit_size() {
-        for (name, m) in [("emergent", emergent_mesh()), ("palm", palm_mesh()), ("tree fern", tree_fern_mesh()), ("big leaf", big_leaf_mesh()), ("ground", ground_leaf_tuft())] {
+        for (name, m) in [("dipterocarp 0", dipterocarp_mesh(0)), ("dipterocarp 1", dipterocarp_mesh(1)), ("dipterocarp 2", dipterocarp_mesh(2)), ("dipterocarp 3", dipterocarp_mesh(3)), ("palm", palm_mesh()), ("tree fern", tree_fern_mesh()), ("big leaf", big_leaf_mesh()), ("ground", ground_leaf_tuft())] {
             let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("{name}: no positions") };
             assert!(ps.len() >= 30 && ps.len() % 3 == 0, "{name}: {} points", ps.len());
             for p in ps {
