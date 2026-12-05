@@ -3,7 +3,7 @@
 //! They move in real time, so the world still breathes while the game is paused.
 
 use super::palette as pal;
-use super::scene::{Dew, Tuft};
+use super::scene::{Dew, Mushroom, Tuft};
 use super::{Clock, Sim};
 use crate::sim::climate::Season;
 use crate::sim::world::{CELL, GRID};
@@ -15,8 +15,8 @@ pub struct AmbiencePlugin;
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnowCover>()
-            .add_systems(Startup, (spawn_pollen, spawn_precip))
-            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow));
+            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters))
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, fly_butterflies, blink_fireflies));
     }
 }
 
@@ -216,10 +216,13 @@ fn fall_precip(time: Res<Time<Real>>, sim: Res<Sim>, gaea: Res<super::gaea::Gaea
 }
 
 /// Snow settles on snowy days, stays while it freezes and melts in the warmth (once per simulated day).
-fn settle_snow(sim: Res<Sim>, ticked: Res<super::DayTicked>, mut cover: ResMut<SnowCover>) {
-    if !ticked.0 {
+fn settle_snow(sim: Res<Sim>, mut seen_day: Local<Option<u32>>, mut cover: ResMut<SnowCover>) {
+    // Once per simulated day, however the day moved on.
+    let day = sim.0.climate.day;
+    if *seen_day == Some(day) {
         return;
     }
+    *seen_day = Some(day);
     let c = &sim.0.climate;
     cover.0 = next_snow_cover(cover.0, c.temp, c.rain);
 }
@@ -235,9 +238,184 @@ fn next_snow_cover(cover: f32, temp: f32, rain_mm: f32) -> f32 {
     s.clamp(0.0, 1.0)
 }
 
+/// How big the mushrooms are (0..1): they come up through autumn, mostly after rain, and are gone by winter.
+fn mushroom_amount(season: Season, progress: f32, rain_mm: f32, rainforest: bool) -> f32 {
+    let wet = if rain_mm > 3.0 { 0.3 } else { 0.0 };
+    if rainforest {
+        return 0.6 + wet; // always some in the wet tropics
+    }
+    let by_season = match season {
+        Season::Autumn => (progress * 2.5).min(1.0) * (1.0 - ((progress - 0.85) * 6.0).max(0.0)),
+        Season::Summer => wet * 0.5,
+        _ => 0.0,
+    };
+    (by_season + if by_season > 0.0 { wet } else { 0.0 }).min(1.0)
+}
+
+/// Re-sized once per simulated day (however the day moved on), when the look changes, or when a world loads.
+fn grow_mushrooms(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut seen: Local<Option<(u32, bool)>>, mut q: Query<(&mut Transform, &Mushroom)>, added: Query<(), Added<Mushroom>>) {
+    let rf = gaea.rainforest;
+    let key = (sim.0.climate.day, rf);
+    if *seen == Some(key) && added.is_empty() {
+        return;
+    }
+    *seen = Some(key);
+    let c = &sim.0.climate;
+    let amount = mushroom_amount(c.season(), c.season_progress(), c.rain, rf);
+    for (k, (mut tf, m)) in q.iter_mut().enumerate() {
+        // Not all at once: each mushroom shows above its own threshold.
+        let own = ((k * 37) % 100) as f32 / 100.0;
+        let s = if amount > own { m.size * ((amount - own) * 3.0).min(1.0) } else { 0.0 };
+        if tf.scale.x != s {
+            tf.scale = Vec3::splat(s);
+        }
+    }
+}
+
+const BUTTERFLY_COUNT: usize = 24;
+const FIREFLY_COUNT: usize = 60;
+
+#[derive(Component)]
+struct Butterfly {
+    centre: Vec3,
+    phase: f32,
+    range: f32,
+}
+
+#[derive(Component)]
+struct Firefly {
+    centre: Vec3,
+    phase: f32,
+}
+
+/// Two wings meeting at the body, in the xz plane; flapping folds them up around z.
+fn wings_mesh() -> Mesh {
+    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    let c = [1.0, 1.0, 1.0, 1.0];
+    let d = [0.7, 0.7, 0.7, 1.0];
+    for s in [-1.0f32, 1.0] {
+        let fore = Vec3::new(s * 1.0, 0.0, 0.55);
+        let mid = Vec3::new(s * 0.9, 0.0, -0.1);
+        let hind = Vec3::new(s * 0.6, 0.0, -0.7);
+        super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.3), fore, mid, d, c, c);
+        super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.3), mid, hind, d, c, c);
+        super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.3), hind, Vec3::new(0.0, 0.0, -0.4), d, c, d);
+    }
+    super::scene::build_mesh(pos, nor, col)
+}
+
+fn spawn_critters(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let half = GRID as f32 * CELL * 0.5;
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0xB077);
+    let wings = meshes.add(wings_mesh());
+    let wing_mats: Vec<_> = pal::BUTTERFLY.iter().map(|c| materials.add(StandardMaterial { base_color: *c, double_sided: true, cull_mode: None, perceptual_roughness: 0.6, ..default() })).collect();
+    for k in 0..BUTTERFLY_COUNT {
+        let centre = Vec3::new(rng.random_range(-half * 0.8..half * 0.8), rng.random_range(0.3..1.2), rng.random_range(-half * 0.8..half * 0.8));
+        commands.spawn((
+            Mesh3d(wings.clone()),
+            MeshMaterial3d(wing_mats[k % wing_mats.len()].clone()),
+            Transform::from_translation(centre).with_scale(Vec3::ZERO),
+            bevy::light::NotShadowCaster,
+            Butterfly { centre, phase: rng.random_range(0.0..100.0), range: rng.random_range(0.8..2.5) },
+        ));
+    }
+    let dot = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
+    let glow = materials.add(StandardMaterial { base_color: pal::FIREFLY, emissive: LinearRgba::from(pal::FIREFLY) * 4.0, unlit: true, ..default() });
+    for _ in 0..FIREFLY_COUNT {
+        let centre = Vec3::new(rng.random_range(-half..half), rng.random_range(0.15..1.0), rng.random_range(-half..half));
+        commands.spawn((
+            Mesh3d(dot.clone()),
+            MeshMaterial3d(glow.clone()),
+            Transform::from_translation(centre).with_scale(Vec3::ZERO),
+            bevy::light::NotShadowCaster,
+            Firefly { centre, phase: rng.random_range(0.0..100.0) },
+        ));
+    }
+}
+
+/// Butterflies on warm, dry days from late spring to early autumn.
+fn butterflies_out(season: Season, progress: f32, hour: f32, rain_mm: f32, temp: f32) -> bool {
+    let warm_part = match season {
+        Season::Spring => progress > 0.4,
+        Season::Summer => true,
+        Season::Autumn => progress < 0.3,
+        Season::Winter => false,
+    };
+    warm_part && (8.5..18.5).contains(&hour) && rain_mm < 1.0 && temp > 12.0
+}
+
+fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Butterfly)>) {
+    let c = &sim.0.climate;
+    let out = butterflies_out(if gaea.rainforest { Season::Summer } else { c.season() }, c.season_progress(), clock.hour(), c.rain, if gaea.rainforest { 25.0 } else { c.temp });
+    let t = time.elapsed_secs();
+    for (mut tf, b) in &mut q {
+        if !out {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        }
+        let s = t * 0.35 + b.phase;
+        // A wandering loop with little hops up and down.
+        let p = b.centre + Vec3::new((s * 1.1).sin() * b.range, (s * 3.7).sin().abs() * 0.25, (s * 0.8).cos() * b.range * 0.7);
+        let ahead = b.centre + Vec3::new(((s + 0.05) * 1.1).sin() * b.range, 0.0, ((s + 0.05) * 0.8).cos() * b.range * 0.7);
+        let dir = Vec3::new(ahead.x - p.x, 0.0, ahead.z - p.z).normalize_or(Vec3::Z);
+        let flap = (t * 14.0 + b.phase).sin();
+        tf.translation = p;
+        tf.rotation = Quat::from_rotation_y(dir.x.atan2(dir.z)) * Quat::from_rotation_z(0.0);
+        // Folding the wings: squash the width, lift a little.
+        tf.scale = Vec3::new(0.035 * (0.25 + 0.75 * flap.abs()), 0.035, 0.035);
+    }
+}
+
+/// Fireflies on warm summer nights.
+fn fireflies_out(season: Season, hour: f32, rain_mm: f32, temp: f32) -> bool {
+    season == Season::Summer && (hour > 21.5 || hour < 3.5) && rain_mm < 2.0 && temp > 14.0
+}
+
+fn blink_fireflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut q: Query<(&mut Transform, &Firefly)>) {
+    let c = &sim.0.climate;
+    let season = if gaea.rainforest { Season::Summer } else { c.season() };
+    let out = fireflies_out(season, clock.hour(), c.rain, if gaea.rainforest { 25.0 } else { c.temp });
+    let t = time.elapsed_secs();
+    for (mut tf, f) in &mut q {
+        if !out {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        }
+        let s = t * 0.25 + f.phase;
+        tf.translation = f.centre + Vec3::new((s * 1.3).sin() * 0.5, (s * 0.9).sin() * 0.15, (s * 1.1).cos() * 0.5);
+        // Each one glows for a moment, then rests.
+        let blink = ((t * 0.9 + f.phase).sin() * 3.0 - 2.0).clamp(0.0, 1.0);
+        tf.scale = Vec3::splat(0.012 * blink);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn critters_keep_their_hours() {
+        assert!(butterflies_out(Season::Summer, 0.5, 12.0, 0.0, 22.0));
+        assert!(!butterflies_out(Season::Summer, 0.5, 23.0, 0.0, 22.0));
+        assert!(!butterflies_out(Season::Winter, 0.5, 12.0, 0.0, 22.0));
+        assert!(!butterflies_out(Season::Summer, 0.5, 12.0, 8.0, 22.0));
+        assert!(fireflies_out(Season::Summer, 23.0, 0.0, 18.0));
+        assert!(!fireflies_out(Season::Summer, 13.0, 0.0, 18.0));
+        assert!(!fireflies_out(Season::Spring, 23.0, 0.0, 18.0));
+    }
+
+    #[test]
+    fn mushrooms_in_autumn() {
+        assert_eq!(mushroom_amount(Season::Spring, 0.5, 0.0, false), 0.0);
+        assert_eq!(mushroom_amount(Season::Winter, 0.5, 10.0, false), 0.0);
+        assert!(mushroom_amount(Season::Autumn, 0.5, 0.0, false) > 0.9);
+        assert!(mushroom_amount(Season::Autumn, 0.99, 0.0, false) < 0.3);
+        assert!(mushroom_amount(Season::Spring, 0.5, 0.0, true) > 0.5);
+    }
 
     #[test]
     fn snow_settles_and_melts() {
