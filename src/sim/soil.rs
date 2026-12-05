@@ -1,0 +1,340 @@
+//! The soil: a grid of cells, each with a column of strata.
+//!
+//! Every cell layer holds water (mm) and mineral nitrogen (g/m2). Texture (from noise) sets how
+//! much water a layer can hold; rocks hold none. Water infiltrates from rain, percolates down,
+//! evaporates from the top, and diffuses sideways between neighbouring cells.
+
+use noise::{NoiseFn, Perlin};
+
+pub const LAYERS: usize = 4;
+/// Thickness of each stratum in metres (topsoil, subsoil, clay, deep).
+pub const LAYER_DEPTH: [f32; LAYERS] = [0.2, 0.3, 0.4, 0.6];
+pub const LAYER_NAMES: [&str; LAYERS] = ["Topsoil", "Subsoil", "Clay", "Deep"];
+
+#[derive(Clone, Debug)]
+pub struct Soil {
+    pub nx: usize,
+    pub nz: usize,
+    pub cell: f32,
+    /// Water held, mm, [cell][layer].
+    pub water: Vec<[f32; LAYERS]>,
+    /// Water capacity, mm.
+    pub capacity: Vec<[f32; LAYERS]>,
+    /// Mineral nitrogen, g/m2.
+    pub nitrogen: Vec<[f32; LAYERS]>,
+    /// Organic matter feeding nitrogen release (litter from dead leaves and plants), g/m2.
+    pub organic: Vec<f32>,
+    /// Surface rock, no roots or water in the top layers.
+    pub rock: Vec<bool>,
+    /// Surface height for the terrain (small undulations), metres.
+    pub height: Vec<f32>,
+}
+
+impl Soil {
+    pub fn generate(nx: usize, nz: usize, cell: f32, seed: u32) -> Self {
+        let tex = Perlin::new(seed);
+        let fert = Perlin::new(seed.wrapping_add(17));
+        let rocky = Perlin::new(seed.wrapping_add(33));
+        let hill = Perlin::new(seed.wrapping_add(51));
+        let n = nx * nz;
+        let mut s = Self {
+            nx,
+            nz,
+            cell,
+            water: vec![[0.0; LAYERS]; n],
+            capacity: vec![[0.0; LAYERS]; n],
+            nitrogen: vec![[0.0; LAYERS]; n],
+            organic: vec![0.0; n],
+            rock: vec![false; n],
+            height: vec![0.0; n],
+        };
+        for z in 0..nz {
+            for x in 0..nx {
+                let i = z * nx + x;
+                let (fx, fz) = (x as f64 * 0.11, z as f64 * 0.11);
+                let t = (tex.get([fx, fz]) as f32 * 0.5 + 0.5).clamp(0.0, 1.0); // 0 sandy .. 1 loamy
+                let f = (fert.get([fx * 0.8, fz * 0.8]) as f32 * 0.5 + 0.5).clamp(0.0, 1.0);
+                let r = rocky.get([x as f64 * 0.23, z as f64 * 0.23]) as f32;
+                s.rock[i] = r > 0.42;
+                s.height[i] = hill.get([x as f64 * 0.05, z as f64 * 0.05]) as f32 * 0.25;
+                for l in 0..LAYERS {
+                    // mm of plant-available water per metre of soil: sand ~70, loam ~170, clay ~150.
+                    let per_m = match l {
+                        0 => 80.0 + 110.0 * t,
+                        1 => 70.0 + 100.0 * t,
+                        2 => 140.0,
+                        _ => 90.0,
+                    };
+                    let mut cap = per_m * LAYER_DEPTH[l];
+                    if s.rock[i] && l < 2 {
+                        cap *= 0.1;
+                    }
+                    s.capacity[i][l] = cap;
+                    s.water[i][l] = cap * 0.7;
+                    let n_l = match l {
+                        0 => 4.0 + 8.0 * f,
+                        1 => 2.0 + 3.0 * f,
+                        2 => 1.0,
+                        _ => 0.4,
+                    };
+                    s.nitrogen[i][l] = n_l;
+                }
+                s.organic[i] = 150.0 + 250.0 * f;
+            }
+        }
+        s
+    }
+
+    pub fn idx(&self, x: usize, z: usize) -> usize {
+        z * self.nx + x
+    }
+
+    /// Cell index of a world position (x, z in metres, origin at the plot centre).
+    pub fn cell_at(&self, wx: f32, wz: f32) -> Option<(usize, usize)> {
+        let hx = self.nx as f32 * self.cell * 0.5;
+        let hz = self.nz as f32 * self.cell * 0.5;
+        let cx = ((wx + hx) / self.cell).floor();
+        let cz = ((wz + hz) / self.cell).floor();
+        if cx < 0.0 || cz < 0.0 || cx >= self.nx as f32 || cz >= self.nz as f32 {
+            return None;
+        }
+        Some((cx as usize, cz as usize))
+    }
+
+    pub fn cell_centre(&self, x: usize, z: usize) -> (f32, f32) {
+        let hx = self.nx as f32 * self.cell * 0.5;
+        let hz = self.nz as f32 * self.cell * 0.5;
+        ((x as f32 + 0.5) * self.cell - hx, (z as f32 + 0.5) * self.cell - hz)
+    }
+
+    pub fn ground_height(&self, wx: f32, wz: f32) -> f32 {
+        match self.cell_at(wx, wz) {
+            Some((x, z)) => self.height[self.idx(x, z)],
+            None => 0.0,
+        }
+    }
+
+    /// Relative water content of the root zone (0..1) at a cell, weighted to the top layers.
+    pub fn moisture(&self, i: usize) -> f32 {
+        let mut w = 0.0;
+        let mut c = 0.0;
+        for l in 0..LAYERS {
+            let wt = [0.45, 0.3, 0.17, 0.08][l];
+            w += wt * self.water[i][l];
+            c += wt * self.capacity[i][l].max(0.01);
+        }
+        (w / c).clamp(0.0, 1.0)
+    }
+
+    pub fn nitrogen_total(&self, i: usize) -> f32 {
+        self.nitrogen[i].iter().sum()
+    }
+
+    /// One day of soil processes. `ground_light` is the fraction of open sky reaching the ground per cell.
+    pub fn step(&mut self, rain: f32, temp: f32, vpd: f32, ground_light: &[f32]) {
+        let n = self.nx * self.nz;
+        for i in 0..n {
+            // Rain infiltrates and percolates down; what the deepest layer cannot hold drains away.
+            let mut incoming = rain;
+            for l in 0..LAYERS {
+                let w = &mut self.water[i][l];
+                *w += incoming;
+                let cap = self.capacity[i][l];
+                if *w > cap {
+                    incoming = *w - cap;
+                    *w = cap;
+                    // Drainage leaches a little nitrogen downward.
+                    let leach = (self.nitrogen[i][l] * 0.02 * (incoming / 20.0).min(1.0)).max(0.0);
+                    self.nitrogen[i][l] -= leach;
+                    if l + 1 < LAYERS {
+                        self.nitrogen[i][l + 1] += leach;
+                    }
+                } else {
+                    incoming = 0.0;
+                }
+            }
+            // Slow capillary rise and drainage between layers toward equal relative wetness.
+            for l in 0..LAYERS - 1 {
+                let r0 = self.water[i][l] / self.capacity[i][l].max(0.01);
+                let r1 = self.water[i][l + 1] / self.capacity[i][l + 1].max(0.01);
+                let flow = (r0 - r1) * 0.04 * self.capacity[i][l].min(self.capacity[i][l + 1]);
+                self.water[i][l] -= flow;
+                self.water[i][l + 1] += flow;
+            }
+            // Evaporation from bare soil depends on sun reaching the ground and air dryness.
+            let light = ground_light.get(i).copied().unwrap_or(1.0);
+            let evap = (0.4 + 2.2 * vpd) * light * (self.water[i][0] / self.capacity[i][0].max(0.01));
+            self.water[i][0] = (self.water[i][0] - evap).max(0.0);
+
+            // Mineralization: organic matter releases nitrogen when warm and moist.
+            if temp > 2.0 {
+                let moist = self.water[i][0] / self.capacity[i][0].max(0.01);
+                let rate = 0.00012 * ((temp - 2.0) / 20.0).min(1.5) * moist;
+                let rel = self.organic[i] * rate;
+                self.organic[i] -= rel;
+                self.nitrogen[i][0] += rel;
+            }
+        }
+        self.diffuse_water();
+    }
+
+    /// Sideways moisture diffusion between neighbouring cells (top two layers).
+    fn diffuse_water(&mut self) {
+        let (nx, nz) = (self.nx, self.nz);
+        for l in 0..2 {
+            let rel: Vec<f32> = (0..nx * nz)
+                .map(|i| self.water[i][l] / self.capacity[i][l].max(0.01))
+                .collect();
+            for z in 0..nz {
+                for x in 0..nx {
+                    let i = z * nx + x;
+                    let mut d = 0.0;
+                    let mut k = 0.0;
+                    if x > 0 { d += rel[i - 1]; k += 1.0; }
+                    if x + 1 < nx { d += rel[i + 1]; k += 1.0; }
+                    if z > 0 { d += rel[i - nx]; k += 1.0; }
+                    if z + 1 < nz { d += rel[i + nx]; k += 1.0; }
+                    let avg = d / k;
+                    let cap = self.capacity[i][l];
+                    self.water[i][l] = (self.water[i][l] + (avg - rel[i]) * 0.05 * cap).clamp(0.0, cap);
+                }
+            }
+        }
+    }
+}
+
+/// Root presence of one plant, spread over soil cells and layers.
+/// Built the same way for the player and the rivals: a centre, a radius, a depth and a mass.
+#[derive(Clone, Debug, Default)]
+pub struct RootZone {
+    /// (cell index, layer, share 0..1). Shares sum to 1.
+    pub cells: Vec<(usize, usize, f32)>,
+}
+
+impl RootZone {
+    pub fn build(soil: &Soil, cx: f32, cz: f32, radius: f32, depth: f32) -> Self {
+        let mut cells = Vec::new();
+        let r = radius.max(soil.cell * 0.5);
+        let span = (r / soil.cell).ceil() as i32 + 1;
+        let Some((ox, oz)) = soil.cell_at(cx, cz) else {
+            return Self { cells };
+        };
+        let mut total = 0.0;
+        for dz in -span..=span {
+            for dx in -span..=span {
+                let x = ox as i32 + dx;
+                let z = oz as i32 + dz;
+                if x < 0 || z < 0 || x >= soil.nx as i32 || z >= soil.nz as i32 {
+                    continue;
+                }
+                let (wx, wz) = soil.cell_centre(x as usize, z as usize);
+                let dist = ((wx - cx).powi(2) + (wz - cz).powi(2)).sqrt();
+                if dist > r + soil.cell * 0.5 {
+                    continue;
+                }
+                let horiz = (1.0 - dist / (r + soil.cell)).max(0.05);
+                let i = soil.idx(x as usize, z as usize);
+                let mut top = 0.0;
+                for l in 0..LAYERS {
+                    let bottom = top + LAYER_DEPTH[l];
+                    if top >= depth {
+                        break;
+                    }
+                    let frac = ((depth.min(bottom) - top) / LAYER_DEPTH[l]).clamp(0.0, 1.0);
+                    // Roots are densest near the surface.
+                    let vert = frac * [1.0, 0.6, 0.35, 0.2][l];
+                    let w = horiz * vert * if soil.rock[i] && l < 2 { 0.2 } else { 1.0 };
+                    if w > 0.0 {
+                        cells.push((i, l, w));
+                        total += w;
+                    }
+                    top = bottom;
+                }
+            }
+        }
+        if total > 0.0 {
+            for c in &mut cells {
+                c.2 /= total;
+            }
+        }
+        Self { cells }
+    }
+}
+
+/// Shared root competition for one day. Every plant asks for water and nitrogen through its root
+/// zone, weighted by its root mass; where several plants pull on the same cell layer they share it
+/// in proportion to their demand. Returns (water supplied mm*m2 i.e. kg, nitrogen supplied g) per plant.
+pub fn share_uptake(soil: &mut Soil, requests: &[(RootZone, f32, f32, f32)]) -> Vec<(f32, f32)> {
+    // requests: (zone, water demand kg, nitrogen demand g, root mass gC)
+    let n = soil.nx * soil.nz;
+    let cell_area = soil.cell * soil.cell;
+    let mut wdem = vec![[0.0f32; LAYERS]; n];
+    let mut ndem = vec![[0.0f32; LAYERS]; n];
+    for (zone, w, nn, _) in requests {
+        for &(i, l, s) in &zone.cells {
+            wdem[i][l] += w * s;
+            ndem[i][l] += nn * s;
+        }
+    }
+    // Fraction of each demand the cell layer can meet.
+    let mut wfrac = vec![[1.0f32; LAYERS]; n];
+    let mut nfrac = vec![[1.0f32; LAYERS]; n];
+    for i in 0..n {
+        for l in 0..LAYERS {
+            // Only about a third of stored water is extractable per day, less as soil dries (matric tension).
+            let rel = soil.water[i][l] / soil.capacity[i][l].max(0.01);
+            let avail_w = soil.water[i][l] * cell_area * 0.3 * rel; // kg
+            if wdem[i][l] > avail_w {
+                wfrac[i][l] = avail_w / wdem[i][l];
+            }
+            let avail_n = soil.nitrogen[i][l] * cell_area * 0.08 * rel.max(0.2);
+            if ndem[i][l] > avail_n {
+                nfrac[i][l] = avail_n / ndem[i][l];
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(requests.len());
+    for (zone, w, nn, _) in requests {
+        let mut gw = 0.0;
+        let mut gn = 0.0;
+        for &(i, l, s) in &zone.cells {
+            let tw = w * s * wfrac[i][l];
+            let tn = nn * s * nfrac[i][l];
+            soil.water[i][l] = (soil.water[i][l] - tw / cell_area).max(0.0);
+            soil.nitrogen[i][l] = (soil.nitrogen[i][l] - tn / cell_area).max(0.0);
+            gw += tw;
+            gn += tn;
+        }
+        out.push((gw, gn));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rain_fills_and_drains() {
+        let mut s = Soil::generate(8, 8, 0.5, 3);
+        for w in &mut s.water {
+            *w = [0.0; LAYERS];
+        }
+        s.step(30.0, 15.0, 0.5, &vec![1.0; 64]);
+        let i = s.idx(4, 4);
+        assert!(s.water[i][0] > 0.0);
+        for l in 0..LAYERS {
+            assert!(s.water[i][l] <= s.capacity[i][l] + 1e-3);
+        }
+    }
+
+    #[test]
+    fn two_plants_share_one_cell() {
+        let mut s = Soil::generate(8, 8, 0.5, 3);
+        let z = RootZone::build(&s, 0.1, 0.1, 0.3, 0.3);
+        let big = 1.0e6;
+        let got = share_uptake(&mut s, &[(z.clone(), big, 0.0, 1.0), (z, big, 0.0, 1.0)]);
+        assert!(got[0].0 > 0.0);
+        assert!((got[0].0 - got[1].0).abs() < 1e-3, "equal demand gets equal share");
+    }
+}

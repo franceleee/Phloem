@@ -1,0 +1,1036 @@
+//! The player's plant, simulated phytomer by phytomer.
+//!
+//! A phytomer = node + leaf + axillary bud + internode. Each one is a province: its leaf earns
+//! sugar, its internode carries water and sugar, its bud can become a branch. Sugar moves along
+//! the stem from rich phytomers to hungry ones (phloem), water is pulled up from the roots
+//! through a path whose resistance grows with length and falls with stem thickness (xylem
+//! tension). Growth follows the DNA's L-system rules, but only where the simulation can pay for it.
+
+use super::dna::{Dna, Traits};
+use super::light::LightField;
+use super::physiology::*;
+use super::soil::{RootZone, Soil};
+use bevy::math::{Quat, Vec3};
+use rand::Rng;
+
+pub const MAX_PHYTOMERS: usize = 3000;
+const MAX_ORDER: u8 = 4;
+/// Radius of a brand new internode, metres.
+const R0: f32 = 0.0015;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bud {
+    Dormant,
+    /// Grown into a branch.
+    Spent,
+    /// The player chose to suppress it (pinched).
+    Pinched,
+}
+
+#[derive(Clone, Debug)]
+pub struct Leaf {
+    pub area: f32,
+    pub max_area: f32,
+    pub age: f32,
+    /// 0..1: 1 green and whole, toward 0 yellowing and about to fall.
+    pub health: f32,
+    /// Leaf nitrogen relative to target (0..1+).
+    pub n_rel: f32,
+    /// Daily light as a fraction of open sky.
+    pub light: f32,
+    /// Smoothed daily carbon balance, g C (negative = this leaf costs more than it earns).
+    pub balance: f32,
+    pub last_gain: f32,
+    /// Water status reaching this leaf (0..1): low = wilting.
+    pub water: f32,
+    /// World position of the leaf blade centre.
+    pub pos: Vec3,
+    /// Direction the petiole points (horizontal-ish).
+    pub out: Vec3,
+}
+
+#[derive(Clone, Debug)]
+pub struct Phytomer {
+    pub parent: Option<usize>,
+    pub base: Vec3,
+    pub dir: Vec3,
+    pub length: f32,
+    pub target_len: f32,
+    pub radius: f32,
+    pub order: u8,
+    pub age: f32,
+    /// Local sugar pool, g C.
+    pub sugar: f32,
+    /// Has an active apical meristem (the growing tip of its axis).
+    pub tip: bool,
+    pub tip_timer: f32,
+    pub axil: Bud,
+    /// The player asked this bud to grow.
+    pub woken: bool,
+    pub leaf: Option<Leaf>,
+    pub azimuth: f32,
+    pub dead: bool,
+    /// Hydraulic path resistance from the root collar (relative units).
+    pub resist: f32,
+    /// Leaf area carried above this internode, m2 (pipe model).
+    pub area_above: f32,
+    /// Light at the node (0..1).
+    pub light: f32,
+    /// Days the tip could not grow for lack of sugar.
+    pub starved: f32,
+    /// Aphid infestation 0..1.
+    pub pests: f32,
+    /// Days this phytomer has carried no leaf on itself or above it.
+    pub bare_days: f32,
+}
+
+impl Phytomer {
+    pub fn top(&self) -> Vec3 {
+        self.base + self.dir * self.length
+    }
+    fn stem_mass_c(&self, density: f32) -> f32 {
+        std::f32::consts::PI * self.radius * self.radius * self.length * WOOD_C_PER_M3 * density
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DayReport {
+    pub gross: f32,
+    pub respiration: f32,
+    pub spent_growth: f32,
+    pub water_demand: f32,
+    pub water_got: f32,
+    pub n_got: f32,
+    pub new_phytomers: u32,
+    pub leaves_lost: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Plant {
+    pub dna: Dna,
+    pub traits: Traits,
+    pub origin: Vec3,
+    pub phytomers: Vec<Phytomer>,
+    /// Fine root mass, g C.
+    pub root_mass: f32,
+    /// Sugar and starch stored in the roots (the plant's treasury), g C.
+    pub root_sugar: f32,
+    /// Mineral nitrogen held in the plant, g.
+    pub n_pool: f32,
+    /// Whole-plant water status 0..1 (supply / demand, smoothed).
+    pub water_status: f32,
+    /// Player setting 0..1: how far the stomata open.
+    pub stomata: f32,
+    /// Player setting 0..1: priority of roots over shoots (0.5 = the DNA's own balance).
+    pub root_priority: f32,
+    pub report: DayReport,
+    pub root_zone: RootZone,
+    pub alive: bool,
+    /// Litter (g C) this plant dropped today, returned to the soil by the world.
+    pub litter: f32,
+    pub water_demand: f32,
+    pub n_demand: f32,
+    /// Set by the world each day: autumn storage mode.
+    pub short_days: bool,
+    /// Sugar taken by aphids today, g C.
+    pub pest_drain: f32,
+}
+
+fn perpendicular(d: Vec3) -> Vec3 {
+    let a = if d.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+    d.cross(a).normalize()
+}
+
+impl Plant {
+    pub fn new(dna: Dna, origin: Vec3) -> Self {
+        let traits = dna.traits();
+        let first = Phytomer {
+            parent: None,
+            base: origin,
+            dir: Vec3::Y,
+            length: 0.01,
+            target_len: traits.internode_len * 0.8,
+            radius: R0,
+            order: 0,
+            age: 0.0,
+            sugar: 0.3,
+            tip: true,
+            tip_timer: 0.5,
+            axil: Bud::Dormant,
+            woken: false,
+            leaf: None,
+            azimuth: 0.0,
+            dead: false,
+            resist: 0.0,
+            area_above: 0.0,
+            light: 1.0,
+            starved: 0.0,
+            pests: 0.0,
+            bare_days: 0.0,
+        };
+        let mut p = Self {
+            dna,
+            traits,
+            origin,
+            phytomers: vec![first],
+            root_mass: 0.25,
+            root_sugar: 1.6, // the seed's reserves
+            n_pool: 0.06,
+            water_status: 1.0,
+            stomata: 0.7,
+            root_priority: 0.5,
+            report: DayReport::default(),
+            root_zone: RootZone::default(),
+            alive: true,
+            litter: 0.0,
+            water_demand: 0.0,
+            n_demand: 0.0,
+            short_days: false,
+            pest_drain: 0.0,
+        };
+        // Cotyledon-like first leaf.
+        p.attach_leaf(0, 0.5);
+        p
+    }
+
+    fn attach_leaf(&mut self, i: usize, start_frac: f32) {
+        let max_area = self.traits.leaf_area;
+        let ph = &self.phytomers[i];
+        let out = Quat::from_axis_angle(ph.dir, ph.azimuth) * perpendicular(ph.dir);
+        let area = max_area * start_frac;
+        let pos = ph.top() + out * (0.4 * area.sqrt() + 0.01);
+        self.phytomers[i].leaf = Some(Leaf {
+            area,
+            max_area,
+            age: 0.0,
+            health: 1.0,
+            n_rel: 1.0,
+            light: 1.0,
+            balance: 0.0,
+            last_gain: 0.0,
+            water: 1.0,
+            pos,
+            out,
+        });
+    }
+
+    pub fn living(&self) -> impl Iterator<Item = (usize, &Phytomer)> {
+        self.phytomers.iter().enumerate().filter(|(_, p)| !p.dead)
+    }
+
+    pub fn leaf_count(&self) -> usize {
+        self.living().filter(|(_, p)| p.leaf.is_some()).count()
+    }
+
+    pub fn leaf_area(&self) -> f32 {
+        self.living().filter_map(|(_, p)| p.leaf.as_ref()).map(|l| l.area).sum()
+    }
+
+    pub fn height(&self) -> f32 {
+        self.living().map(|(_, p)| p.top().y - self.origin.y).fold(0.0, f32::max)
+    }
+
+    pub fn shoot_sugar(&self) -> f32 {
+        self.living().map(|(_, p)| p.sugar).sum()
+    }
+
+    pub fn root_radius(&self) -> f32 {
+        0.08 + 0.16 * self.root_mass.sqrt()
+    }
+
+    pub fn root_depth(&self) -> f32 {
+        (0.08 + 0.14 * self.root_mass.sqrt()).min(1.5)
+    }
+
+    /// Recompute geometry that follows from lengths and directions (positions, leaf blades),
+    /// the hydraulic path and the pipe-model leaf area carried by every internode.
+    pub fn refresh_geometry(&mut self) {
+        for i in 0..self.phytomers.len() {
+            let (base, presist) = match self.phytomers[i].parent {
+                Some(p) => (self.phytomers[p].top(), self.phytomers[p].resist),
+                None => (self.origin, 0.0),
+            };
+            let ph = &mut self.phytomers[i];
+            ph.base = base;
+            let r = ph.radius.max(R0);
+            ph.resist = presist + ph.length / (r.powi(4) * 1.0e11);
+            let top = ph.base + ph.dir * ph.length;
+            let azimuth = ph.azimuth;
+            let dir = ph.dir;
+            if let Some(leaf) = &mut ph.leaf {
+                let out = Quat::from_axis_angle(dir, azimuth) * perpendicular(dir);
+                leaf.out = out;
+                let droop = (1.0 - leaf.water).clamp(0.0, 1.0) * 0.6 + (1.0 - leaf.health) * 0.3;
+                let sag = Vec3::new(0.0, -droop * 0.5, 0.0);
+                leaf.pos = top + (out + sag).normalize() * (0.45 * leaf.area.sqrt() + 0.012);
+            }
+            ph.area_above = 0.0;
+        }
+        for i in (0..self.phytomers.len()).rev() {
+            if self.phytomers[i].dead {
+                continue;
+            }
+            let own = self.phytomers[i].leaf.as_ref().map(|l| l.area).unwrap_or(0.0);
+            self.phytomers[i].area_above += own;
+            if let Some(p) = self.phytomers[i].parent {
+                let a = self.phytomers[i].area_above;
+                self.phytomers[p].area_above += a;
+            }
+        }
+    }
+
+    pub fn deposit_leaves(&self, field: &mut LightField) {
+        for (_, ph) in self.living() {
+            if let Some(l) = &ph.leaf {
+                field.deposit_point(l.pos.to_array(), l.area);
+            }
+        }
+    }
+
+    pub fn update_light(&mut self, field: &LightField) {
+        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+            ph.light = field.daily_light(ph.top().to_array(), 0.15);
+            if let Some(l) = &mut ph.leaf {
+                l.light = field.daily_light(l.pos.to_array(), 0.15);
+            }
+        }
+    }
+
+    /// Phase 1 of the day: how much water and nitrogen the roots will pull.
+    pub fn compute_demand(&mut self, soil: &Soil, vpd: f32, temp: f32) {
+        self.root_zone = RootZone::build(soil, self.origin.x, self.origin.z, self.root_radius(), self.root_depth());
+        let mut w = 0.0;
+        let mut leaf_area = 0.0;
+        for (_, ph) in self.living() {
+            if let Some(l) = &ph.leaf {
+                let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
+                w += transpiration(l.area, g, vpd, l.light);
+                leaf_area += l.area;
+            }
+        }
+        // Roots can only pull so much.
+        let root_cap = self.root_mass * 0.6;
+        self.water_demand = w.min(root_cap.max(0.002));
+        self.report.water_demand = w;
+        let n_target = 0.02 + leaf_area * LEAF_N_PER_M2 * 0.4;
+        let n_cap = self.root_mass * 0.02 * temp_factor(temp).max(0.15);
+        self.n_demand = (n_target - self.n_pool).max(0.0).min(n_cap);
+    }
+
+    /// Phase 2: live through the day with the water and nitrogen the soil gave.
+    /// `short_days`: after midsummer, once days shorten, tips set bud and the plant stores sugar for winter.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(&mut self, water_got: f32, n_got: f32, par: f32, temp: f32, short_days: bool, rng: &mut impl Rng, field: &LightField) {
+        if !self.alive {
+            return;
+        }
+        self.short_days = short_days;
+        let mut rep = DayReport { water_demand: self.report.water_demand, water_got, n_got, ..Default::default() };
+        self.litter = 0.0;
+        self.n_pool += n_got;
+        let demand = self.report.water_demand.max(1e-6);
+        let ws_today = if self.report.water_demand <= 1e-6 { 1.0 } else { (water_got / demand).clamp(0.0, 1.0) };
+        self.water_status = self.water_status * 0.4 + ws_today * 0.6;
+        let tf = temp_factor(temp);
+        let density = self.traits.wood_density;
+        // Winter dormancy slows metabolism.
+        let dormancy = if temp < 4.0 { 0.5 } else { 1.0 };
+        // Leafless stems in winter rest deeply.
+        let stem_rest = if temp < 4.0 && self.leaf_count() == 0 { 0.25 } else { dormancy };
+
+        // 1. Leaves: earn, pay upkeep, age.
+        let resist_ref = 2.5e-1;
+        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+            let hyd = 1.0 / (1.0 + ph.resist * resist_ref);
+            if let Some(l) = &mut ph.leaf {
+                l.water = (self.water_status * hyd).clamp(0.0, 1.0);
+                let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
+                let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp);
+                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018);
+                let net = gross - resp;
+                l.last_gain = net;
+                l.balance = l.balance * 0.85 + net * 0.15;
+                ph.sugar += net;
+                rep.gross += gross;
+                rep.respiration += resp;
+                l.age += 1.0;
+                // Health falls when the leaf is old, loses money for weeks, wilts badly, or freezes.
+                let mut harm = 0.0;
+                if l.age > self.traits.leaf_life {
+                    harm += 0.04;
+                }
+                if l.balance < 0.0 && l.age > 10.0 {
+                    harm += 0.035;
+                }
+                if l.water < 0.25 {
+                    harm += 0.05 * (0.25 - l.water) / 0.25;
+                }
+                if temp < -2.0 {
+                    harm += 0.06;
+                }
+                l.health = (l.health - harm + if harm == 0.0 { 0.01 } else { 0.0 }).clamp(0.0, 1.0);
+            }
+        }
+        // Drop dead leaves; take back half their nitrogen.
+        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+            if ph.leaf.as_ref().is_some_and(|l| l.health <= 0.02) {
+                let l = ph.leaf.take().unwrap();
+                self.n_pool += l.area * LEAF_N_PER_M2 * l.n_rel * 0.5;
+                self.litter += l.area * LEAF_COST_PER_M2;
+                rep.leaves_lost += 1;
+            }
+        }
+
+        // 2. Upkeep of stems and roots.
+        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+            // Woody stems (thicker than ~3 mm) are mostly dead heartwood and breathe far less.
+            let rate = if ph.radius > 0.0015 * 2.0 { 0.0015 } else { 0.006 };
+            let r = respiration(ph.stem_mass_c(density) * 0.25, temp, rate) * stem_rest;
+            ph.sugar -= r;
+            rep.respiration += r;
+        }
+        let rr = respiration(self.root_mass, temp, 0.012) * dormancy;
+        self.root_sugar -= rr;
+        rep.respiration += rr;
+
+        // 3. Phloem: sugar flows from rich to poor along the stem, and between stem and roots.
+        self.transport();
+
+        // 4. Growth.
+        if tf > 0.05 && self.water_status > 0.35 {
+            self.grow(tf, short_days, rng, field, &mut rep);
+        }
+
+        // 5. Roots grow from the root treasury.
+        let root_drive = (self.traits.root_share * 2.0 * self.root_priority).clamp(0.05, 1.5);
+        // Functional balance: roots grow toward a size set by the leaf area they must supply,
+        // the DNA's root share and the player's priority. A small floor stays as the winter treasury.
+        let target_root = 0.3 + self.leaf_area() * LEAF_COST_PER_M2 * root_drive * 0.8;
+        let floor = 0.05 + self.leaf_area() * 0.3;
+        if tf > 0.05 && self.root_sugar > floor && !short_days && self.root_mass < target_root {
+            let spend = ((self.root_sugar - floor) * 0.25 * tf).min((target_root - self.root_mass) * ROOT_COST * 0.1).max(0.0);
+            if spend > 0.0 {
+                self.root_sugar -= spend;
+                self.root_mass += spend / ROOT_COST;
+                rep.spent_growth += spend;
+            }
+        }
+        // Fine root turnover (roots rest in cold soil).
+        let turnover = if temp > 3.0 { self.root_mass * 0.002 } else { 0.0 };
+        self.root_mass -= turnover;
+        self.litter += turnover;
+
+        // 5b. Self-pruning: in the growing season, a side branch that has carried no leaves for
+        // three weeks is dropped (as real plants abandon shaded, bare limbs).
+        if !short_days && temp > 6.0 {
+            self.self_prune(&mut rep);
+        }
+        // 5c. Aphids feed on infested phytomers and spread along the stem.
+        self.pests_step(temp, rng);
+
+        // 5d. Emergency: in the growing season with no treasury and almost no leaves, the plant
+        // burns part of its roots to push out new leaves instead of collapsing.
+        if !short_days && temp > 5.0 && self.root_sugar < 0.05 && self.leaf_count() < 5 && self.root_mass > 0.2 {
+            let burn = self.root_mass * 0.03;
+            self.root_mass -= burn;
+            self.root_sugar += burn * 0.7;
+        }
+
+        // 6. Starvation: a phytomer in debt draws on the roots; if they are empty too, it dies back.
+        let mut debt = 0.0;
+        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+            if ph.sugar < 0.0 {
+                debt -= ph.sugar;
+                ph.sugar = 0.0;
+            }
+        }
+        self.root_sugar -= debt;
+        if self.root_sugar < 0.0 {
+            // Bankrupt: the weakest branches are shed and the roots shrink.
+            let deficit = -self.root_sugar;
+            self.root_sugar = 0.0;
+            self.root_mass = (self.root_mass - deficit * 0.2).max(0.0);
+            self.shed_worst_branch(&mut rep);
+        }
+        self.age_phytomers();
+        self.refresh_geometry();
+
+        if self.root_mass < 0.01 || self.living().count() == 0 {
+            self.alive = false;
+        }
+        self.report = rep;
+    }
+
+    fn transport(&mut self) {
+        let n = self.phytomers.len();
+        let density = self.traits.wood_density;
+        // Pool sizes: concentration = sugar / size.
+        let mut size: Vec<f32> = self
+            .phytomers
+            .iter()
+            .map(|p| if p.dead { 1.0 } else { 0.02 + p.stem_mass_c(density) * 0.3 + p.leaf.as_ref().map(|l| l.area * 8.0).unwrap_or(0.0) })
+            .collect();
+        // Root node at index n. In autumn the roots become a strong sink: sugar is stored for winter.
+        let store = if self.short_days { 5.0 } else { 1.0 };
+        size.push((0.1 + self.root_mass * 0.8) * store);
+        let mut sugar: Vec<f32> = self.phytomers.iter().map(|p| p.sugar.max(0.0)).collect();
+        sugar.push(self.root_sugar.max(0.0));
+        for _ in 0..10 {
+            for i in 0..n {
+                if self.phytomers[i].dead {
+                    continue;
+                }
+                let j = self.phytomers[i].parent.unwrap_or(n);
+                let r = self.phytomers[i].radius.max(R0);
+                let cond = (0.35 * (r / R0).powi(2)).min(4.0);
+                let ci = sugar[i] / size[i];
+                let cj = sugar[j] / size[j];
+                let mut flux = cond * (ci - cj) * size[i].min(size[j]) * 0.5;
+                if flux > 0.0 {
+                    flux = flux.min(sugar[i] * 0.5);
+                } else {
+                    flux = flux.max(-sugar[j] * 0.5);
+                }
+                sugar[i] -= flux;
+                sugar[j] += flux;
+            }
+        }
+        for i in 0..n {
+            if self.phytomers[i].sugar >= 0.0 {
+                self.phytomers[i].sugar = sugar[i];
+            }
+        }
+        self.root_sugar = sugar[n] + self.root_sugar.min(0.0);
+    }
+
+    fn grow(&mut self, tf: f32, short_days: bool, rng: &mut impl Rng, field: &LightField, rep: &mut DayReport) {
+        let t = self.traits.clone();
+        let density = t.wood_density;
+        let shoot_drive = (2.0 - 2.0 * self.root_priority).clamp(0.2, 2.0);
+        let n_now = self.phytomers.len();
+        // Thrift: when the treasury is below half the winter need, new shoots come slowly.
+        let thrift = if self.root_sugar < self.winter_need() * 0.5 { 0.35 } else { 1.0 };
+
+        // Leaf expansion and internode elongation.
+        for i in 0..n_now {
+            let ph = &mut self.phytomers[i];
+            if ph.dead {
+                continue;
+            }
+            if ph.length < ph.target_len && !short_days {
+                let add = ((ph.target_len - ph.length) * 0.3 * tf).max(0.0);
+                let cost = std::f32::consts::PI * ph.radius * ph.radius * add * WOOD_C_PER_M3 * density;
+                if ph.sugar >= cost {
+                    ph.sugar -= cost;
+                    ph.length += add;
+                    rep.spent_growth += cost;
+                }
+            }
+            if let Some(l) = &mut ph.leaf {
+                if l.area < l.max_area && l.health > 0.5 {
+                    let add = (l.max_area * 0.14 * tf * self.water_status).min(l.max_area - l.area);
+                    let cost = add * LEAF_COST_PER_M2;
+                    let ncost = add * LEAF_N_PER_M2;
+                    if ph.sugar >= cost && add > 0.0 {
+                        let n_frac = (self.n_pool / ncost.max(1e-9)).min(1.0);
+                        ph.sugar -= cost;
+                        self.n_pool -= ncost * n_frac;
+                        // Leaf N is averaged over the expanded area.
+                        l.n_rel = (l.n_rel * l.area + n_frac * add) / (l.area + add);
+                        l.area += add;
+                        rep.spent_growth += cost;
+                    }
+                }
+            }
+        }
+
+        // Spring re-leafing: buds on the last few nodes of each shoot open new leaves.
+        if !short_days {
+            let n = self.phytomers.len();
+            let mut dist = vec![u16::MAX; n];
+            for i in (0..n).rev() {
+                if self.phytomers[i].dead {
+                    continue;
+                }
+                if self.phytomers[i].tip {
+                    dist[i] = 0;
+                }
+                if let Some(p) = self.phytomers[i].parent {
+                    dist[p] = dist[p].min(dist[i].saturating_add(1));
+                }
+            }
+            for i in 0..n {
+                let ph = &self.phytomers[i];
+                if ph.dead || ph.leaf.is_some() || dist[i] > 4 || ph.light < 0.15 {
+                    continue;
+                }
+                let cost = t.leaf_area * 0.15 * LEAF_COST_PER_M2;
+                if ph.sugar + self.root_sugar * 0.02 > cost && rng.random::<f32>() < 0.08 * tf {
+                    let from_local = ph.sugar.min(cost);
+                    self.phytomers[i].sugar -= from_local;
+                    self.root_sugar -= cost - from_local;
+                    self.attach_leaf(i, 0.15);
+                    rep.spent_growth += cost;
+                }
+            }
+        }
+
+        // Secondary thickening: pipe model, stems thicken to carry the leaves above them.
+        for i in 0..n_now {
+            let ph = &mut self.phytomers[i];
+            if ph.dead {
+                continue;
+            }
+            let target = (R0 * R0 + ph.area_above * 1.6e-4 * (1.2 - 0.4 * density)).sqrt();
+            if ph.radius < target && !short_days {
+                let nr = (ph.radius + (target - ph.radius) * 0.08 * tf).min(target);
+                let cost = std::f32::consts::PI * (nr * nr - ph.radius * ph.radius) * ph.length * WOOD_C_PER_M3 * density;
+                if ph.sugar > cost * 1.5 {
+                    ph.sugar -= cost;
+                    ph.radius = nr;
+                    rep.spent_growth += cost;
+                }
+            }
+        }
+
+        // Apical meristems: lay down a new phytomer every plastochron.
+        let mut births: Vec<(usize, bool)> = Vec::new(); // (parent, is_branch)
+        for i in 0..n_now {
+            let ph = &mut self.phytomers[i];
+            if ph.dead || !ph.tip || short_days {
+                continue;
+            }
+            ph.tip_timer += 0.33 * tf * shoot_drive.min(1.5) * thrift;
+            if ph.tip_timer >= 1.0 && ph.length >= ph.target_len * 0.7 {
+                let cost = self.new_cost();
+                if self.phytomers[i].sugar >= cost.0 && self.n_pool >= cost.1 * 0.3 {
+                    births.push((i, false));
+                    self.phytomers[i].tip_timer = 0.0;
+                    self.phytomers[i].starved = 0.0;
+                } else {
+                    self.phytomers[i].starved += 1.0;
+                }
+            }
+        }
+
+        // Axillary buds: wake if well lit, fed, and far enough from the dominant tip.
+        for i in 0..n_now {
+            let ph = &self.phytomers[i];
+            if short_days || ph.dead || ph.axil != Bud::Dormant || ph.order >= MAX_ORDER || ph.age < 4.0 {
+                continue;
+            }
+            let dist = self.nodes_to_tip(i) as f32;
+            let suppression = t.apical_dominance * (-dist / 4.0).exp();
+            let mut p = t.branching * ph.light * (1.0 - suppression) * tf * shoot_drive * thrift;
+            if ph.woken {
+                p = 1.0;
+            }
+            let cost = self.new_cost();
+            if rng.random::<f32>() < p && ph.sugar >= cost.0 * 1.2 {
+                births.push((i, true));
+            }
+        }
+
+        for (parent, branch) in births {
+            if self.phytomers.len() >= MAX_PHYTOMERS {
+                break;
+            }
+            self.spawn(parent, branch, field, rng);
+            rep.new_phytomers += 1;
+            let cost = self.new_cost();
+            self.phytomers[parent].sugar -= cost.0;
+            self.n_pool = (self.n_pool - cost.1).max(0.0);
+            rep.spent_growth += cost.0;
+        }
+    }
+
+    /// (carbon, nitrogen) cost of a new phytomer with a small leaf.
+    fn new_cost(&self) -> (f32, f32) {
+        let t = &self.traits;
+        let stem = std::f32::consts::PI * R0 * R0 * t.internode_len * 0.3 * WOOD_C_PER_M3 * t.wood_density;
+        let leaf = t.leaf_area * 0.15;
+        (stem + leaf * LEAF_COST_PER_M2, leaf * LEAF_N_PER_M2)
+    }
+
+    fn nodes_to_tip(&self, i: usize) -> usize {
+        // Count how many phytomers continue this axis above i (same order).
+        let order = self.phytomers[i].order;
+        let mut count = 0;
+        let mut cur = i;
+        loop {
+            let next = self
+                .phytomers
+                .iter()
+                .enumerate()
+                .skip(cur + 1)
+                .find(|(_, p)| p.parent == Some(cur) && p.order == order && !p.dead)
+                .map(|(k, _)| k);
+            match next {
+                Some(k) => {
+                    count += 1;
+                    cur = k;
+                    if count > 12 {
+                        break;
+                    }
+                }
+                None => break,
+            }
+        }
+        count
+    }
+
+    fn spawn(&mut self, parent: usize, branch: bool, field: &LightField, rng: &mut impl Rng) {
+        let t = self.traits.clone();
+        let p = self.phytomers[parent].clone();
+        let top = p.top();
+        let (dir, order, azimuth) = if branch {
+            // Branch leaves along the parent's leaf direction, at the DNA's branch angle.
+            let out = Quat::from_axis_angle(p.dir, p.azimuth) * perpendicular(p.dir);
+            let d = (p.dir * t.branch_angle.cos() + out * t.branch_angle.sin()).normalize();
+            (d, p.order + 1, p.azimuth + std::f32::consts::FRAC_PI_2)
+        } else {
+            // Phototropism: bend toward the best light; main axis also wants to stay upright.
+            let probe = 0.15;
+            let mut best = Vec3::ZERO;
+            for d in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                let l = field.daily_light((top + d * probe + Vec3::Y * 0.05).to_array(), 0.1);
+                best += d * l;
+            }
+            let up = if p.order == 0 { 1.4 } else { 0.5 };
+            let jitter = Vec3::new(rng.random_range(-0.08..0.08), 0.0, rng.random_range(-0.08..0.08));
+            let d = (p.dir * 2.0 + Vec3::Y * up + best * 0.6 + jitter).normalize();
+            (d, p.order, p.azimuth + t.phyllotaxis)
+        };
+        let shade = (1.0 - p.light).clamp(0.0, 1.0);
+        let target_len = t.internode_len * (1.0 + 1.2 * t.shade_avoidance * shade) * if order > 0 { 0.85 } else { 1.0 };
+        if branch {
+            self.phytomers[parent].axil = Bud::Spent;
+        } else {
+            self.phytomers[parent].tip = false;
+        }
+        self.phytomers.push(Phytomer {
+            parent: Some(parent),
+            base: top,
+            dir,
+            length: target_len * 0.25,
+            target_len,
+            radius: R0,
+            order,
+            age: 0.0,
+            sugar: 0.0,
+            tip: true,
+            tip_timer: 0.0,
+            axil: Bud::Dormant,
+            woken: false,
+            leaf: None,
+            azimuth,
+            dead: false,
+            resist: p.resist,
+            area_above: 0.0,
+            light: p.light,
+            starved: 0.0,
+            pests: 0.0,
+            bare_days: 0.0,
+        });
+        let idx = self.phytomers.len() - 1;
+        self.attach_leaf(idx, 0.15);
+    }
+
+    fn age_phytomers(&mut self) {
+        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+            ph.age += 1.0;
+        }
+    }
+
+    /// When the plant cannot pay its upkeep, the branch whose leaves earn least is abandoned.
+    fn shed_worst_branch(&mut self, rep: &mut DayReport) {
+        let mut worst: Option<(usize, f32)> = None;
+        for (i, ph) in self.living() {
+            if ph.order == 0 || ph.parent.is_none() {
+                continue;
+            }
+            let parent = ph.parent.unwrap();
+            if self.phytomers[parent].order == ph.order {
+                continue; // only branch roots (where a branch leaves its parent axis)
+            }
+            let score = self.subtree_balance(i);
+            if worst.is_none_or(|w| score < w.1) {
+                worst = Some((i, score));
+            }
+        }
+        if let Some((i, _)) = worst {
+            self.kill_subtree(i, rep);
+        }
+    }
+
+    fn subtree_balance(&self, root: usize) -> f32 {
+        let mut total = 0.0;
+        let mut in_tree = vec![false; self.phytomers.len()];
+        in_tree[root] = true;
+        for i in root..self.phytomers.len() {
+            if i != root {
+                if let Some(p) = self.phytomers[i].parent {
+                    in_tree[i] = in_tree[p];
+                }
+            }
+            if in_tree[i] {
+                total += self.phytomers[i].leaf.as_ref().map(|l| l.balance).unwrap_or(-0.01);
+            }
+        }
+        total
+    }
+
+    pub fn kill_subtree(&mut self, root: usize, rep: &mut DayReport) {
+        let mut in_tree = vec![false; self.phytomers.len()];
+        in_tree[root] = true;
+        for i in root..self.phytomers.len() {
+            if i != root {
+                if let Some(p) = self.phytomers[i].parent {
+                    in_tree[i] = in_tree[p];
+                }
+            }
+            if in_tree[i] && !self.phytomers[i].dead {
+                let density = self.traits.wood_density;
+                let ph = &mut self.phytomers[i];
+                ph.dead = true;
+                self.litter += ph.stem_mass_c(density);
+                if let Some(l) = ph.leaf.take() {
+                    self.litter += l.area * LEAF_COST_PER_M2;
+                    rep.leaves_lost += 1;
+                }
+            }
+        }
+        if let Some(p) = self.phytomers[root].parent {
+            if self.phytomers[p].order == self.phytomers[root].order {
+                self.phytomers[p].tip = true; // the axis can regrow from the cut
+            }
+        }
+    }
+
+    /// Player action: prune a phytomer and everything above it.
+    pub fn prune(&mut self, i: usize) -> bool {
+        if i == 0 || i >= self.phytomers.len() || self.phytomers[i].dead {
+            return false;
+        }
+        let mut rep = DayReport::default();
+        self.kill_subtree(i, &mut rep);
+        // Pruning releases the buds just below the cut.
+        if let Some(p) = self.phytomers[i].parent {
+            self.phytomers[p].woken = true;
+        }
+        self.refresh_geometry();
+        true
+    }
+
+    fn self_prune(&mut self, rep: &mut DayReport) {
+        let n = self.phytomers.len();
+        for i in 0..n {
+            if self.phytomers[i].dead {
+                continue;
+            }
+            let bare = self.phytomers[i].area_above <= 0.0;
+            let ph = &mut self.phytomers[i];
+            ph.bare_days = if bare { ph.bare_days + 1.0 } else { 0.0 };
+        }
+        // Only whole side branches, where a branch leaves its parent axis.
+        let mut victims = Vec::new();
+        for (i, ph) in self.living() {
+            if ph.bare_days < 21.0 || ph.order == 0 {
+                continue;
+            }
+            if let Some(p) = ph.parent {
+                if self.phytomers[p].order != ph.order && self.phytomers[p].area_above > 0.0 {
+                    victims.push(i);
+                }
+            }
+        }
+        for v in victims {
+            if !self.phytomers[v].dead {
+                self.kill_subtree(v, rep);
+            }
+        }
+    }
+
+    fn pests_step(&mut self, temp: f32, rng: &mut impl Rng) {
+        self.pest_drain = 0.0;
+        let n = self.phytomers.len();
+        let mut spread = Vec::new();
+        for i in 0..n {
+            let ph = &mut self.phytomers[i];
+            if ph.dead || ph.pests <= 0.0 {
+                ph.pests = 0.0;
+                continue;
+            }
+            // Feeding: aphids tap the phloem, worst on sugary, nitrogen-rich young growth.
+            let take = (ph.sugar.max(0.0) * 0.15 * ph.pests).min(0.01 * ph.pests);
+            ph.sugar -= take;
+            self.pest_drain += take;
+            // Ladybirds and cold slowly clear them; they grow in warm weather.
+            let growth = if temp > 12.0 { 0.04 } else { -0.05 };
+            ph.pests = (ph.pests + growth - 0.025).clamp(0.0, 1.0);
+            if ph.pests > 0.4 && rng.random::<f32>() < 0.15 {
+                if let Some(p) = ph.parent {
+                    spread.push(p);
+                }
+            }
+        }
+        for i in 0..n {
+            if let Some(p) = self.phytomers[i].parent {
+                if spread.contains(&p) && rng.random::<f32>() < 0.5 {
+                    self.phytomers[i].pests = self.phytomers[i].pests.max(0.15);
+                }
+            }
+        }
+        for p in spread {
+            self.phytomers[p].pests = self.phytomers[p].pests.max(0.15);
+        }
+        // Fairness cap: aphids never take more than a tenth of today's sugar.
+        let cap = self.report.gross * 0.1 + 0.002;
+        if self.pest_drain > cap {
+            let refund = self.pest_drain - cap;
+            self.root_sugar += refund;
+            self.pest_drain = cap;
+        }
+    }
+
+    /// Infest the youngest, richest growing tips (an aphid colony arrives).
+    pub fn infest(&mut self, rng: &mut impl Rng, count: usize) -> usize {
+        let mut tips: Vec<usize> = self.living().filter(|(_, p)| p.tip && p.leaf.is_some()).map(|(i, _)| i).collect();
+        tips.sort_by(|a, b| {
+            let na = self.phytomers[*a].leaf.as_ref().map(|l| l.n_rel).unwrap_or(0.0);
+            let nb = self.phytomers[*b].leaf.as_ref().map(|l| l.n_rel).unwrap_or(0.0);
+            nb.partial_cmp(&na).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut done = 0;
+        for i in tips.into_iter().take(count * 2) {
+            if rng.random::<f32>() < 0.6 && done < count {
+                self.phytomers[i].pests = 0.5;
+                done += 1;
+            }
+        }
+        done
+    }
+
+    pub fn infested(&self) -> usize {
+        self.living().filter(|(_, p)| p.pests > 0.05).count()
+    }
+
+    /// A windstorm. Long, heavy limbs on thin stems are the ones that snap; thick stems hold.
+    /// Fairness caps: never the base, never more than 15% of the plant.
+    pub fn storm(&mut self, strength: f32, rng: &mut impl Rng) -> usize {
+        let living = self.living().count();
+        let cap = (living as f32 * 0.15) as usize;
+        let mut candidates: Vec<(usize, f32)> = Vec::new();
+        for (i, ph) in self.living() {
+            if i == 0 || ph.parent.is_none() {
+                continue;
+            }
+            let p = ph.parent.unwrap();
+            // Only at joints where a branch leaves its axis, or the top of the main axis.
+            let joint = self.phytomers[p].order != ph.order;
+            let crown_top = ph.order == 0 && ph.base.y - self.origin.y > self.height() * 0.7;
+            if !joint && !crown_top {
+                continue;
+            }
+            let lever = ph.area_above * 40.0 * (ph.length + 0.1);
+            let strength_of_stem = (ph.radius / 0.0015).powi(3);
+            let risk = (lever / strength_of_stem * strength).min(0.9);
+            candidates.push((i, risk));
+        }
+        candidates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let mut rep = DayReport::default();
+        let mut broken = 0;
+        let before = living;
+        for (i, risk) in candidates {
+            if self.phytomers[i].dead {
+                continue;
+            }
+            if rng.random::<f32>() < risk {
+                self.kill_subtree(i, &mut rep);
+                broken += 1;
+                if before - self.living().count() >= cap.max(1) {
+                    break;
+                }
+            }
+        }
+        self.refresh_geometry();
+        broken
+    }
+
+    /// Sugar the plant will need to get through winter dormancy (rough estimate), g C.
+    pub fn winter_need(&self) -> f32 {
+        let density = self.traits.wood_density;
+        let stems: f32 = self.living().map(|(_, p)| p.stem_mass_c(density) * 0.25).sum();
+        // ~150 days at about a fifth of summer upkeep, plus a spring flush.
+        150.0 * (stems * 0.003 * 0.25 * 0.3 + self.root_mass * 0.012 * 0.5 * 0.3) + 0.5 + self.living().count() as f32 * 0.004
+    }
+
+    /// Player action: wake or pinch a dormant axillary bud.
+    pub fn toggle_bud(&mut self, i: usize) -> Option<&'static str> {
+        let ph = self.phytomers.get_mut(i)?;
+        if ph.dead {
+            return None;
+        }
+        match ph.axil {
+            Bud::Dormant if !ph.woken => {
+                ph.woken = true;
+                Some("Bud woken: it will grow as soon as sugar allows.")
+            }
+            Bud::Dormant => {
+                ph.woken = false;
+                ph.axil = Bud::Pinched;
+                Some("Bud pinched: it will stay dormant.")
+            }
+            Bud::Pinched => {
+                ph.axil = Bud::Dormant;
+                Some("Bud released.")
+            }
+            Bud::Spent => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::light::LightField;
+    use rand::SeedableRng;
+
+    #[test]
+    fn seedling_grows_in_sun() {
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(7);
+        let mut p = Plant::new(Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA"), Vec3::ZERO);
+        let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
+        let soil = Soil::generate(16, 16, 0.5, 1);
+        for _ in 0..60 {
+            field.clear();
+            p.refresh_geometry();
+            p.deposit_leaves(&mut field);
+            p.update_light(&field);
+            p.compute_demand(&soil, 1.0, 20.0);
+            let w = p.water_demand;
+            let n = p.n_demand;
+            p.step(w, n, 35.0, 20.0, false, &mut rng, &field);
+        }
+        assert!(p.alive);
+        assert!(p.living().count() > 5, "phytomers {}", p.living().count());
+        assert!(p.height() > 0.1, "height {}", p.height());
+    }
+
+    #[test]
+    fn seedling_in_darkness_starves() {
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(7);
+        let mut p = Plant::new(Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA"), Vec3::ZERO);
+        let field = LightField::new(16, 16, 0.5, 24, 0.25);
+        let soil = Soil::generate(16, 16, 0.5, 1);
+        for _ in 0..400 {
+            p.refresh_geometry();
+            p.update_light(&field);
+            p.compute_demand(&soil, 1.0, 20.0);
+            let w = p.water_demand;
+            let n = p.n_demand;
+            p.step(w, n, 0.0, 20.0, false, &mut rng, &field);
+        }
+        assert!(!p.alive || p.leaf_count() == 0);
+    }
+}
