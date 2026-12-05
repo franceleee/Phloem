@@ -83,7 +83,7 @@ Never copy over play\Phloem.exe or touch play\saves.
 ## 5. Branch and commit rules (Franz's)
 - `git fetch --all` first; another AI may have pushed. New work goes on the next numbered branch
   (0.0.14 from 0.0.13, or higher if taken), and Cargo.toml version + a What's new line match it.
-- Never push to main or itsura. Never force-push, rebase or reset. If a push is rejected: pull,
+- Never push to main (the default branch; Franz merges into it). Never force-push, rebase or reset. If a push is rejected: pull,
   merge, push; on a conflict stop and tell Franz.
 - Commit messages start with your AI name in brackets, e.g. "[Gemini] Phloem 0.0.14: ...".
 - Add a WORKLOG.md entry (newest first) with what changed and what was checked.
