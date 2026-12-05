@@ -68,6 +68,9 @@ pub const RF_FLOWERS: [Color; 4] = [Color::srgb(0.90, 0.22, 0.18), Color::srgb(0
 /// Stem and centre: vertex colours, multiplied by the petal colour of the material.
 pub const FLOWER_STEM: Color = Color::srgb(0.36, 0.52, 0.26);
 pub const FLOWER_CENTRE: Color = Color::srgb(0.85, 0.62, 0.18);
+/// Aphids: pale yellow-green, a few darker ones.
+pub const APHID: Color = Color::srgb(0.72, 0.86, 0.36);
+pub const APHID_DARK: Color = Color::srgb(0.30, 0.36, 0.18);
 pub const PUDDLE: Color = Color::srgb(0.42, 0.52, 0.60);
 /// Cut end of a log.
 pub const WOOD_END: Color = Color::srgb(0.80, 0.68, 0.50);

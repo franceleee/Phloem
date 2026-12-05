@@ -160,23 +160,31 @@ fn smoke_drive(
     if st.frames == 408 {
         press.write(Pressed(Action::ConfirmSaveAs));
     }
+    // An aphid colony on the young tips, so the close summer shot shows them.
+    if st.frames == 144 {
+        use rand::SeedableRng;
+        let mut r = rand_chacha::ChaCha8Rng::seed_from_u64(7);
+        sim.0.player.infest(&mut r, 6);
+    }
     if st.frames > 100 {
         st.frame_ms.push(time.delta_secs() * 1000.0);
     }
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let plan: [(u32, f32, MapMode, &str); 8] = [
-            (115, 0.6, MapMode::Normal, "1_seedling_close"),
-            (150, 1.5, MapMode::Normal, "2_plant_summer"),
-            (195, 22.0, MapMode::Normal, "2b_first_winter"),
-            (230, 6.0, MapMode::Normal, "3_neighbourhood_autumn"),
-            (300, 22.0, MapMode::Normal, "4_whole_plot"),
-            (316, 6.0, MapMode::Normal, "9a_rainforest_close"),
-            (330, 22.0, MapMode::Normal, "9b_rainforest_plot"),
-            (340, 22.0, MapMode::Light, "5_light_map"),
+        let plan: [(u32, f32, MapMode, &str, f32); 10] = [
+            (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
+            (150, 1.5, MapMode::Normal, "2_plant_summer", 0.54),
+            (195, 22.0, MapMode::Normal, "2b_first_winter", 0.54),
+            (230, 6.0, MapMode::Normal, "3_neighbourhood_autumn", 0.54),
+            (300, 22.0, MapMode::Normal, "4_whole_plot", 0.54),
+            (316, 6.0, MapMode::Normal, "9a_rainforest_close", 0.54),
+            (330, 22.0, MapMode::Normal, "9b_rainforest_plot", 0.54),
+            (340, 22.0, MapMode::Light, "5_light_map", 0.54),
+            (160, 5.0, MapMode::Normal, "10_summer_dawn", 0.27),
+            (172, 5.0, MapMode::Normal, "11_summer_night", 0.96),
         ];
-        for (frame, zoom, m, name) in plan {
+        for (frame, zoom, m, name, at) in plan {
             if st.frames == frame - 8 {
                 if let Ok(mut r) = rig.single_mut() {
                     r.view_height = zoom;
@@ -184,7 +192,7 @@ fn smoke_drive(
                 }
                 *mode = m;
                 clock.paused = true;
-                clock.into_day = clock.day_seconds() * 0.54; // about 1 pm
+                clock.into_day = clock.day_seconds() * at; // 0.54: about 1 pm
             }
             if st.frames == frame {
                 let path = format!("{dir}/{name}.png");

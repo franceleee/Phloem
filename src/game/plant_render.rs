@@ -253,6 +253,12 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
             tri(&mut sp, &mut sn, &mut sc, a0, b1, a1, low, top, low);
         }
 
+        // Aphids: a colony of small pale-green bodies crowding the shoot just below the node,
+        // more the worse the infestation. Drawn a little larger than life so they can be found.
+        if ph.pests > 0.05 {
+            aphid_colony(&mut sp, &mut sn, &mut sc, i as u32, a, b, side, up2, r, ph.pests);
+        }
+
         // Leaf blade.
         if let Some(l) = &ph.leaf {
             let len = (l.area * 2.2).sqrt();
@@ -289,6 +295,34 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
     (build_mesh(sp, sn, sc), build_mesh(lp, ln, lc), sway)
 }
 
+/// Aphids around the upper part of an internode (from a to b), spiralling round the stem.
+#[allow(clippy::too_many_arguments)]
+fn aphid_colony(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 4]>, seed: u32, a: Vec3, b: Vec3, side: Vec3, up2: Vec3, r: f32, pests: f32) {
+    let count = 4 + (pests.min(1.0) * 18.0) as u32;
+    let axis = (b - a).normalize_or_zero();
+    for k in 0..count {
+        let t = 0.45 + hash01(seed, 200 + k) * 0.55;
+        let ang = hash01(seed, 300 + k) * std::f32::consts::TAU;
+        let out = side * ang.cos() + up2 * ang.sin();
+        let size = 0.007 + hash01(seed, 400 + k) * 0.004;
+        let centre = a.lerp(b, t) + out * (r + size * 0.6);
+        // A small pear-shaped body: an elongated octahedron along the stem.
+        let body = if hash01(seed, 500 + k) < 0.15 { pal::APHID_DARK } else { pal::APHID };
+        let top = lin(shade(body, 1.08));
+        let bot = lin(shade(body, 0.8));
+        let along = axis * size * 1.4;
+        let w1 = out * size;
+        let w2 = out.cross(axis).normalize_or_zero() * size * 0.8;
+        let (head, tail) = (centre + along * 0.7, centre - along);
+        let ring = [centre + w1, centre + w2, centre - w1 * 0.3, centre - w2];
+        for q in 0..4 {
+            let (r0, r1) = (ring[q], ring[(q + 1) % 4]);
+            tri(p, n, c, head, r0, r1, top, top, top);
+            tri(p, n, c, tail, r1, r0, bot, bot, bot);
+        }
+    }
+}
+
 /// Woken buds glow gold, pinched buds are dark red, the growing tips are marked lightly.
 fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact::Hover>) {
     let p = &sim.0.player;
@@ -299,6 +333,10 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
             gizmos.sphere(Isometry3d::from_translation(pos), s, Color::srgb(1.0, 0.8, 0.2));
         } else if ph.axil == Bud::Pinched {
             gizmos.sphere(Isometry3d::from_translation(pos), s, Color::srgb(0.6, 0.15, 0.1));
+        }
+        if ph.pests > 0.05 {
+            // A faint lime ring around an aphid colony, so it can be found from further away.
+            gizmos.sphere(Isometry3d::from_translation(pos - (ph.top() - ph.base) * 0.25), s * 2.6, pal::APHID.with_alpha(0.7));
         }
         if let super::interact::HoverTarget::Node(h) | super::interact::HoverTarget::Leaf(h) = hover.target {
             if h == i {

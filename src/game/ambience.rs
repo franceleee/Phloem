@@ -497,7 +497,7 @@ fn drift_mist(
 }
 
 const BUTTERFLY_COUNT: usize = 24;
-const FIREFLY_COUNT: usize = 60;
+const FIREFLY_COUNT: usize = 110;
 
 #[derive(Component)]
 struct Butterfly {
@@ -544,7 +544,7 @@ fn spawn_critters(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut 
         ));
     }
     let dot = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
-    let glow = materials.add(StandardMaterial { base_color: pal::FIREFLY, emissive: LinearRgba::from(pal::FIREFLY) * 4.0, unlit: true, ..default() });
+    let glow = materials.add(StandardMaterial { base_color: pal::FIREFLY, emissive: LinearRgba::from(pal::FIREFLY) * 8.0, unlit: true, ..default() });
     for _ in 0..FIREFLY_COUNT {
         let centre = Vec3::new(rng.random_range(-half..half), rng.random_range(0.15..1.0), rng.random_range(-half..half));
         commands.spawn((
@@ -613,7 +613,7 @@ fn blink_fireflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, gaea
         tf.translation = f.centre + Vec3::new((s * 1.3).sin() * 0.5, (s * 0.9).sin() * 0.15, (s * 1.1).cos() * 0.5);
         // Each one glows for a moment, then rests.
         let blink = ((t * 0.9 + f.phase).sin() * 3.0 - 2.0).clamp(0.0, 1.0);
-        tf.scale = Vec3::splat(0.012 * blink);
+        tf.scale = Vec3::splat(0.03 * blink);
     }
 }
 
