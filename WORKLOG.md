@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-05 [Claude], branch 0.0.9: your plant's leaves sway
+Franz said go on the next art item after 0.0.8. Done in E:\dev\Programs\Phloem-art again, from origin/0.0.8.
+- plant_render.rs: the leaf mesh keeps each point's resting position and how far it may swing (zero at the node, most at tips and edges, a phase per leaf). Up to 30 times a second the points are moved by the same breeze as the grass (real time, so also while paused; stronger on cloudy days). On the CPU because Bevy 0.20.1's shader sources were not available to build a vertex shader from.
+- Zoomed out past 8 m of view height, the leaves are put back at rest once and left alone (no work, no upload).
+- After each rebuild of the plant the new leaves move on the next step, so nothing jumps.
+- Guide: "Life on the ground" mentions your leaves; What's new 0.0.9. Cargo version 0.0.9.
+
+### Checked
+- `cargo build` OK, no warnings; `cargo test --lib` 35 passed (new: the breeze stays small).
+- Smoke test: SMOKE OK; screenshots show whole, normal leaves. Frame time (smoke, includes 2 simulated days per frame): 0.0.8 measured 71 and 43 ms on two runs, this build 41 ms with the zoom-out rest (98 and 56 ms before it). The laptop was busy with another session, so these numbers are noisy.
+- Not checked: the motion itself (screenshots are still pictures; Franz's part), a weak iGPU.
+
 ## 2026-12-05 [Claude], branch 0.0.8: art pass
 Franz asked for graphics work. Done in a separate clone (E:\dev\Programs\Phloem-art) because another session had uncommitted 0.0.5 work in the main folder; started from 0.0.4; the other session pushed 0.0.5 and 0.0.6 meanwhile, and then 0.0.7 while I merged, so this became 0.0.8 on top of 0.0.7 (merged; conflicts in ROADMAP, WORKLOG, What's new, the sky colours and the rival crown colours resolved by keeping both; 0.0.7's deciduous crown logic kept as is, now drawn with the new faceted crown mesh).
 - src/game/palette.rs (new): one soft palette for foliage, bark, ground, strata, tufts, litter, sky, pollen and dew; shared mix/shade and a stable hash for colour variation.

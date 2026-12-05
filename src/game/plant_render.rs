@@ -11,7 +11,7 @@ pub struct PlantRenderPlugin;
 
 impl Plugin for PlantRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_plant_meshes).add_systems(Update, (rebuild_plant, draw_bud_marks));
+        app.add_systems(Startup, spawn_plant_meshes).add_systems(Update, (rebuild_plant, sway_leaves.after(rebuild_plant), draw_bud_marks));
     }
 }
 
@@ -21,10 +21,30 @@ pub struct PlantMeshes {
     leaves: Handle<Mesh>,
     built_version: u64,
     since: f32,
+    /// Resting leaf positions and how each point may move, for the breeze.
+    sway: LeafSway,
+    /// Time since the leaves were last moved.
+    sway_since: f32,
+    /// The leaf mesh holds the resting positions (zoomed far out, the breeze is not drawn).
+    at_rest: bool,
 }
 
+/// Zoomed out further than this (view height in metres), single leaves are too small to see move.
+const SWAY_MAX_VIEW: f32 = 8.0;
+
+/// For each leaf-mesh vertex: where it rests, and (how far it swings per unit of breeze, phase).
+/// Points near the node barely move, leaf tips and edges move most.
+#[derive(Default)]
+pub struct LeafSway {
+    rest: Vec<[f32; 3]>,
+    reach: Vec<[f32; 2]>,
+}
+
+/// Leaves move at most this often (seconds): smooth enough, and keeps the upload small.
+const SWAY_STEP: f32 = 1.0 / 30.0;
+
 fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let (s, l) = plant_meshes(&sim.0.player);
+    let (s, l, sway) = plant_meshes_swaying(&sim.0.player);
     let stems = meshes.add(s);
     let leaves = meshes.add(l);
     let stem_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.85, ..default() });
@@ -37,7 +57,7 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
     });
     commands.spawn((Mesh3d(stems.clone()), MeshMaterial3d(stem_mat)));
     commands.spawn((Mesh3d(leaves.clone()), MeshMaterial3d(leaf_mat)));
-    commands.insert_resource(PlantMeshes { stems, leaves, built_version: sim.0.version, since: 0.0 });
+    commands.insert_resource(PlantMeshes { stems, leaves, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
 }
 
 fn rebuild_plant(time: Res<Time>, sim: Res<Sim>, world_gen: Res<super::saves::WorldGen>, mut seen: Local<u64>, mut pm: ResMut<PlantMeshes>, mut meshes: ResMut<Assets<Mesh>>) {
@@ -52,12 +72,62 @@ fn rebuild_plant(time: Res<Time>, sim: Res<Sim>, world_gen: Res<super::saves::Wo
     }
     pm.since = 0.0;
     pm.built_version = sim.0.version;
-    let (s, l) = plant_meshes(&sim.0.player);
+    let (s, l, sway) = plant_meshes_swaying(&sim.0.player);
     if let Some(mut m) = meshes.get_mut(&pm.stems) {
         *m = s;
     }
     if let Some(mut m) = meshes.get_mut(&pm.leaves) {
         *m = l;
+    }
+    pm.sway = sway;
+    pm.at_rest = true;
+    pm.sway_since = SWAY_STEP; // move the new leaves right away, so they don't jump back to rest
+}
+
+/// How much one leaf point is pushed by the breeze at time t (seconds): sideways along the wind, and up and down.
+fn breeze(t: f32, phase: f32, strength: f32) -> Vec3 {
+    let wind = Vec3::new(0.6, 0.0, -0.8);
+    let a = (t * 1.6 + phase).sin() * 0.7 + (t * 2.7 + phase * 1.3).sin() * 0.3;
+    let b = (t * 2.2 + phase * 0.7).sin();
+    (wind * a + Vec3::Y * (b * 0.6)) * strength
+}
+
+/// Your plant's leaves sway in the same breeze as the grass (real time, so also while paused).
+fn sway_leaves(time: Res<Time<Real>>, sim: Res<Sim>, cam: Query<&super::camera::CameraRig>, mut pm: ResMut<PlantMeshes>, mut meshes: ResMut<Assets<Mesh>>) {
+    pm.sway_since += time.delta_secs();
+    if pm.sway_since < SWAY_STEP || pm.sway.rest.is_empty() {
+        return;
+    }
+    pm.sway_since = 0.0;
+    let far = cam.single().map(|r| r.view_height > SWAY_MAX_VIEW).unwrap_or(false);
+    if far {
+        // Put the leaves back at rest once, then leave the mesh alone (saves the work and the upload).
+        if !pm.at_rest {
+            let rest = pm.sway.rest.clone();
+            if let Some(mut m) = meshes.get_mut(&pm.leaves) {
+                if m.count_vertices() == rest.len() {
+                    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, rest);
+                }
+            }
+            pm.at_rest = true;
+        }
+        return;
+    }
+    pm.at_rest = false;
+    let t = time.elapsed_secs();
+    // Same strength rule as the grass: a little more on cloudy days.
+    let strength = 0.10 + sim.0.climate.cloud * 0.14;
+    let moved: Vec<[f32; 3]> = pm
+        .sway
+        .rest
+        .iter()
+        .zip(&pm.sway.reach)
+        .map(|(p, [reach, phase])| if *reach == 0.0 { *p } else { (Vec3::from_array(*p) + breeze(t, *phase, strength) * *reach).to_array() })
+        .collect();
+    if let Some(mut m) = meshes.get_mut(&pm.leaves) {
+        if m.count_vertices() == moved.len() {
+            m.insert_attribute(Mesh::ATTRIBUTE_POSITION, moved);
+        }
     }
 }
 
@@ -104,7 +174,7 @@ const LEAF_STEPS: [f32; 7] = [0.0, 0.12, 0.28, 0.45, 0.62, 0.80, 1.0];
 
 /// One leaf blade: a curved midrib with a slight V-fold, outline from the species' shape.
 #[allow(clippy::too_many_arguments)]
-fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color) {
+fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, phase: f32, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color) {
     let edge = lin(shade(col, 0.9));
     let rib = lin(pal::mix(col, pal::VEIN, 0.22));
     let tipc = lin(pal::mix(col, pal::VEIN, 0.08));
@@ -130,13 +200,20 @@ fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32;
         // Right half
         tri(lp, ln, lc, prev.0, cur.2, prev.2, rib, edge, edge);
         tri(lp, ln, lc, prev.0, cur.0, cur.2, rib, rc, edge);
+        // How far each point swings: grows toward the tip; the edges flutter a little more.
+        let t0 = LEAF_STEPS[k - 1];
+        let (m0, e0, m1, e1) = (t0 * len, t0 * len * 1.2, t * len, t * len * 1.2);
+        let r = |x: f32| [x, phase];
+        lr.extend([r(m0), r(e0), r(e1), r(m0), r(e1), r(m1), r(m0), r(e1), r(e0), r(m0), r(m1), r(e1)]);
         prev = cur;
     }
 }
 
-pub fn plant_meshes(p: &Plant) -> (Mesh, Mesh) {
+/// The plant's stem and leaf meshes, plus what the breeze needs to move the leaves.
+pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
     let (mut sp, mut sn, mut sc) = (Vec::new(), Vec::new(), Vec::new());
     let (mut lp, mut ln, mut lc) = (Vec::new(), Vec::new(), Vec::new());
+    let mut lr: Vec<[f32; 2]> = Vec::new();
     let green = species_green(p.traits.hue);
     let shape = leaf_shape(p.traits.hue);
 
@@ -199,13 +276,17 @@ pub fn plant_meshes(p: &Plant) -> (Mesh, Mesh) {
             }
             col = pal::mix(col, pal::LEAF_PALE, (1.0 - l.light).clamp(0.0, 1.0) * 0.35);
             col = pal::mix(col, pal::LEAF_DRY, (1.0 - l.water).clamp(0.0, 1.0) * 0.4);
-            leaf_blade(&mut lp, &mut ln, &mut lc, shape, base, dir, side, normal, len, droop, col);
-            // Petiole: a thin sliver from the node to the blade.
+            let phase = hash01(i as u32, 7) * std::f32::consts::TAU;
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, phase, shape, base, dir, side, normal, len, droop, col);
+            // Petiole: a thin sliver from the node to the blade (held still at the node).
             let pc = lin(pal::STEM_GREEN);
             tri(&mut lp, &mut ln, &mut lc, ph.top(), base + side * 0.001, base - side * 0.001, pc, pc, pc);
+            lr.extend([[0.0, phase]; 3]);
         }
     }
-    (build_mesh(sp, sn, sc), build_mesh(lp, ln, lc))
+    debug_assert_eq!(lp.len(), lr.len());
+    let sway = if lp.is_empty() { LeafSway::default() } else { LeafSway { rest: lp.clone(), reach: lr } };
+    (build_mesh(sp, sn, sc), build_mesh(lp, ln, lc), sway)
 }
 
 /// Woken buds glow gold, pinched buds are dark red, the growing tips are marked lightly.
@@ -226,6 +307,19 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
                     gizmos.sphere(Isometry3d::from_translation(l.pos), (l.area).sqrt() * 0.7, Color::srgb(0.9, 1.0, 0.8));
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod sway_tests {
+    use super::*;
+
+    #[test]
+    fn breeze_is_small_and_bounded() {
+        for k in 0..200 {
+            let v = breeze(k as f32 * 0.37, k as f32, 0.24);
+            assert!(v.length() < 0.35, "{v:?}");
         }
     }
 }

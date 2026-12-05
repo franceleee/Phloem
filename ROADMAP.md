@@ -53,7 +53,7 @@ From Franz's first play: he was lost on entering the game.
 
 ## 0.0.8: Feel and look (current)
 - [x] Art pass (palette, leaf shapes, bark, ground), grass sway, dew and pollen particles
-- Leaf sway on your own plant
+- [x] Leaf sway on your own plant (0.0.9)
 - Concept art and textures from Gemini
 - Tuning pass on pacing and balance from Franz's play
 
