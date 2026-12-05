@@ -364,6 +364,8 @@ fn sync_rivals(
         }
     }
     let gone: Vec<u32> = assets.shown.keys().filter(|id| !alive_ids.contains(id)).copied().collect();
+    // Trees that die in a storm were blown over: they lie on the ground instead of standing.
+    let storm = matches!(&w.hazards.current, Some(h) if h.kind == crate::sim::events::HazardKind::Storm && day <= h.start + h.days + 1);
     for id in gone {
         if let Some((ce, te)) = assets.shown.remove(&id) {
             commands.entity(ce).despawn();
@@ -372,9 +374,9 @@ fn sync_rivals(
             if tall && !assets.first {
                 let snag = assets.snag.clone();
                 if let Ok(mut t) = q.get_mut(te) {
-                    let lean = 0.06 + pal::hash01(id, 7) * 0.08;
+                    let lean = if storm { std::f32::consts::FRAC_PI_2 - 0.04 } else { 0.06 + pal::hash01(id, 7) * 0.08 };
                     let yaw = pal::hash01(id, 8) * std::f32::consts::TAU;
-                    let foot = t.translation - Vec3::Y * t.scale.y * 0.5;
+                    let foot = t.translation - Vec3::Y * t.scale.y * 0.5 + if storm { Vec3::Y * t.scale.x * 0.8 } else { Vec3::ZERO };
                     let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(lean);
                     t.rotation = rot;
                     t.translation = foot + rot * Vec3::Y * t.scale.y * 0.5;

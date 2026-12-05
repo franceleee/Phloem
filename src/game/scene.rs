@@ -468,6 +468,8 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
     // Rainforest look: dark green floor all year, red soil where bare, plenty of litter.
     let grass = if rf { pal::FOREST_FLOOR } else { season_grass(sim) };
     let fall = if rf { 0.8 } else { leaf_fall(sim) };
+    // Where plants actually dropped their leaves and wood (the soil's organic matter), more litter lies.
+    let mean_org = (s.organic.iter().sum::<f32>() / s.organic.len().max(1) as f32).max(1e-3);
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
     for z in 0..s.nz {
         for x in 0..s.nx {
@@ -509,11 +511,16 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
             tri(&mut pos, &mut nor, &mut col, p00, p01, p11, c, c, c);
             tri(&mut pos, &mut nor, &mut col, p00, p11, p10, c2, c2, c2);
             if mode == MapMode::Normal && !s.rock[i] && snow < 0.5 {
-                litter(&mut pos, &mut nor, &mut col, i, [p00, p10, p01, p11], litter_amount(sim, i, fall));
+                litter(&mut pos, &mut nor, &mut col, i, [p00, p10, p01, p11], litter_amount(sim, i, fall, mean_org));
             }
         }
     }
     build_mesh(pos, nor, col)
+}
+
+/// How hazy a hot day looks (0 below 27 °C, 1 at 35 °C and up).
+pub fn heat_haze(temp: f32) -> f32 {
+    ((temp - 27.0) / 8.0).clamp(0.0, 1.0)
 }
 
 /// How dry the topsoil looks (0 = fine, 1 = parched).
@@ -540,9 +547,10 @@ fn leaf_fall(sim: &Sim) -> f32 {
 }
 
 /// Fallen leaves on one cell: more under canopy (shade), scaled by the time of year.
-fn litter_amount(sim: &Sim, i: usize, fall: f32) -> f32 {
+fn litter_amount(sim: &Sim, i: usize, fall: f32, mean_org: f32) -> f32 {
     let shade = 1.0 - sim.0.ground_light[i];
-    (0.15 + shade * 0.85) * fall
+    let rich = (sim.0.soil.organic[i] / mean_org).clamp(0.0, 2.0) * 0.5; // 0.5 = average
+    ((0.1 + shade * 0.5 + rich * 0.6) * fall).min(1.0)
 }
 
 /// Up to four small fallen leaves lying flat on a cell, placed and coloured the same way every day.
@@ -862,6 +870,12 @@ fn update_sun(
             light.shadow_maps_enabled = true;
             let sky = mix(day_sky, dusk_sky, low * 0.8);
             clear.0 = mix(sky, pal::SKY_OVERCAST, c.cloud * 0.5);
+            // Hot days: a pale, hazy sky and harsher, yellower sun.
+            let heat = heat_haze(c.temp);
+            if heat > 0.0 {
+                clear.0 = mix(clear.0, pal::SKY_HAZE, heat * 0.7);
+                light.color = mix(light.color, Color::srgb(1.0, 0.92, 0.72), heat * 0.6);
+            }
             ambient.brightness = 450.0 + 650.0 * d.y.max(0.0);
             ambient.color = mix(Color::srgb(0.85, 0.9, 1.0), Color::srgb(1.0, 0.85, 0.75), low);
         }

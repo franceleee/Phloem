@@ -718,6 +718,8 @@ mod tests {
         assert_eq!(dryness(0.6), 0.0);
         assert!(dryness(0.1) > 0.8);
         assert_eq!(frost_amount(2.0), 0.0);
+        assert_eq!(super::super::scene::heat_haze(20.0), 0.0);
+        assert!(super::super::scene::heat_haze(34.0) > 0.8);
         assert!(frost_amount(-4.0) > 0.4);
     }
 

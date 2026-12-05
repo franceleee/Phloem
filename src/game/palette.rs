@@ -57,6 +57,8 @@ pub const RF_TUFTS: [Color; 4] = [Color::srgb(0.20, 0.42, 0.20), Color::srgb(0.2
 pub const SKY_DAY: Color = Color::srgb(0.64, 0.79, 0.88);
 pub const SKY_DUSK: Color = Color::srgb(0.95, 0.68, 0.48);
 pub const SKY_NIGHT: Color = Color::srgb(0.07, 0.09, 0.18);
+/// Hazy sky of a heat wave.
+pub const SKY_HAZE: Color = Color::srgb(0.86, 0.84, 0.74);
 pub const SKY_OVERCAST: Color = Color::srgb(0.72, 0.74, 0.76);
 
 // Small things in the air
