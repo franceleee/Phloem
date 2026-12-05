@@ -130,7 +130,7 @@ fn paddle(b: &mut Buf, base: Vec3, dir: Vec3, len: f32, width: f32, lift: f32, s
     let side = Vec3::new(-dir.z, 0.0, dir.x);
     let steps = [0.0f32, 0.15, 0.35, 0.55, 0.75, 0.9, 1.0];
     let mid = |t: f32| base + dir * (len * t) + Vec3::Y * (lift * (t * PI * 0.9).sin() - 0.25 * len * t * t);
-    let half = |t: f32| width * (t * PI).sin().powf(0.6);
+    let half = |t: f32| width * (t * PI).sin().max(0.0).powf(0.6); // sin(PI) can come out a hair below 0: powf would give NaN
     for k in 1..steps.len() {
         let (t0, t1) = (steps[k - 1], steps[k]);
         let (m0, m1) = (mid(t0), mid(t1));
