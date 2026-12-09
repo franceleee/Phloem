@@ -16,7 +16,8 @@ Shell: Git Bash through Claude Code on Franz's desktop PC (`CARGO_HOME=E:\dev\to
 - 3-year hands-off and autopilot runs, seeds 1 to 3, both biomes (12 runs): the plant lived in all 12.
 - Screenshots looked at (laptop-free, in workspace\smoke-0.0.18-*): rf4 dry season plot, rf6 wet season plot, 2_plant_summer: the two new sliders show in the HUD, autopilot log lines read well, new palm and fern styles show.
 - A first autopilot version flipped Defence on and off within days (log spam, seen in rf6); fixed with a 10-day calm period before lowering.
-- Not checked: mouse and keyboard play of the new sliders and keys (Franz's part); that the dry-season brown is strong enough zoomed out (rf4 is early in the dry season, day 220 of 290); balance of Defence and Reserve by hand. Not run: `tools\stage.ps1` (the desktop checkout is download-only per Workflow.md).
+- Added smoke shot rf4b_late_dry_plot (day about 284 of the dry season): the brown reads clearly zoomed out.
+- Not checked: mouse and keyboard play of the new sliders and keys (Franz's part); balance of Defence and Reserve by hand. Not run: `tools\stage.ps1` (the desktop checkout is download-only per Workflow.md).
 
 ## 2026-12-05 [Gemini+Claude], branch 0.0.17 (version 0.0.17): core gameplay loop base
 Orchestrated by Gemini (lead, review fixes, verification) with Claude Opus 5.5 delegates (audits, sim implementation, UI/Guide implementation, independent code review). Shell: PowerShell on the laptop (`CARGO_HOME=E:\dev\toolchains\cargo-home`). Goal: establish a solid foundational gameplay loop where core decisions bite and cause-and-effect is legible before layering on later grand-strategy systems.

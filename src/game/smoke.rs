@@ -216,11 +216,12 @@ fn smoke_drive(
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 8] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 9] = [
             (115, 0.6, MapMode::Normal, "rf1_seedling_close", 0.54),
             (140, 6.0, MapMode::Normal, "rf2_wet_season", 0.54),
             (160, 22.0, MapMode::Normal, "rf4_dry_season_plot", 0.54),
             (172, 6.0, MapMode::Normal, "rf3_dry_season", 0.54),
+            (192, 22.0, MapMode::Normal, "rf4b_late_dry_plot", 0.54),
             (230, 1.5, MapMode::Normal, "rf5_wet_again_close", 0.54),
             (300, 22.0, MapMode::Normal, "rf6_wet_season_plot", 0.54),
             (340, 22.0, MapMode::Light, "rf7_light_map", 0.54),
