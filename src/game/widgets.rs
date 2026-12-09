@@ -74,6 +74,8 @@ pub enum Action {
     DeleteManual(usize),
     /// Seed screen: the biome a new game starts in (index into `Biome::ALL`).
     Biome(usize),
+    /// Seed screen: where the seed sprouts (index into `Site::ALL`).
+    Site(usize),
     /// Left panel: cycle the plan for the coming rest (Auto, Drop, Keep).
     RestPlan,
 }
@@ -104,6 +106,9 @@ impl Action {
             Action::KeepSeed(_) => "keep_seed",
             Action::Biome(0) => "woodland",
             Action::Biome(_) => "rainforest",
+            Action::Site(0) => "site_clearing",
+            Action::Site(1) => "site_shade",
+            Action::Site(_) => "site_rock",
             Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
         }

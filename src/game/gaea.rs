@@ -35,7 +35,7 @@ pub struct GaeaView {
 #[derive(Component)]
 struct GaeaPanel;
 
-pub const EVENTS: [(HazardKind, &str); 8] = [
+pub const EVENTS: [(HazardKind, &str); 9] = [
     (HazardKind::DrySpell, "Dry spell"),
     (HazardKind::HeatWave, "Heat wave"),
     (HazardKind::LateFrost, "Late frost"),
@@ -44,12 +44,13 @@ pub const EVENTS: [(HazardKind, &str); 8] = [
     (HazardKind::SoakingRain, "Soaking rain"),
     (HazardKind::LateRains, "Late rains"),
     (HazardKind::EarlyRains, "Early rains"),
+    (HazardKind::Grazers, "Snails"),
 ];
 
 /// Switch names and tooltips, by index (GaeaToggle).
 const SWITCHES: [(&str, &str); 7] = [
     ("Weather events", "Dry spells, heat waves, late frosts, storms and soaking rain. Off: none are forecast, and a running one ends."),
-    ("Pests", "Aphids. Off: none come, and a running infestation ends."),
+    ("Pests", "Aphids and snails. Off: none come, and a running visit ends."),
     ("Rivals", "The other plants grow, compete, seed and die. Off: they stand still as they are."),
     ("Seasons", "The calendar moves through the year. Off: the day of the year stays where it is (weather and sun stay seasonal)."),
     ("Always noon", "The sun stays at noon, for looking at things. The simulation is not changed."),

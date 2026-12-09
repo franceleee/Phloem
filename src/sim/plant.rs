@@ -1133,6 +1133,36 @@ impl Plant {
         done
     }
 
+    /// Snails and slugs graze the leaves within `reach` metres of the ground, never the last
+    /// leaf and never more than a twentieth of the leaf area in a day. Defence puts them off. Returns
+    /// the leaf area eaten, m2.
+    pub fn graze(&mut self, strength: f32, reach: f32) -> f32 {
+        if !self.alive || self.leaf_count() <= 1 {
+            return 0.0;
+        }
+        let ground = self.origin.y;
+        let put_off = 1.0 - 0.8 * self.defence.clamp(0.0, 1.0);
+        let budget = self.leaf_area() * 0.05 * put_off;
+        let bite = 0.15 * strength * put_off;
+        let mut eaten = 0.0;
+        let mut left = self.leaf_count();
+        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+            let Some(l) = &mut ph.leaf else { continue };
+            if l.pos.y - ground > reach || left <= 1 || eaten >= budget {
+                continue;
+            }
+            let take = (l.max_area * bite).min(l.area).min(budget - eaten);
+            l.area -= take;
+            eaten += take;
+            if l.area < l.max_area * 0.08 {
+                eaten += l.area;
+                ph.leaf = None;
+                left -= 1;
+            }
+        }
+        eaten
+    }
+
     pub fn infested(&self) -> usize {
         self.living().filter(|(_, p)| p.pests > 0.05).count()
     }
@@ -1470,5 +1500,33 @@ mod tests {
         };
         let (low, high) = (run(0.1), run(0.9));
         assert!(high > low, "stored {high} g with a high reserve against {low} g with a low one");
+    }
+
+    #[test]
+    fn grazers_eat_low_leaves_and_defence_puts_them_off() {
+        let (p, _, _, _) = grown(45);
+        assert!(p.leaf_count() > 3);
+        let eat = |defence: f32, reach: f32| {
+            let mut q = p.clone();
+            q.defence = defence;
+            let before = q.leaf_area();
+            let e = q.graze(2.0, reach);
+            (e, before - q.leaf_area(), q.leaf_count())
+        };
+        let (e0, lost0, n0) = eat(0.0, 9.0);
+        let (e1, _, _) = eat(1.0, 9.0);
+        assert!(e0 > 0.0 && (e0 - lost0).abs() < 1e-4 * lost0.max(1.0) + 1e-4 || e0 >= lost0 - 1e-5, "ate {e0}, lost {lost0}");
+        assert!(e1 < e0 * 0.5, "defence: {e1} against {e0}");
+        assert!(e0 <= p.leaf_area() * 0.05 + 1e-5, "never more than a twentieth in a day");
+        assert!(n0 >= 1);
+        let (none, _, _) = eat(0.0, -1.0);
+        assert_eq!(none, 0.0, "leaves above their reach are safe");
+        // Never the last leaf.
+        let mut q = p.clone();
+        for ph in q.phytomers.iter_mut().skip(1) {
+            ph.leaf = None;
+        }
+        assert_eq!(q.leaf_count(), 1);
+        assert_eq!(q.graze(2.5, 9.0), 0.0);
     }
 }

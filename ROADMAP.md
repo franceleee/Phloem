@@ -69,7 +69,16 @@ From Franz's first play: he was lost on entering the game.
 - [x] DNA strings tolerate future genes; seeds come from a separate source (ready for fixed species later)
 - [x] Dipterocarp canopy crowns, double-sided fronds, pale fast-rotting rainforest snags, storm log ground fix (0.0.16)
 
-## 0.0.18: Defence and Reserve (current)
+## 0.0.19: Early game (current)
+- [x] Choose where the seed sprouts: Clearing, Shade, Rock
+- [x] Snails: an early grazer that eats low leaves; Defence puts them off
+- [x] Soil exploration: Water and Nitrogen maps show only soil the roots have felt; finds are named
+- [ ] First-season milestones: short log lines for firsts (true leaf, first branch, first rain survived, out-shading a neighbour)
+- [ ] Spend the seed's reserves: at sprouting, split the seed sugar between a leaf-first and a root-first start
+- [ ] Early fungus encounter: the first fungus offers sugar for nitrogen, a preview of the later diplomacy
+- [ ] Draw a cue for poisoned neighbours (Toxin)
+
+## 0.0.18: Defence and Reserve
 - [x] Defence slider (aphids settle less, feed and breed less; costs leaf upkeep) and Reserve slider (growth now against stores for the rest); the autopilot uses both
 - [x] Toxin slider: first step of allelopathy (roots weaken small neighbours for sugar); parasites, espionage and drawing it are still to do
 - [x] Rainforest art: four styles each for palms, tree ferns and big-leaf herbs; stronger dry-season brown

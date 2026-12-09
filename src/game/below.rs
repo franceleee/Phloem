@@ -153,10 +153,12 @@ const STRATA: [(f32, f32, f32); LAYERS] = [(0.36, 0.26, 0.17), (0.48, 0.36, 0.24
 
 fn layer_colour(sim: &Sim, mode: MapMode, i: usize, l: usize) -> Color {
     let s = &sim.0.soil;
-    let moist = (s.water[i][l] / s.capacity[i][l].max(1e-3)).clamp(0.0, 1.0);
+    let known = sim.0.is_explored(i);
+    let moist = if known { (s.water[i][l] / s.capacity[i][l].max(1e-3)).clamp(0.0, 1.0) } else { 0.4 };
     let (r, g, b) = STRATA[l];
     let base = Color::srgb(r, g, b);
     match mode {
+        MapMode::Moisture | MapMode::Nitrogen if !known => pal::UNEXPLORED,
         MapMode::Moisture => ramp(&[(0.0, Color::srgb(0.70, 0.52, 0.30)), (0.5, Color::srgb(0.55, 0.65, 0.55)), (1.0, Color::srgb(0.15, 0.35, 0.75))], moist),
         MapMode::Nitrogen => {
             let n = (s.nitrogen[i][l] / 4.0).clamp(0.0, 1.0);

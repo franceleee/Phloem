@@ -15,8 +15,8 @@ pub struct AmbiencePlugin;
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnowCover>()
-            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_birds, spawn_mist, spawn_blown, spawn_fluff))
-            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, fill_puddles, glide_birds, drift_mist, blow_leaves, drift_fluff));
+            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_snails, spawn_birds, spawn_mist, spawn_blown, spawn_fluff))
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, crawl_snails, fill_puddles, glide_birds, drift_mist, blow_leaves, drift_fluff));
     }
 }
 
@@ -667,6 +667,58 @@ fn spawn_critters(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut 
             bevy::light::NotShadowCaster,
             Firefly { centre, phase: rng.random_range(0.0..100.0) },
         ));
+    }
+}
+
+const SNAIL_COUNT: usize = 6;
+
+#[derive(Component)]
+struct Snail {
+    angle: f32,
+    phase: f32,
+}
+
+/// Snails: a flat body with a shell on its back, small and slow. Shown only while the snails
+/// event runs; they crawl in from the edge of your plant's patch toward its stem.
+fn spawn_snails(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let ball = meshes.add(Sphere::new(1.0).mesh().ico(1).expect("icosphere"));
+    let body = materials.add(StandardMaterial { base_color: pal::SNAIL_BODY, perceptual_roughness: 0.7, ..default() });
+    let shell = materials.add(StandardMaterial { base_color: pal::SNAIL_SHELL, perceptual_roughness: 0.6, ..default() });
+    for k in 0..SNAIL_COUNT {
+        let angle = k as f32 / SNAIL_COUNT as f32 * std::f32::consts::TAU + 0.4;
+        commands
+            .spawn((Transform::default().with_scale(Vec3::ZERO), Visibility::default(), Snail { angle, phase: k as f32 * 1.7 }))
+            .with_children(|p| {
+                p.spawn((Mesh3d(ball.clone()), MeshMaterial3d(body.clone()), Transform::from_xyz(0.0, 0.006, 0.0).with_scale(Vec3::new(0.012, 0.006, 0.028)), bevy::light::NotShadowCaster));
+                p.spawn((Mesh3d(ball.clone()), MeshMaterial3d(shell.clone()), Transform::from_xyz(0.0, 0.02, -0.006).with_scale(Vec3::splat(0.014)), bevy::light::NotShadowCaster));
+            });
+    }
+}
+
+/// Where along its crawl the snails are: 0 at the start of the event, 1 at the end.
+fn snail_progress(day: u32, hour: f32, start: u32, days: u32) -> f32 {
+    ((day.saturating_sub(start)) as f32 + hour / 24.0) / days.max(1) as f32
+}
+
+fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Snail)>) {
+    let w = &sim.0;
+    let here = w.hazards.current.as_ref().filter(|h| h.kind == crate::sim::events::HazardKind::Grazers);
+    let t = time.elapsed_secs();
+    for (mut tf, s) in &mut q {
+        let Some(h) = here else {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        };
+        let f = snail_progress(w.climate.day, clock.hour(), h.start, h.days).clamp(0.0, 1.0);
+        let d = 1.8 + (0.12 - 1.8) * f + (t * 0.5 + s.phase).sin() * 0.04;
+        let o = w.player.origin;
+        let (x, z) = (o.x + s.angle.cos() * d, o.z + s.angle.sin() * d);
+        let toward = Vec3::new(o.x - x, 0.0, o.z - z).normalize_or(Vec3::Z);
+        tf.translation = Vec3::new(x, w.soil.ground_height(x, z), z);
+        tf.rotation = Quat::from_rotation_y(toward.x.atan2(toward.z));
+        tf.scale = Vec3::splat(1.8);
     }
 }
 

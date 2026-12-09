@@ -9,6 +9,7 @@ use super::saves::{self, CurrentGame, Listed, SaveDir, WorldGen};
 use super::{Clock, CrashNote, HomeRequest, Phase, Sim, Toast, DAY_SECONDS, MORNING};
 use crate::files;
 use crate::sim::biome::Biome;
+use crate::sim::site::Site;
 use crate::sim::dna::Dna;
 use crate::sim::plant::Plant;
 use crate::sim::preview::{grow_preview, PREVIEW_DAYS};
@@ -50,6 +51,8 @@ pub struct ChooseState {
     confirm_delete: Option<usize>,
     /// The biome the new game starts in.
     pub biome: Biome,
+    /// Where the seed sprouts (index into `Site::ALL`).
+    pub site: usize,
 }
 
 #[derive(Component)]
@@ -70,7 +73,7 @@ fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = sim.0.seed_offers(0);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome() });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome(), site: 0 });
 }
 
 impl ChooseState {
@@ -153,6 +156,13 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     row.spawn((Text::new("Place"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
                     for (i, b) in Biome::ALL.iter().enumerate() {
                         row.spawn(gbutton(b.name(), Action::Biome(i)));
+                    }
+                });
+                // Where the seed sprouts: one button per kind of spot, the chosen one lit.
+                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                    row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(10)), ..default() }));
+                    for (i, s) in Site::ALL.iter().enumerate() {
+                        row.spawn(gbutton(s.name(), Action::Site(i)));
                     }
                 });
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
@@ -465,6 +475,12 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                     b.on = on;
                 }
             }
+            Action::Site(i) => {
+                let on = i == st.site;
+                if b.on != on {
+                    b.on = on;
+                }
+            }
             Action::Reroll => {
                 let any = st.kept.iter().any(|k| !k);
                 if b.enabled != any {
@@ -543,8 +559,24 @@ fn actions(
                     sim.0.autopilot = autopilot;
                     world_gen.0 += 1;
                     st.biome = biome;
+                    // The chosen site again in the new world (the clearing if it has no such spot).
+                    if !Site::ALL.get(st.site).is_some_and(|s| sim.0.set_site(*s)) {
+                        st.site = 0;
+                    }
                     let previews = st.offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, biome)).collect();
                     st.previews = previews;
+                    st.dirty = true;
+                }
+            }
+            Action::Site(i) => {
+                let Some(&site) = Site::ALL.get(i) else { continue };
+                if i != st.site {
+                    if sim.0.set_site(site) {
+                        st.site = i;
+                        world_gen.0 += 1;
+                    } else {
+                        st.error = Some(format!("This plot has no {} spot. Try another seed place or another site.", site.name().to_lowercase()));
+                    }
                     st.dirty = true;
                 }
             }

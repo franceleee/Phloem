@@ -349,6 +349,7 @@ fn hazard_name(kind: HazardKind) -> &'static str {
         HazardKind::LateFrost => "Late frost",
         HazardKind::Storm => "Storm",
         HazardKind::Aphids => "Aphids",
+        HazardKind::Grazers => "Snails",
         HazardKind::SoakingRain => "Soaking rain",
         HazardKind::LateRains => "Late rains",
         HazardKind::EarlyRains => "Early rains",
@@ -553,8 +554,8 @@ fn update_texts(
         MapMode::Normal => None,
         MapMode::Light if below => Some("Light\nLight does not reach the soil.\nThe soil layers are shown plain."),
         MapMode::Light => Some("Light on the ground\ndark purple: deep shade\nyellow: full sun"),
-        MapMode::Moisture => Some(if below { "Soil water, each layer\nbrown: dry\nblue: wet" } else { "Soil water\nbrown: dry\nblue: wet" }),
-        MapMode::Nitrogen => Some(if below { "Soil nitrogen, each layer\npale: poor\ndeep green: rich" } else { "Soil nitrogen\npale: poor\ndeep green: rich" }),
+        MapMode::Moisture => Some(if below { "Soil water, each layer\nbrown: dry\nblue: wet\ngrey: not explored" } else { "Soil water\nbrown: dry\nblue: wet\ngrey: not explored" }),
+        MapMode::Nitrogen => Some(if below { "Soil nitrogen, each layer\npale: poor\ndeep green: rich\ngrey: not explored" } else { "Soil nitrogen\npale: poor\ndeep green: rich\ngrey: not explored" }),
     };
     if let Ok(mut t) = texts.p4().single_mut() {
         t.0 = legend.unwrap_or_default().to_string();
@@ -704,6 +705,9 @@ fn tooltip(
             let soil = &w.soil;
             let idx = soil.idx(x, z);
             (idx < soil.water.len()).then(|| {
+                if !w.is_explored(idx) {
+                    return "Unexplored soil\nYour roots have not come close enough to tell what is here. The Water and Nitrogen maps stay blank until they do.".to_string();
+                }
                 let mut s = String::from(if soil.rock[idx] { "Rocky soil" } else { "Soil cell" });
                 for (l, name) in w.layer_names().iter().enumerate() {
                     let moist = soil.water[idx][l] / soil.capacity[idx][l].max(1e-3);

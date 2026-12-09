@@ -80,6 +80,24 @@ pub struct World {
     /// Day the toxin note was last logged.
     #[serde(default)]
     pub toxin_note_day: u32,
+    /// Soil cells the player's roots have felt (empty: older saves, everything known).
+    #[serde(default)]
+    pub explored: Vec<bool>,
+    /// Day each kind of find (rich patch, damp ground, rock) was last noted.
+    #[serde(default)]
+    pub explore_note_days: [u32; 3],
+    /// The open patch the seed starts in unless another site is chosen (not saved).
+    #[serde(skip)]
+    pub clearing: Vec3,
+    /// Where the seed sprouts (not saved: only the seed screen cares).
+    #[serde(skip)]
+    pub site: super::site::Site,
+    /// Leaf area snails ate during the running event, m2.
+    #[serde(default)]
+    pub grazed: f32,
+    /// The scripted first visit of the snails has happened (or is no longer fitting).
+    #[serde(default)]
+    pub early_grazers_done: bool,
     /// Today: rivals drinking from your root cells, (rival id, share 0..1 of the water drawn
     /// there), largest first, only those above 1%. Not saved; set every day.
     #[serde(skip)]
@@ -125,6 +143,8 @@ impl SeasonStats {
 const TOXIN_COST_PER_ROOT: f32 = 0.02;
 /// Daily health a small neighbour at your roots loses at full Toxin.
 const TOXIN_HARM: f32 = 0.08;
+/// Snails reach leaves up to this high above the ground, m.
+pub const GRAZE_REACH: f32 = 0.4;
 const SHADE_NOTE: f32 = 0.02;
 /// A rival this much shade (and taller than the plant) starts the canopy war.
 const CANOPY_WAR_SHADE: f32 = 0.25;
@@ -175,6 +195,12 @@ impl World {
             root_rivals: Vec::new(),
             poisoned: 0,
             toxin_note_day: 0,
+            explored: vec![false; GRID * GRID],
+            explore_note_days: [0; 3],
+            clearing: origin,
+            site: super::site::Site::Clearing,
+            grazed: 0.0,
+            early_grazers_done: false,
             shade_rivals: Vec::new(),
             canopy_war_announced: false,
             season_stats: SeasonStats::default(),
@@ -183,6 +209,7 @@ impl World {
         w.player.season_rest = biome.params().climate.rest;
         w.player.refresh_geometry();
         w.season_stats = SeasonStats::begin(w.player.height());
+        w.explore_step();
         w.log(germination_text(&w.player_name));
         w
     }
@@ -225,6 +252,8 @@ impl World {
         self.player.refresh_geometry();
         self.season_stats = SeasonStats::begin(self.player.height());
         self.canopy_war_announced = false;
+        self.explored = vec![false; GRID * GRID];
+        self.explore_step();
         let name = name.trim();
         self.player_name = if name.is_empty() { DEFAULT_NAME.to_string() } else { name.to_string() };
         self.events.clear();
@@ -377,6 +406,7 @@ impl World {
         let before = self.player.living().count();
         self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
         self.allelopathy_step(rest);
+        self.explore_step();
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }
@@ -414,9 +444,10 @@ impl World {
         }
 
         self.event_effects(first_day);
+        self.grazers_step();
         self.update_shade_rivals();
         // Gaea: switched-off events end now.
-        let off = |k: HazardKind, g: &super::gaea::Gaea| if k == HazardKind::Aphids { !g.pests } else { !g.weather_events };
+        let off = |k: HazardKind, g: &super::gaea::Gaea| if matches!(k, HazardKind::Aphids | HazardKind::Grazers) { !g.pests } else { !g.weather_events };
         let g = self.gaea;
         if self.hazards.current.as_ref().is_some_and(|h| off(h.kind, &g)) {
             self.hazards.current = None;
@@ -427,6 +458,7 @@ impl World {
         if let Some(text) = self.hazards.roll(day, c.day_of_year(), c.dry_season, biome.events, &mut self.rng, g.weather_events, g.pests) {
             self.log(text);
         }
+        self.schedule_early_grazers();
         self.rest_warning();
         if self.gaea.rivals {
             self.reproduce();
@@ -465,8 +497,63 @@ impl World {
             HazardKind::SoakingRain => self.climate.modify(-1.0, Some(h.strength), None, 1.2),
             HazardKind::LateRains => self.climate.modify(1.5, Some(0.0), None, 0.7),
             HazardKind::EarlyRains => self.climate.modify(-1.0, Some(h.strength), None, 1.25),
-            HazardKind::Aphids => {}
+            HazardKind::Aphids | HazardKind::Grazers => {}
         }
+    }
+
+    /// While snails are about: they eat the low leaves of a small plant, a little each day.
+    fn grazers_step(&mut self) {
+        let Some(h) = self.hazards.current.clone() else { return };
+        if h.kind != HazardKind::Grazers {
+            return;
+        }
+        let day = self.climate.day;
+        let eaten = self.player.graze(h.strength, GRAZE_REACH);
+        self.grazed += eaten;
+        if eaten > 0.0 {
+            self.version += 1;
+        }
+        if day == h.start {
+            let low = self.player.living().filter(|(_, p)| p.leaf.as_ref().is_some_and(|l| l.pos.y - self.player.origin.y <= GRAZE_REACH)).count();
+            let text = if low == 0 {
+                "Snails have found your plant, but every leaf is above their reach.".to_string()
+            } else {
+                format!("Snails are crawling up to your plant. {low} low leaves are within their reach.")
+            };
+            self.log(text);
+        } else if day + 1 == h.start + h.days {
+            let text = if self.grazed > 1e-4 {
+                format!("The snails have moved on. They ate {:.0} cm2 of your low leaves.", self.grazed * 1e4)
+            } else {
+                "The snails have moved on without eating anything.".to_string()
+            };
+            self.grazed = 0.0;
+            self.log(text);
+        }
+    }
+
+    /// The first weeks: a small plant meets its first grazers once, between days 30 and 60.
+    fn schedule_early_grazers(&mut self) {
+        if self.early_grazers_done || !self.gaea.pests {
+            return;
+        }
+        let day = self.climate.day;
+        if day < 30 {
+            return;
+        }
+        if day > 60 || self.player.height() > 0.6 || !self.player.alive {
+            self.early_grazers_done = true;
+            return;
+        }
+        if self.hazards.upcoming.is_some() || self.hazards.current.is_some() {
+            return;
+        }
+        let (days, strength) = super::events::make(HazardKind::Grazers, &mut self.rng);
+        let h = super::events::Hazard { kind: HazardKind::Grazers, start: day + 4, days, strength };
+        let text = h.forecast();
+        self.hazards.upcoming = Some(h);
+        self.early_grazers_done = true;
+        self.log(text);
     }
 
     fn event_effects(&mut self, first_day: bool) {
@@ -513,6 +600,7 @@ impl World {
             HazardKind::SoakingRain => self.log("Soaking rain is falling.".into()),
             HazardKind::LateRains => self.log("The rains are late: the dry season goes on.".into()),
             HazardKind::EarlyRains => self.log("The first rains are falling early.".into()),
+            HazardKind::Grazers => {} // grazers_step logs it
         }
     }
 
@@ -1174,5 +1262,94 @@ mod tests {
         w.player.root_sugar = 0.0;
         w.allelopathy_step(rest);
         assert_eq!(w.rivals[small].health, h);
+    }
+
+    #[test]
+    fn the_first_snails_come_to_a_small_plant_once() {
+        let mut w = World::new(9);
+        w.autopilot = false;
+        let mut forecast = None;
+        for _ in 0..80 {
+            w.step_day();
+            if forecast.is_none() && w.hazards.upcoming.as_ref().is_some_and(|h| h.kind == HazardKind::Grazers) {
+                forecast = Some(w.climate.day);
+            }
+        }
+        let day = forecast.expect("the first snails were forecast");
+        assert!((30..=60).contains(&day), "forecast on day {day}");
+        assert!(w.early_grazers_done);
+        assert!(w.events.iter().any(|e| e.text.starts_with("Snails and slugs are gathering")));
+        assert!(w.events.iter().any(|e| e.text.contains("Snails are crawling") || e.text.contains("Snails have found")));
+        assert!(w.player.alive);
+        // Pests off: no snails.
+        let mut q = World::new(9);
+        q.gaea.pests = false;
+        for _ in 0..80 {
+            q.step_day();
+        }
+        assert!(!q.events.iter().any(|e| e.text.contains("nails")));
+    }
+
+    #[test]
+    fn sprout_sites_move_the_seed_and_clear_room() {
+        use super::super::site::Site;
+        for biome in [Biome::Woodland, Biome::Rainforest] {
+            let mut w = World::new_in(11, biome);
+            let home = w.player.origin;
+            for site in [Site::Shade, Site::Rock, Site::Clearing] {
+                assert!(w.set_site(site), "{biome:?} has a {site:?} spot");
+                let o = w.player.origin;
+                assert!(w.rivals.iter().all(|r| ((r.x - o.x).powi(2) + (r.z - o.z).powi(2)).sqrt() >= 0.4 - 1e-4), "room around the seed");
+                let (cx, cz) = w.soil.cell_at(o.x, o.z).unwrap();
+                assert!(!w.soil.rock[w.soil.idx(cx, cz)]);
+                match site {
+                    Site::Shade => assert!(w.rivals.iter().any(|r| r.alive && r.height > 1.0 && ((r.x - o.x).powi(2) + (r.z - o.z).powi(2)).sqrt() < r.crown_r), "{biome:?}: under a crown"),
+                    Site::Rock => {
+                        let rocks = (cz - 1..=cz + 1).flat_map(|z| (cx - 1..=cx + 1).map(move |x| (x, z))).filter(|&(x, z)| w.soil.rock[w.soil.idx(x, z)]).count();
+                        assert!(rocks >= 2, "{biome:?}: beside rock");
+                    }
+                    Site::Clearing => assert_eq!(o, home),
+                }
+                assert!(w.player.alive && w.player.living().count() >= 1);
+            }
+            // The chosen seed still plants, and the world runs.
+            w.set_site(Site::Shade);
+            let dna = w.seed_offers(0)[0].clone();
+            w.plant_player(dna, "T");
+            for _ in 0..40 {
+                w.step_day();
+            }
+            assert!(w.player.alive);
+        }
+    }
+
+    #[test]
+    fn roots_explore_the_soil_and_name_finds() {
+        let mut w = World::new(13);
+        assert!(!w.is_explored(0) || w.explored_share() > 0.0);
+        let start = w.explored_share();
+        assert!(start > 0.0 && start < 0.2, "a small patch is known at the start: {start}");
+        let mut notes = 0;
+        for _ in 0..400 {
+            w.step_day();
+            notes = w.events.iter().filter(|e| e.text.starts_with("Your roots sense")).count();
+        }
+        assert!(w.explored_share() > start, "roots grew, so more is known");
+        assert!(w.explored_share() < 1.0, "not the whole plot");
+        assert!(notes >= 1, "a find was named");
+        // Cells around the stem are known; far ones are not; an old save knows everything.
+        let o = w.player.origin;
+        let (cx, cz) = w.soil.cell_at(o.x, o.z).unwrap();
+        assert!(w.is_explored(w.soil.idx(cx, cz)));
+        w.explored.clear();
+        assert!(w.is_explored(0) && w.explored_share() == 1.0);
+        // Sites and planting start the map afresh.
+        let mut v = World::new(13);
+        for _ in 0..200 {
+            v.step_day();
+        }
+        let before = v.explored_share();
+        v.set_site(super::super::site::Site::Rock);
+        assert!(v.explored_share() < before);
     }
 }

@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-09 [Claude], branch 0.0.17 (version 0.0.19): early game: sprout sites, snails, soil exploration
+Shell: Git Bash through Claude Code on Franz's desktop PC, builds limited to 4 jobs (CARGO_BUILD_JOBS=4) so two cores stay free. Franz: make the early game less boring (items 1 to 3 of the proposal).
+- **Sprout site** (`src/sim/site.rs`, `choose.rs`, `widgets.rs`): a Site row on the seed screen (Clearing, Shade, Rock). Shade finds a spot near the edge of one tree's crown (deep shade under several killed every rainforest seedling in a first probe); Rock a spot with at least 2 rock cells around it. Neighbours within 0.4 m are cleared. Changing Place keeps the site, or falls back to Clearing with a message. Probe (730 days, seeds 1 to 3): Shade gave smaller, slower plants than Clearing in the woodland and lived in all six runs.
+- **Snails** (`events.rs`, `plant.rs`, `world.rs`, `ambience.rs`): new event Grazers. One scripted visit between days 30 and 60 of a small plant (forecast, then 6 to 11 days); later visits from the biome tables. They eat only leaves under 40 cm, never the last leaf, at most 5% of leaf area a day; Defence cuts it by up to 80%. Snails are drawn crawling in toward the stem. Autopilot raises Defence for them. Gaea Pests switch covers them.
+- **Soil exploration** (`explore.rs`, `scene.rs`, `below.rs`, `ui.rs`): the Water and Nitrogen maps show only soil within sensing range of the roots (2 m plus 4 times root radius); the rest is dark grey, in Above, Below and hover. Rich nitrogen, damp ground and rock are named in the log when first sensed. Old saves count as fully explored (`explored` is `#[serde(default)]`, empty means all known).
+- Guide: site_clearing, site_shade, site_rock entries, events and maps updated, What's new 0.0.19 (older lines shortened to stay under 400 words).
+
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 79 passed (new: grazing, first snails once, sprout sites, exploration).
+- Woodland smoke `--shots --saves` then `--saves`: SMOKE OK both (continued day 667). Rainforest smoke: SMOKE OK. 3-year runs, seed 2, both biomes, hands-off and autopilot: plant alive in all 4.
+- Screenshots looked at: seed screen with the Site row, snails close-up, water map early (grey except around the plant) and later.
+- Not checked: mouse play of the Site buttons (Shade and Rock were tested in code and probes only, not clicked); the grey look in Below; balance of the snails.
+
 ## 2026-12-09 [Claude], branch 0.0.17 (version 0.0.18, same version): Toxin (allelopathy) control
 Shell: Git Bash through Claude Code on Franz's desktop PC. Franz: add another system from the roadmap and see where it goes. Chose allelopathy (roadmap 0.3) because the root-competition attribution from 0.0.17 already names who drinks your water.
 - **Toxin slider** (`src/sim/plant.rs`, `world.rs`, `autopilot.rs`, `ui.rs`, `mod.rs`, `guide_text.rs`; keys 9 and 0): `Plant.toxin` (0 to 1, default 0, `#[serde(default)]`). Each growing-season day the roots spend `toxin * root_mass * 0.02` g sugar (never more than half of the stored sugar; the effect shrinks to what is affordable) and every neighbour within root reach loses up to `0.08 * power` health a day, more when small and close, nothing when it stands about as tall as you plus a metre. Nothing during a rest. A note is logged at most once every 30 days. Autopilot switches it to 40% when a root competitor (at least 15% of the water) is under 80% of your height and stores are 1.5x the rest need, and off when none is left or stores thin.

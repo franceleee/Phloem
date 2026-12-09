@@ -135,7 +135,7 @@ impl World {
         }
 
         // Defence: raise it while aphids are forecast or on the plant, lower it once they are gone.
-        let aphids_near = [self.hazards.upcoming.as_ref(), self.hazards.current.as_ref()].into_iter().flatten().any(|h| h.kind == HazardKind::Aphids);
+        let aphids_near = [self.hazards.upcoming.as_ref(), self.hazards.current.as_ref()].into_iter().flatten().any(|h| matches!(h.kind, HazardKind::Aphids | HazardKind::Grazers));
         let infested = self.player.infested() > 0;
         if aphids_near || infested {
             self.autopilot_state.defence_calm_days = 0;
@@ -145,7 +145,7 @@ impl World {
         if (aphids_near || infested) && self.autopilot_state.defence_mode == 0 && self.player.defence < 0.5 {
             self.player.defence = 0.6;
             self.autopilot_state.defence_mode = 1;
-            let why = if infested { "aphids are on the plant" } else { "aphids are coming" };
+            let why = if infested { "aphids are on the plant" } else { "pests are coming" };
             self.log(format!("Autopilot: defence 60%, {why}. The leaves cost more to keep while it is up."));
         } else if self.autopilot_state.defence_calm_days >= DEFENCE_CALM_DAYS && self.autopilot_state.defence_mode == 1 {
             self.player.defence = 0.0;

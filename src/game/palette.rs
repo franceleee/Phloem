@@ -105,6 +105,11 @@ pub const MUSHROOM_CAP: Color = Color::srgb(0.62, 0.38, 0.24);
 /// Butterfly wings (four kinds).
 pub const BUTTERFLY: [Color; 4] = [Color::srgb(0.98, 0.78, 0.25), Color::srgb(0.95, 0.95, 0.88), Color::srgb(0.90, 0.48, 0.20), Color::srgb(0.35, 0.55, 0.95)];
 pub const FIREFLY: Color = Color::srgb(0.85, 1.0, 0.45);
+/// Soil your roots have not felt yet, on the Water and Nitrogen maps.
+pub const UNEXPLORED: Color = Color::srgb(0.30, 0.31, 0.34);
+/// Snails: a pale grey-tan body and a brown shell.
+pub const SNAIL_BODY: Color = Color::srgb(0.70, 0.64, 0.52);
+pub const SNAIL_SHELL: Color = Color::srgb(0.58, 0.40, 0.24);
 pub const RAIN: Color = Color::srgb(0.72, 0.80, 0.90);
 pub const SNOW: Color = Color::srgb(0.96, 0.97, 1.0);
 /// Snow lying on the ground (a little blue in the shade of the scene).

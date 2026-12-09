@@ -190,6 +190,14 @@ fn smoke_drive(
         let mut r = rand_chacha::ChaCha8Rng::seed_from_u64(7);
         sim.0.player.infest(&mut r, 6);
     }
+    // Snails near the seedling, so they get a close shot; gone again right after.
+    if st.frames == 106 && !rainforest {
+        let day = sim.0.climate.day;
+        sim.0.hazards.current = Some(crate::sim::events::Hazard { kind: crate::sim::events::HazardKind::Grazers, start: day, days: 60, strength: 1.5 });
+    }
+    if st.frames == 128 && !rainforest {
+        sim.0.hazards.current = None;
+    }
     // A storm, so its gusts and blown leaves get a shot.
     if st.frames == 274 {
         let day = sim.0.climate.day;
@@ -201,8 +209,11 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let woodland: [(u32, f32, MapMode, &str, f32); 11] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 14] = [
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
+            (124, 1.6, MapMode::Normal, "1b_snails_close", 0.54),
+            (135, 22.0, MapMode::Moisture, "5b_water_map_early", 0.54),
+            (362, 22.0, MapMode::Moisture, "5c_water_map_later", 0.54),
             (150, 1.5, MapMode::Normal, "2_plant_summer", 0.54),
             (195, 22.0, MapMode::Normal, "2b_first_winter", 0.54),
             (230, 6.0, MapMode::Normal, "3_neighbourhood_autumn", 0.54),

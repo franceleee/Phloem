@@ -9,12 +9,14 @@ pub mod gaea;
 pub mod climate;
 pub mod dna;
 pub mod events;
+pub mod explore;
 pub mod light;
 pub mod physiology;
 pub mod plant;
 pub mod preview;
 pub mod rival;
 pub mod seeds;
+pub mod site;
 pub mod soil;
 pub mod world;
 

@@ -24,6 +24,8 @@ pub enum HazardKind {
     LateRains,
     /// Biomes with a dry season: the rains come early and end the dry season.
     EarlyRains,
+    /// Snails and slugs: they eat the low leaves of a small plant.
+    Grazers,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -52,6 +54,7 @@ impl Hazard {
             HazardKind::SoakingRain => format!("Forecast: soaking rain {lead}. A good time to grow."),
             HazardKind::LateRains => format!("Forecast: the rains are late this year. The dry season will last about {} days longer. Stored sugar carries a resting plant; partly closed stomata save water.", self.days),
             HazardKind::EarlyRains => format!("Forecast: early rains {lead}. They can end the dry season early, and growth starts again with them."),
+            HazardKind::Grazers => format!("Snails and slugs are gathering near your plant and will reach it {lead}. They only eat leaves lower than about 40 cm: raising Defence puts them off, and growing taller leaves them behind."),
         }
     }
 }
@@ -67,6 +70,7 @@ pub fn make(kind: HazardKind, rng: &mut impl Rng) -> (u32, f32) {
         HazardKind::SoakingRain => (rng.random_range(2..4), rng.random_range(15.0..30.0)),
         HazardKind::LateRains => (rng.random_range(12..25), 1.0),
         HazardKind::EarlyRains => (rng.random_range(3..6), rng.random_range(18.0..32.0)),
+        HazardKind::Grazers => (rng.random_range(6..12), rng.random_range(1.0..2.5)),
     }
 }
 
@@ -89,7 +93,7 @@ impl Hazards {
             return None;
         }
         let mut options: Vec<HazardKind> = rules.iter().filter(|r| r.fits(doy, dry_season)).map(|r| r.kind).collect();
-        options.retain(|k| if *k == HazardKind::Aphids { pests } else { weather });
+        options.retain(|k| if matches!(*k, HazardKind::Aphids | HazardKind::Grazers) { pests } else { weather });
         if options.is_empty() {
             return None;
         }
