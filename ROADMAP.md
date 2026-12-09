@@ -69,7 +69,12 @@ From Franz's first play: he was lost on entering the game.
 - [x] DNA strings tolerate future genes; seeds come from a separate source (ready for fixed species later)
 - [x] Dipterocarp canopy crowns, double-sided fronds, pale fast-rotting rainforest snags, storm log ground fix (0.0.16)
 
-## 0.0.17: Core gameplay loop base (current)
+## 0.0.18: Defence and Reserve (current)
+- [x] Defence slider (aphids settle less, feed and breed less; costs leaf upkeep) and Reserve slider (growth now against stores for the rest); the autopilot uses both
+- [x] Rainforest art: four styles each for palms, tree ferns and big-leaf herbs; stronger dry-season brown
+- [x] `--shots DIR` makes the folder or stops with an error
+
+## 0.0.17: Core gameplay loop base
 - [x] Real night-minimum frost stress, cold hardiness, tender spring leaves, and working Late Frost damage
 - [x] Rest plan choice (Auto / Drop / Keep, key R) for winter and dry season, with leaf sugar/nitrogen resorption and Autopilot support
 - [x] Root-mass-weighted competition in contested soil, daily shade/root threat attribution, Canopy war reveal, and rose competing roots in Below

@@ -78,6 +78,8 @@ enum Stat {
 enum Slider {
     Stomata,
     Roots,
+    Defence,
+    Reserve,
 }
 #[derive(Component)]
 struct SliderFill(Slider);
@@ -213,6 +215,8 @@ fn spawn_ui(mut commands: Commands) {
             for (label, s, tip) in [
                 ("Stomata", Slider::Stomata, "stomata"),
                 ("Roots", Slider::Roots, "roots_slider"),
+                ("Defence", Slider::Defence, "defence_slider"),
+                ("Reserve", Slider::Reserve, "reserve_slider"),
             ] {
                 p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
@@ -737,6 +741,8 @@ fn update_sliders(sim: Res<Sim>, mut q: Query<(&mut Node, &SliderFill)>) {
         let v = match f.0 {
             Slider::Stomata => sim.0.player.stomata,
             Slider::Roots => sim.0.player.root_priority,
+            Slider::Defence => sim.0.player.defence,
+            Slider::Reserve => sim.0.player.reserve,
         };
         n.width = percent(v * 100.0);
     }
@@ -757,6 +763,8 @@ fn slider_drag(buttons: Res<ButtonInput<MouseButton>>, phase: Res<Phase>, q: Que
             match s {
                 Slider::Stomata => w.player.stomata = v,
                 Slider::Roots => w.player.root_priority = v,
+                Slider::Defence => w.player.defence = v,
+                Slider::Reserve => w.player.reserve = v,
             }
             // Touching a control yourself hands the plant back to you.
             if w.autopilot {

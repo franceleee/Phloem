@@ -145,32 +145,46 @@ fn frond(b: &mut Buf, root: Vec3, dir: Vec3, rise: f32, reach: f32, droop: f32, 
     }
 }
 
-/// Palm: a crown of long arching fronds from one point at the top.
-pub fn palm_mesh() -> Mesh {
+/// Palm: a crown of long arching fronds from one point at the top. Styles:
+/// 0 the usual spreading crown; 1 oil palm: many shorter, stiffer fronds; 2 a few very long,
+/// drooping fronds; 3 a tight, upright crown of young fronds.
+pub fn palm_mesh(v: usize) -> Mesh {
     let mut b = buf();
-    let n = 10;
+    let (n, rise, reach, droop, width, young) = match v % 4 {
+        0 => (10u32, 0.35, 1.05, 1.2, 0.36, 3u32),
+        1 => (14, 0.3, 0.85, 0.9, 0.3, 4),
+        2 => (7, 0.4, 1.2, 1.5, 0.4, 2),
+        _ => (9, 0.6, 0.75, 0.6, 0.3, 5),
+    };
     for k in 0..n {
-        let a = k as f32 / n as f32 * TAU + hash01(k, 1) * 0.3;
+        let a = k as f32 / n as f32 * TAU + hash01(k + v as u32 * 7, 1) * 0.3;
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
-        frond(&mut b, Vec3::new(0.0, 0.35, 0.0), dir, 0.35 + hash01(k, 2) * 0.2, 1.05, 1.2, 0.36, 8, k);
+        frond(&mut b, Vec3::new(0.0, 0.35, 0.0), dir, rise + hash01(k, 2) * 0.2, reach, droop, width, 8, k);
     }
     // A few young fronds standing up in the middle.
-    for k in 0..3u32 {
-        let a = k as f32 / 3.0 * TAU + 0.5;
+    for k in 0..young {
+        let a = k as f32 / young as f32 * TAU + 0.5;
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
         frond(&mut b, Vec3::new(0.0, 0.35, 0.0), dir, 0.75, 0.35, 0.2, 0.2, 4, 20 + k);
     }
     done(b)
 }
 
-/// Tree fern: many shorter, finer fronds that rise, then droop; a dense rosette.
-pub fn tree_fern_mesh() -> Mesh {
+/// Tree fern: many shorter, finer fronds that rise, then droop; a dense rosette. Styles: 0 the
+/// usual rosette; 1 a fuller, rounder one; 2 an open one with long, nodding fronds; 3 a young,
+/// upright shuttlecock.
+pub fn tree_fern_mesh(v: usize) -> Mesh {
     let mut b = buf();
-    let n = 14;
+    let (n, rise, reach, droop) = match v % 4 {
+        0 => (14u32, 0.6, 0.95, 1.1),
+        1 => (18, 0.55, 0.85, 0.9),
+        2 => (10, 0.7, 1.1, 1.4),
+        _ => (12, 0.9, 0.7, 0.6),
+    };
     for k in 0..n {
-        let a = k as f32 / n as f32 * TAU + hash01(k, 3) * 0.25;
+        let a = k as f32 / n as f32 * TAU + hash01(k + v as u32 * 5, 3) * 0.25;
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
-        frond(&mut b, Vec3::new(0.0, -0.1, 0.0), dir, 0.6, 0.95, 1.1, 0.26, 7, 40 + k);
+        frond(&mut b, Vec3::new(0.0, -0.1, 0.0), dir, rise, reach, droop, 0.26, 7, 40 + k);
     }
     done(b)
 }
@@ -196,19 +210,27 @@ fn paddle(b: &mut Buf, base: Vec3, dir: Vec3, len: f32, width: f32, lift: f32, s
     }
 }
 
-/// Understory herb: a clump of big paddle leaves on upright stalks. Spans y -1..1.
-pub fn big_leaf_mesh() -> Mesh {
+/// Understory herb: a clump of big paddle leaves on upright stalks. Spans y -1..1. Styles:
+/// 0 the usual clump; 1 banana-like: few, tall stalks and long leaves; 2 a low, wide clump of
+/// many broad leaves; 3 a narrow clump of upright leaves.
+pub fn big_leaf_mesh(v: usize) -> Mesh {
     let mut b = buf();
-    let n = 6;
+    // (leaves, stalk height boost, leaf length, leaf width, outward lean)
+    let (n, tall, len, width, lean) = match v % 4 {
+        0 => (6u32, 0.0, 0.95, 0.32, 0.3),
+        1 => (4, 0.35, 1.2, 0.3, 0.45),
+        2 => (8, -0.35, 0.85, 0.4, 0.2),
+        _ => (5, 0.2, 0.9, 0.22, 0.7),
+    };
     for k in 0..n {
-        let a = k as f32 / n as f32 * TAU + hash01(k, 5) * 0.4;
+        let a = k as f32 / n as f32 * TAU + hash01(k + v as u32 * 3, 5) * 0.4;
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
         let side = Vec3::new(-dir.z, 0.0, dir.x) * 0.03;
-        let top = dir * 0.15 + Vec3::Y * (-0.2 + hash01(k, 6) * 0.6);
+        let top = dir * 0.15 + Vec3::Y * (-0.2 + hash01(k, 6) * 0.6 + tall);
         let foot = Vec3::new(0.0, -1.0, 0.0);
         let cs = light(-0.6, k);
         quad(&mut b, foot - side, top - side, top + side, foot + side, cs, cs);
-        paddle(&mut b, top, (dir + Vec3::Y * 0.3).normalize(), 0.95, 0.32, 0.35, k);
+        paddle(&mut b, top, (dir * (1.0 - lean) + Vec3::Y * lean).normalize(), len, width, 0.35, k);
     }
     done(b)
 }
@@ -235,7 +257,14 @@ mod tests {
 
     #[test]
     fn meshes_build_and_stay_near_unit_size() {
-        for (name, m) in [("dipterocarp 0", dipterocarp_mesh(0)), ("dipterocarp 1", dipterocarp_mesh(1)), ("dipterocarp 2", dipterocarp_mesh(2)), ("dipterocarp 3", dipterocarp_mesh(3)), ("palm", palm_mesh()), ("tree fern", tree_fern_mesh()), ("big leaf", big_leaf_mesh()), ("ground", ground_leaf_tuft())] {
+        let mut all: Vec<(String, Mesh)> = vec![("ground".to_string(), ground_leaf_tuft())];
+        for v in 0..4 {
+            all.push((format!("dipterocarp {v}"), dipterocarp_mesh(v)));
+            all.push((format!("palm {v}"), palm_mesh(v)));
+            all.push((format!("tree fern {v}"), tree_fern_mesh(v)));
+            all.push((format!("big leaf {v}"), big_leaf_mesh(v)));
+        }
+        for (name, m) in all {
             let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("{name}: no positions") };
             assert!(ps.len() >= 30 && ps.len() % 3 == 0, "{name}: {} points", ps.len());
             for p in ps {
@@ -243,6 +272,15 @@ mod tests {
                 assert!(v.is_finite(), "{name}");
                 assert!(v.x.abs() < 1.8 && v.z.abs() < 1.8 && v.y > -2.8 && v.y < 1.6, "{name}: {v:?}");
             }
+        }
+    }
+
+    #[test]
+    fn styles_differ() {
+        let count = |m: Mesh| m.count_vertices();
+        for f in [palm_mesh as fn(usize) -> Mesh, tree_fern_mesh, big_leaf_mesh] {
+            let sizes: Vec<usize> = (0..4).map(|v| count(f(v))).collect();
+            assert!(sizes.iter().any(|s| *s != sizes[0]), "all four styles are the same: {sizes:?}");
         }
     }
 }

@@ -1040,9 +1040,11 @@ mod tests {
         for k in ["canopy_war_announced", "season_stats"] {
             assert!(o.remove(k).is_some(), "{k}");
         }
-        assert!(v["autopilot_state"].as_object_mut().unwrap().remove("rest_plan_mode").is_some());
+        for k in ["rest_plan_mode", "defence_mode", "reserve_mode"] {
+            assert!(v["autopilot_state"].as_object_mut().unwrap().remove(k).is_some(), "{k}");
+        }
         let player = v["player"].as_object_mut().unwrap();
-        for k in ["hardiness", "rest_plan"] {
+        for k in ["hardiness", "rest_plan", "defence", "reserve"] {
             assert!(player.remove(k).is_some(), "{k}");
         }
         let report = player["report"].as_object_mut().unwrap();
@@ -1055,6 +1057,7 @@ mod tests {
         let mut b: World = serde_json::from_value(v).expect("old save loads");
         assert_eq!(b.player.rest_plan, RestPlan::Auto);
         assert_eq!(b.player.hardiness, 0.5);
+        assert_eq!((b.player.defence, b.player.reserve), (0.0, 0.5));
         assert!(!b.season_stats.started && !b.canopy_war_announced);
         for _ in 0..400 {
             b.step_day();

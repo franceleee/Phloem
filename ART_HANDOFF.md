@@ -101,8 +101,8 @@ storm-felled trees lying flat, rainforest emergent crowns from above. Worth a sh
 3. **Late-frost damage**: blackened young leaves after a LateFrost hazard (check what leaf health
    colouring already shows first).
 4. **Nitrogen-starved neighbours** paler (Rival.n_pool) and **shaded, struggling** ones thinner.
-5. **Rainforest variety**: rainforest.rs meshes take no seed, so all variants of a kind are the
-   same; give emergent/palm/fern/big-leaf a style parameter like tree_shapes.rs.
+5. **Rainforest variety** (done in 0.0.18): palm, tree fern and big-leaf meshes take a style
+   parameter (4 styles each, like the dipterocarps). Ground tufts still have one shape.
 6. **Epiphytes and moss on old trunks** in the rainforest look; **lichen** on old temperate bark.
 7. **Soil strata detail** on the diorama walls showing real soil water per layer (Soil.water).
 8. **Seedlings**: new rivals currently appear as small adults; a two-leaf seedling shape for young

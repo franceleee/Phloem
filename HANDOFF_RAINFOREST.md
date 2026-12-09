@@ -46,7 +46,7 @@ Next steps:
 ### 2. Floating log bug (fixed in 0.0.16)
 A tree that dies in a storm is laid flat, but its log can float metres up in the air (seen top right in rf4_dry_season_plot). Cause in rival_render.rs, `sync_rivals`, the snag block (about line 328): the log is lifted by `t.scale.x * 0.8`, meant as the trunk radius. Branching trunks are scaled evenly by the whole bole height (`Vec3::splat(trunk_h)`), so `scale.x` is several metres. Fix: lift by the real trunk radius (for example `0.03 + 0.022 * height` as in `transforms`, or `t.scale.x * 0.03` for evenly scaled trunks), and add a test that a storm log lies within about 0.5 m of the ground.
 
-### 3. Dry-season brown zoomed out (not started)
+### 3. Dry-season brown zoomed out (first try done in 0.0.18; check zoomed out in a late dry-season shot)
 The dry-season tint is subtle when zoomed out. Where it is made:
 - Ground: src/game/scene.rs line 504 to 505: `dry = (dry_look * (0.55 + 0.45 * (1 - shade)) + dryness(moist) * 0.5).min(1.0)`, then `mix(f, RF_DRY_FLOOR, dry * 0.8)`.
 - How fast it builds: `rf_dry_look` (scene.rs line 424): full after half the dry season (`season_progress * 2`).
@@ -55,7 +55,7 @@ The dry-season tint is subtle when zoomed out. Where it is made:
 - Colours: src/game/palette.rs `RF_DRY_FLOOR (0.50, 0.40, 0.26)`, `RF_DRY_TUFTS (0.52, 0.50, 0.30)`, `RF_DRY_CROWN (0.70, 0.56, 0.26)`, `LEAF_DRY (0.47, 0.49, 0.37)`.
 Suggested first try: floor mix `dry * 0.8` to `dry * 0.95`; the shade term `0.55 + 0.45` to `0.75 + 0.25`; tufts `0.7` to `0.9`; evergreen crowns `0.15 + 0.15 * t` to `0.25 + 0.25 * t`. Then compare rf4_dry_season_plot with rf6_wet_season_plot. Colours only from palette.rs.
 
-### 4. Smoke test with a missing --shots folder (not fixed)
+### 4. Smoke test with a missing --shots folder (fixed in 0.0.18 for the folder; a screenshot that fails to write is still not detected)
 Still says SMOKE OK and takes no pictures. Workaround written into Workflow.md: create the folder first. Fix: in src/game/smoke.rs, where the shot folder is used (line 64 and line 203), or in src/main.rs where `--shots` is read (line 48), either create the folder or stop with an error and a non-zero exit, and fail the run if a screenshot did not get written.
 
 ### 5. Balance proposal for a harder dry season (proposal only, nothing changed)

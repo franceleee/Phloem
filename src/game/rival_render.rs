@@ -211,8 +211,8 @@ fn temperate_trunks() -> Vec<Mesh> {
 /// The rainforest look: dipterocarps (four styles), palms, tree ferns and big-leaved herbs.
 fn rainforest_crowns() -> Vec<Mesh> {
     let mut v: Vec<Mesh> = (0..VARIANTS).map(super::rainforest::dipterocarp_mesh).collect();
-    for f in [super::rainforest::palm_mesh as fn() -> Mesh, super::rainforest::tree_fern_mesh, super::rainforest::big_leaf_mesh] {
-        v.extend((0..VARIANTS).map(|_| f()));
+    for f in [super::rainforest::palm_mesh as fn(usize) -> Mesh, super::rainforest::tree_fern_mesh, super::rainforest::big_leaf_mesh] {
+        v.extend((0..VARIANTS).map(f));
     }
     v
 }
@@ -324,7 +324,7 @@ fn sync_rivals(
                 // flush pale when the rains return; evergreen ones only dull a little.
                 col = match c.season() {
                     Season::Dry if deciduous => mix(col, pal::RF_DRY_CROWN, (t * 2.5).min(1.0)),
-                    Season::Dry => mix(col, pal::LEAF_DRY, 0.15 + 0.15 * t),
+                    Season::Dry => mix(col, pal::LEAF_DRY, 0.25 + 0.25 * t),
                     Season::Wet if deciduous => mix(pal::RF_FLUSH, col, (t * 5.0).min(1.0)),
                     Season::Wet => col,
                     Season::Autumn if deciduous => mix(col, Color::srgb(0.85, 0.42, 0.12), (t * 1.2).min(1.0) * (0.55 + 0.45 * h as f32 / HUES as f32)),

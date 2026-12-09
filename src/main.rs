@@ -46,7 +46,18 @@ fn main() {
                 }
             }
             "--shots" => {
-                mode = RunMode::Smoke { shots: args.get(i + 1).cloned(), saves: None, biome: Biome::Woodland };
+                let dir = args.get(i + 1).cloned();
+                // A missing folder used to give "SMOKE OK" and no pictures: make it, or stop.
+                if let Some(d) = &dir {
+                    if let Err(e) = std::fs::create_dir_all(d) {
+                        eprintln!("phloem: cannot create the --shots folder: {e}");
+                        std::process::exit(2);
+                    }
+                } else {
+                    eprintln!("phloem: --shots needs a folder");
+                    std::process::exit(2);
+                }
+                mode = RunMode::Smoke { shots: dir, saves: None, biome: Biome::Woodland };
                 i += 1;
             }
             "--biome" => {

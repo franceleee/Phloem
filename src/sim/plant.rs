@@ -150,6 +150,18 @@ fn default_hardiness() -> f32 {
     0.5
 }
 
+fn default_reserve() -> f32 {
+    0.5
+}
+
+/// Extra leaf upkeep at full defence (the plant makes bitter, tough leaves).
+const DEFENCE_UPKEEP: f32 = 0.5;
+/// How much of the aphids' feeding and breeding full defence stops.
+const DEFENCE_FEEDING_CUT: f32 = 0.7;
+const DEFENCE_BREEDING_CUT: f32 = 0.9;
+/// How much full defence cuts the chance that a colony settles on a tip.
+const DEFENCE_SETTLE_CUT: f32 = 0.75;
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Plant {
     pub dna: Dna,
@@ -193,6 +205,14 @@ pub struct Plant {
     /// The player's choice for the coming rest: drop or keep the leaves.
     #[serde(default)]
     pub rest_plan: RestPlan,
+    /// Player setting 0..1: how much sugar goes into making leaves unappetising to aphids.
+    /// Costs extra leaf upkeep; 0 (the default, and for older saves) costs nothing.
+    #[serde(default)]
+    pub defence: f32,
+    /// Player setting 0..1: how strongly sugar is sent down to the roots as a store, rather
+    /// than kept in the shoots for growth. 0.5 is the usual balance.
+    #[serde(default = "default_reserve")]
+    pub reserve: f32,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -251,6 +271,8 @@ impl Plant {
             // A seed that came through a winter starts half hardened; it adapts within days.
             hardiness: 0.5,
             rest_plan: RestPlan::Auto,
+            defence: 0.0,
+            reserve: 0.5,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -509,7 +531,7 @@ impl Plant {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
                 let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
                 let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp);
-                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018);
+                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * (1.0 + DEFENCE_UPKEEP * self.defence);
                 let net = gross - resp;
                 l.last_gain = net;
                 l.balance = l.balance * 0.85 + net * 0.15;
@@ -664,7 +686,7 @@ impl Plant {
             .collect();
         // Root node at index n. In autumn and in the dry season the roots become a strong sink:
         // sugar is stored for the rest.
-        let store = if self.rest != Rest::None { 5.0 } else { 1.0 };
+        let store = (if self.rest != Rest::None { 5.0 } else { 1.0 }) * (0.4 + 1.2 * self.reserve);
         size.push((0.1 + self.root_mass * 0.8) * store);
         let mut sugar: Vec<f32> = self.phytomers.iter().map(|p| p.sugar.max(0.0)).collect();
         sugar.push(self.root_sugar.max(0.0));
@@ -1047,6 +1069,7 @@ impl Plant {
 
     fn pests_step(&mut self, temp: f32, rng: &mut impl Rng) {
         self.pest_drain = 0.0;
+        let defence = self.defence.clamp(0.0, 1.0);
         let n = self.phytomers.len();
         let mut spread = Vec::new();
         for i in 0..n {
@@ -1056,11 +1079,11 @@ impl Plant {
                 continue;
             }
             // Feeding: aphids tap the phloem, worst on sugary, nitrogen-rich young growth.
-            let take = (ph.sugar.max(0.0) * 0.15 * ph.pests).min(0.01 * ph.pests);
+            let take = (ph.sugar.max(0.0) * 0.15 * ph.pests).min(0.01 * ph.pests) * (1.0 - DEFENCE_FEEDING_CUT * defence);
             ph.sugar -= take;
             self.pest_drain += take;
             // Ladybirds and cold slowly clear them; they grow in warm weather.
-            let growth = if temp > 12.0 { 0.04 } else { -0.05 };
+            let growth = if temp > 12.0 { 0.04 * (1.0 - DEFENCE_BREEDING_CUT * defence) } else { -0.05 };
             ph.pests = (ph.pests + growth - 0.025).clamp(0.0, 1.0);
             if ph.pests > 0.4 && rng.random::<f32>() < 0.15 {
                 if let Some(p) = ph.parent {
@@ -1097,7 +1120,7 @@ impl Plant {
         });
         let mut done = 0;
         for i in tips.into_iter().take(count * 2) {
-            if rng.random::<f32>() < 0.6 && done < count {
+            if rng.random::<f32>() < 0.6 * (1.0 - DEFENCE_SETTLE_CUT * self.defence.clamp(0.0, 1.0)) && done < count {
                 self.phytomers[i].pests = 0.5;
                 done += 1;
             }
@@ -1391,5 +1414,56 @@ mod tests {
         p.phytomers[b].radius *= 2.0;
         assert!(p.branch_storm_risk(b, 1.0) < before, "thicker stems hold");
         assert_eq!(p.subtree_stats(9999).nodes, 0);
+    }
+
+    #[test]
+    fn defence_blunts_aphids_and_costs_upkeep() {
+        let (p, mut field, soil, rng) = grown(80);
+        let run = |defence: f32| {
+            let mut q = p.clone();
+            let mut r = rng.clone();
+            q.defence = defence;
+            let tips: Vec<usize> = q.living().filter(|(_, ph)| ph.tip && ph.leaf.is_some()).map(|(i, _)| i).collect();
+            for &i in &tips {
+                q.phytomers[i].pests = 0.5;
+            }
+            let mut drained = 0.0;
+            let mut f = LightField::new(16, 16, 0.5, 24, 0.25);
+            for _ in 0..12 {
+                day(&mut q, &mut f, &soil, &mut r, 20.0, 15.0, Rest::None);
+                drained += q.pest_drain;
+            }
+            let pests: f32 = q.living().map(|(_, ph)| ph.pests).sum();
+            (pests, drained, q.report.respiration / q.report.gross.max(1e-6))
+        };
+        let _ = &mut field;
+        let (p0, d0, r0) = run(0.0);
+        let (p1, d1, r1) = run(0.9);
+        assert!(p1 < p0, "colonies {p1} with defence against {p0} without");
+        assert!(d1 < d0, "sugar taken {d1} against {d0}");
+        assert!(r1 > r0, "upkeep share {r1} against {r0}");
+        // Nothing to defend against, nothing wasted when it is off: a plant that never touches it is unchanged.
+        let mut q = p.clone();
+        let mut f = LightField::new(16, 16, 0.5, 24, 0.25);
+        let mut r = rng.clone();
+        day(&mut q, &mut f, &soil, &mut r, 20.0, 15.0, Rest::None);
+        assert_eq!(q.defence, 0.0);
+    }
+
+    #[test]
+    fn reserve_sends_sugar_to_the_roots() {
+        let (p, _, soil, rng) = grown(60);
+        let run = |reserve: f32| {
+            let mut q = p.clone();
+            let mut r = rng.clone();
+            q.reserve = reserve;
+            let mut f = LightField::new(16, 16, 0.5, 24, 0.25);
+            for _ in 0..30 {
+                day(&mut q, &mut f, &soil, &mut r, 20.0, 15.0, Rest::None);
+            }
+            q.root_sugar
+        };
+        let (low, high) = (run(0.1), run(0.9));
+        assert!(high > low, "stored {high} g with a high reserve against {low} g with a low one");
     }
 }

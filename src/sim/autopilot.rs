@@ -15,8 +15,20 @@ pub struct AutopilotState {
     /// Set when the autopilot chose to drop the leaves for the rest (so it knows to undo it).
     #[serde(default)]
     rest_plan_mode: u8,
+    /// 1 while the autopilot has raised the defence against aphids.
+    #[serde(default)]
+    defence_mode: u8,
+    /// 1 while the autopilot has raised the reserve before a rest.
+    #[serde(default)]
+    reserve_mode: u8,
+    /// Days in a row without aphids on the plant or forecast, so a colony that flickers out and
+    /// returns does not make the defence jump up and down.
+    #[serde(default)]
+    defence_calm_days: u8,
 }
 
+/// Days without aphids before the autopilot lowers the defence again.
+const DEFENCE_CALM_DAYS: u8 = 10;
 const REST_PLAN_DROP: u8 = 1;
 /// Below this multiple of the rest's need, the autopilot drops the leaves for the rest.
 const REST_DROP_BELOW: f32 = 1.15;
@@ -104,9 +116,42 @@ impl World {
             }
         }
 
+        let autumn = self.player.season_rest.kind == Rest::Cold && self.climate.day_of_year() >= AUTUMN_PLAN_DOY;
+        // Reserve: more sugar down to the roots in the weeks before a rest, and while stores are thin.
+        let before_rest = dry_soon || autumn || self.climate.rest() != Rest::None;
+        let thin = self.player.root_sugar < self.player.rest_need();
+        let want_reserve = before_rest && thin;
+        if want_reserve && self.autopilot_state.reserve_mode == 0 {
+            self.player.reserve = 0.8;
+            self.autopilot_state.reserve_mode = 1;
+            self.log("Autopilot: reserve 80%, stores are thin for the coming rest, so more sugar goes down to the roots.".to_string());
+        } else if !want_reserve && self.autopilot_state.reserve_mode == 1 {
+            self.player.reserve = 0.5;
+            self.autopilot_state.reserve_mode = 0;
+            self.log("Autopilot: reserve back to 50%.".to_string());
+        }
+
+        // Defence: raise it while aphids are forecast or on the plant, lower it once they are gone.
+        let aphids_near = [self.hazards.upcoming.as_ref(), self.hazards.current.as_ref()].into_iter().flatten().any(|h| h.kind == HazardKind::Aphids);
+        let infested = self.player.infested() > 0;
+        if aphids_near || infested {
+            self.autopilot_state.defence_calm_days = 0;
+        } else {
+            self.autopilot_state.defence_calm_days = self.autopilot_state.defence_calm_days.saturating_add(1);
+        }
+        if (aphids_near || infested) && self.autopilot_state.defence_mode == 0 && self.player.defence < 0.5 {
+            self.player.defence = 0.6;
+            self.autopilot_state.defence_mode = 1;
+            let why = if infested { "aphids are on the plant" } else { "aphids are coming" };
+            self.log(format!("Autopilot: defence 60%, {why}. The leaves cost more to keep while it is up."));
+        } else if self.autopilot_state.defence_calm_days >= DEFENCE_CALM_DAYS && self.autopilot_state.defence_mode == 1 {
+            self.player.defence = 0.0;
+            self.autopilot_state.defence_mode = 0;
+            self.log("Autopilot: defence back to 0%, the aphids are gone.".to_string());
+        }
+
         // Rest plan: before and during the rest, if the stores look thin for keeping the leaves
         // through it, drop them; once the stores are comfortable, follow the plant's habit again.
-        let autumn = self.player.season_rest.kind == Rest::Cold && self.climate.day_of_year() >= AUTUMN_PLAN_DOY;
         if self.climate.rest() != Rest::None || dry_soon || autumn {
             let have = self.player.root_sugar;
             let need = self.player.rest_need();

@@ -501,8 +501,8 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
                 f = mix(f, pal::LATERITE, ((1.0 - shade) - 0.6).max(0.0) * 0.5);
                 f = mix(f, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);
                 // The dry season browns the floor, most in the open and where the topsoil is dry.
-                let dry = (dry_look * (0.55 + 0.45 * (1.0 - shade)) + dryness(moist) * 0.5).min(1.0);
-                f = mix(f, pal::RF_DRY_FLOOR, dry * 0.8);
+                let dry = (dry_look * (0.75 + 0.25 * (1.0 - shade)) + dryness(moist) * 0.5).min(1.0);
+                f = mix(f, pal::RF_DRY_FLOOR, dry * 0.95);
                 base = if s.rock[i] { mix(f, pal::ROCK_DARK, 0.45) } else { f };
             }
             if mode == MapMode::Normal && !rf && snow < 0.3 {
@@ -835,7 +835,7 @@ fn tint_ground_cover(
     }
     *first = true;
     let (tones, grass, k_mix) = if rf { (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2) } else { (pal::TUFTS, season_grass(&sim), 0.55) };
-    let dry = if rf { rf_dry_look(&sim) * 0.7 } else { 0.0 };
+    let dry = if rf { rf_dry_look(&sim) * 0.9 } else { 0.0 };
     for (k, h) in cover.mats.iter().enumerate() {
         if let Some(mut m) = mats.get_mut(h) {
             m.base_color = mix(mix(tones[k], grass, k_mix), pal::RF_DRY_TUFTS, dry);

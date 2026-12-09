@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-09 [Claude], branch 0.0.17 (version 0.0.18): Defence and Reserve controls, rainforest art pass
+Shell: Git Bash through Claude Code on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`; the first build here compiled all of Bevy, 13 minutes). Franz: make the base game less shallow and finish the rainforest art.
+- **Defence slider** (`src/sim/plant.rs`, `autopilot.rs`, `ui.rs`, `mod.rs`): new player setting `Plant.defence` (0 to 1, keys - and =). Costs up to +50% leaf upkeep; at full strength aphids settle on 75% fewer tips, take 70% less sugar and breed 90% slower. Starts at 0, so a calm year costs nothing and an older save plays as before. Autopilot raises it to 60% when aphids are forecast or on the plant and lowers it after 10 calm days.
+- **Reserve slider** (same files): new `Plant.reserve` (0 to 1, default 0.5, keys , and .). Scales how strongly sugar flows down to the roots as a store (0.4x to 1.6x of the old pull), so growth now trades against stores for the rest. Autopilot sets 80% when stores are thin before or during a rest, and returns to 50%.
+- **Guide and saves**: entries `defence_slider` and `reserve_slider`, What's new line for 0.0.18, autopilot entry updated. New fields use `#[serde(default)]`; the pre-0.0.17 save test now also removes them.
+- **Rainforest art** (`rainforest.rs`, `rival_render.rs`, `scene.rs`): palms, tree ferns and big-leaf herbs have four real styles each (they were one shape copied four times; ART_HANDOFF backlog item 5). Dry-season brown made stronger (HANDOFF_RAINFOREST item 3): ground `dry * 0.95`, shade term 0.75 + 0.25, tufts 0.9, evergreen crowns 0.25 + 0.25 t.
+- **Smoke test** (`src/main.rs`): `--shots DIR` now creates the folder, or stops with exit 2 and a message if it cannot (HANDOFF_RAINFOREST item 4). A screenshot that fails to write after the folder exists is still not detected.
+
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 74 passed, 0 failed (3 new: defence cuts aphid damage and costs upkeep, reserve raises stored sugar, the three palm, fern and big-leaf families differ by style; the old-save test extended).
+- Woodland smoke `--shots --saves`, then `--saves` again: SMOKE OK both (54 ms avg; second run continued day 667 to 1424). Rainforest smoke (`--biome rainforest --seed 7 --shots`): SMOKE OK (52 ms avg, day 667, 4.55 m, 2.33 g stored sugar, 298 rivals).
+- 3-year hands-off and autopilot runs, seeds 1 to 3, both biomes (12 runs): the plant lived in all 12.
+- Screenshots looked at (laptop-free, in workspace\smoke-0.0.18-*): rf4 dry season plot, rf6 wet season plot, 2_plant_summer: the two new sliders show in the HUD, autopilot log lines read well, new palm and fern styles show.
+- A first autopilot version flipped Defence on and off within days (log spam, seen in rf6); fixed with a 10-day calm period before lowering.
+- Not checked: mouse and keyboard play of the new sliders and keys (Franz's part); that the dry-season brown is strong enough zoomed out (rf4 is early in the dry season, day 220 of 290); balance of Defence and Reserve by hand. Not run: `tools\stage.ps1` (the desktop checkout is download-only per Workflow.md).
+
 ## 2026-12-05 [Gemini+Claude], branch 0.0.17 (version 0.0.17): core gameplay loop base
 Orchestrated by Gemini (lead, review fixes, verification) with Claude Opus 5.5 delegates (audits, sim implementation, UI/Guide implementation, independent code review). Shell: PowerShell on the laptop (`CARGO_HOME=E:\dev\toolchains\cargo-home`). Goal: establish a solid foundational gameplay loop where core decisions bite and cause-and-effect is legible before layering on later grand-strategy systems.
 - **Real frost stress, cold hardiness, and Late Frost** (`src/sim/plant.rs`, `rival.rs`, `physiology.rs`, `world.rs`): frost now checks tonight's minimum (`temp_min`) instead of the daily mean. `Plant.hardiness` builds during cool/autumn days and fades on warm spring days; tender young leaves (`age < 14`) stay frost-sensitive so Late Frost genuinely nips new spring flush while hardened leaves hold. Old saves default `hardiness` to `0.5` so winter saves are not frost-wiped on load; newly germinated seedlings keep their first cotyledon safe at late-winter start. Compact, throttled frost damage log lines.
