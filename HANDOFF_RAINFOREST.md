@@ -46,6 +46,9 @@ Next steps:
 ### 2. Floating log bug (fixed in 0.0.16)
 A tree that dies in a storm is laid flat, but its log can float metres up in the air (seen top right in rf4_dry_season_plot). Cause in rival_render.rs, `sync_rivals`, the snag block (about line 328): the log is lifted by `t.scale.x * 0.8`, meant as the trunk radius. Branching trunks are scaled evenly by the whole bole height (`Vec3::splat(trunk_h)`), so `scale.x` is several metres. Fix: lift by the real trunk radius (for example `0.03 + 0.022 * height` as in `transforms`, or `t.scale.x * 0.03` for evenly scaled trunks), and add a test that a storm log lies within about 0.5 m of the ground.
 
+### 1b. Why rainforest trees die (probe, 2026-12-09, seed 7, 700 days, weather events off, trees over 3 m)
+Woodland 21 deaths, rainforest 19: the "about twice as often" gap did not show with this count. Rainforest deaths are carbon starvation (reserve 0, health falling, big leaf area, warm all year so upkeep is high), not drought (1) or deep shade (1). Probe code: workspace\probes\probe_deaths_0.0.18.rs.txt (laptop and desktop, git-ignored). No code changed.
+
 ### 3. Dry-season brown zoomed out (done in 0.0.18; checked in the new rf4b_late_dry_plot shot: floor, crowns and tufts read clearly brown)
 The dry-season tint is subtle when zoomed out. Where it is made:
 - Ground: src/game/scene.rs line 504 to 505: `dry = (dry_look * (0.55 + 0.45 * (1 - shade)) + dryness(moist) * 0.5).min(1.0)`, then `mix(f, RF_DRY_FLOOR, dry * 0.8)`.
