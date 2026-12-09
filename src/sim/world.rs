@@ -74,6 +74,12 @@ pub struct World {
     /// your plant (1 when nobody else drinks there). Not saved; set every day.
     #[serde(skip, default = "one")]
     pub player_root_share: f32,
+    /// Neighbours weakened by the player's root toxins today (not saved).
+    #[serde(skip)]
+    pub poisoned: usize,
+    /// Day the toxin note was last logged.
+    #[serde(default)]
+    pub toxin_note_day: u32,
     /// Today: rivals drinking from your root cells, (rival id, share 0..1 of the water drawn
     /// there), largest first, only those above 1%. Not saved; set every day.
     #[serde(skip)]
@@ -115,6 +121,10 @@ impl SeasonStats {
 }
 
 /// Shade below this (0..1) is not worth naming a rival for.
+/// Sugar per day, per gram of fine root, at full Toxin.
+const TOXIN_COST_PER_ROOT: f32 = 0.02;
+/// Daily health a small neighbour at your roots loses at full Toxin.
+const TOXIN_HARM: f32 = 0.08;
 const SHADE_NOTE: f32 = 0.02;
 /// A rival this much shade (and taller than the plant) starts the canopy war.
 const CANOPY_WAR_SHADE: f32 = 0.25;
@@ -163,6 +173,8 @@ impl World {
             hazards: Hazards::default(),
             player_root_share: 1.0,
             root_rivals: Vec::new(),
+            poisoned: 0,
+            toxin_note_day: 0,
             shade_rivals: Vec::new(),
             canopy_war_announced: false,
             season_stats: SeasonStats::default(),
@@ -364,6 +376,7 @@ impl World {
         let was_alive = self.player.alive;
         let before = self.player.living().count();
         self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
+        self.allelopathy_step(rest);
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }
@@ -522,6 +535,46 @@ impl World {
                 _ => format!("Your stores ({:.1} g sugar) look thin for winter (about {:.1} g needed). Pruning bare or shaded branches cuts upkeep.", have, need),
             };
             self.log(text);
+        }
+    }
+
+    /// Allelopathy: with the Toxin setting up, the roots spend sugar on chemicals that weaken
+    /// neighbours growing within reach of them. Small plants suffer most; plants well taller than
+    /// you shrug it off. Nothing is made during a rest, and only as much as the roots can pay for.
+    fn allelopathy_step(&mut self, rest: Rest) {
+        self.poisoned = 0;
+        let p = &mut self.player;
+        let want = p.toxin.clamp(0.0, 1.0);
+        if !p.alive || want < 0.01 || rest != Rest::None {
+            return;
+        }
+        let cost = want * p.root_mass * TOXIN_COST_PER_ROOT;
+        let afford = if cost > 1e-9 { (p.root_sugar.max(0.0) * 0.5 / cost).min(1.0) } else { 0.0 };
+        let power = want * afford;
+        p.root_sugar -= cost * afford;
+        p.report.respiration += cost * afford;
+        if power < 0.01 {
+            return;
+        }
+        let (ox, oz, reach, height) = (p.origin.x, p.origin.z, p.root_radius(), p.height());
+        for r in self.rivals.iter_mut().filter(|r| r.alive) {
+            let d = ((r.x - ox).powi(2) + (r.z - oz).powi(2)).sqrt();
+            let range = reach + r.root_reach().0 * 0.5;
+            if d > range {
+                continue;
+            }
+            let size = ((height + 1.0 - r.height) / (height + 1.0)).clamp(0.0, 1.0);
+            let near = 1.0 - d / range;
+            let harm = TOXIN_HARM * power * size * (0.4 + 0.6 * near);
+            if harm > 1e-4 {
+                r.health = (r.health - harm).max(0.0);
+                self.poisoned += 1;
+            }
+        }
+        if self.poisoned > 0 && self.climate.day >= self.toxin_note_day + 30 {
+            self.toxin_note_day = self.climate.day;
+            let n = self.poisoned;
+            self.log(format!("Your root toxins are weakening {n} neighbour{}. They cost sugar every day; lower Toxin when the small ones are gone.", if n == 1 { "" } else { "s" }));
         }
     }
 
@@ -1040,11 +1093,11 @@ mod tests {
         for k in ["canopy_war_announced", "season_stats"] {
             assert!(o.remove(k).is_some(), "{k}");
         }
-        for k in ["rest_plan_mode", "defence_mode", "reserve_mode"] {
+        for k in ["rest_plan_mode", "defence_mode", "reserve_mode", "toxin_mode"] {
             assert!(v["autopilot_state"].as_object_mut().unwrap().remove(k).is_some(), "{k}");
         }
         let player = v["player"].as_object_mut().unwrap();
-        for k in ["hardiness", "rest_plan", "defence", "reserve"] {
+        for k in ["hardiness", "rest_plan", "defence", "reserve", "toxin"] {
             assert!(player.remove(k).is_some(), "{k}");
         }
         let report = player["report"].as_object_mut().unwrap();
@@ -1082,5 +1135,44 @@ mod tests {
         w.plant_player(offers[0].clone(), "Fern");
         assert_eq!(w.player_name, "Fern");
         assert!(w.events.last().unwrap().text.starts_with("Fern"));
+    }
+
+    #[test]
+    fn root_toxins_weaken_small_neighbours_and_cost_sugar() {
+        let mut w = World::new(31);
+        for _ in 0..120 {
+            w.step_day();
+        }
+        let o = w.player.origin;
+        // A small neighbour at the roots and a big tree just as close.
+        let small = w.rivals.iter().position(|r| r.alive && r.form != super::super::rival::Form::Tree).expect("a small plant");
+        let big = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
+        for (k, h) in [(small, 0.3f32), (big, w.player.height() + 6.0)] {
+            let r = &mut w.rivals[k];
+            r.x = o.x + 0.1;
+            r.z = o.z + 0.1 + k as f32 * 0.01;
+            r.height = h;
+            r.health = 1.0;
+        }
+        let rest = Rest::None;
+        let (small_before, big_before, sugar_before) = (w.rivals[small].health, w.rivals[big].health, w.player.root_sugar);
+        w.player.toxin = 0.0;
+        w.allelopathy_step(rest);
+        assert_eq!((w.rivals[small].health, w.player.root_sugar), (small_before, sugar_before), "off means nothing happens");
+        w.player.toxin = 1.0;
+        w.player.root_sugar = 5.0;
+        w.allelopathy_step(rest);
+        assert!(w.rivals[small].health < small_before - 0.005, "small plant {}", w.rivals[small].health);
+        assert!(w.rivals[big].health > w.rivals[small].health, "the tall tree is hurt less");
+        assert!(w.rivals[big].health >= big_before - 1e-6, "a plant far taller than you is untouched");
+        assert!(w.player.root_sugar < 5.0, "it costs sugar");
+        assert!(w.poisoned >= 1);
+        // Nothing during a rest, and nothing when the roots cannot pay.
+        let h = w.rivals[small].health;
+        w.allelopathy_step(Rest::Cold);
+        assert_eq!(w.rivals[small].health, h);
+        w.player.root_sugar = 0.0;
+        w.allelopathy_step(rest);
+        assert_eq!(w.rivals[small].health, h);
     }
 }

@@ -71,6 +71,7 @@ From Franz's first play: he was lost on entering the game.
 
 ## 0.0.18: Defence and Reserve (current)
 - [x] Defence slider (aphids settle less, feed and breed less; costs leaf upkeep) and Reserve slider (growth now against stores for the rest); the autopilot uses both
+- [x] Toxin slider: first step of allelopathy (roots weaken small neighbours for sugar); parasites, espionage and drawing it are still to do
 - [x] Rainforest art: four styles each for palms, tree ferns and big-leaf herbs; stronger dry-season brown
 - [x] `--shots DIR` makes the folder or stops with an error
 

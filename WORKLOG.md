@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-09 [Claude], branch 0.0.17 (version 0.0.18, same version): Toxin (allelopathy) control
+Shell: Git Bash through Claude Code on Franz's desktop PC. Franz: add another system from the roadmap and see where it goes. Chose allelopathy (roadmap 0.3) because the root-competition attribution from 0.0.17 already names who drinks your water.
+- **Toxin slider** (`src/sim/plant.rs`, `world.rs`, `autopilot.rs`, `ui.rs`, `mod.rs`, `guide_text.rs`; keys 9 and 0): `Plant.toxin` (0 to 1, default 0, `#[serde(default)]`). Each growing-season day the roots spend `toxin * root_mass * 0.02` g sugar (never more than half of the stored sugar; the effect shrinks to what is affordable) and every neighbour within root reach loses up to `0.08 * power` health a day, more when small and close, nothing when it stands about as tall as you plus a metre. Nothing during a rest. A note is logged at most once every 30 days. Autopilot switches it to 40% when a root competitor (at least 15% of the water) is under 80% of your height and stores are 1.5x the rest need, and off when none is left or stores thin.
+- First numbers (harm 0.03, cost 0.012) did nothing visible: 2-year probes showed the same deaths and root share. Raised to 0.08 and 0.02.
+- **Where it goes** (probe, 730 days, seeds 1 to 3, toxin 0 against 0.7, hands-off): rainforest root share of the contested soil rose 0.45 to 0.60, 0.52 to 0.78, 0.59 to 0.78; woodland barely moved (0.30 to 0.27, 0.57 to 0.56, 0.54 to 0.51) and cost 0.1 to 0.6 m of height; the plant lived in all 12 runs. So it pays where it is crowded and a drag where it is not: a real choice. Probe code was temporary and is not kept.
+
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 75 passed (new test: toxin off does nothing, costs sugar when on, hurts small plants, spares a tree far taller than you, nothing in a rest or when broke; old-save test extended).
+- Rainforest smoke (seed 7): SMOKE OK. 3-year autopilot run (seed 3, woodland): alive.
+- Not checked: mouse and keyboard play; the autopilot never turned it on in the runs I looked at, so that branch is only reasoned, not seen; no picture of poisoned neighbours (nothing is drawn for it yet; a drawing cue is a good next step).
+
 ## 2026-12-09 [Claude], branch 0.0.17 (version 0.0.18): Defence and Reserve controls, rainforest art pass
 Shell: Git Bash through Claude Code on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`; the first build here compiled all of Bevy, 13 minutes). Franz: make the base game less shallow and finish the rainforest art.
 - **Defence slider** (`src/sim/plant.rs`, `autopilot.rs`, `ui.rs`, `mod.rs`): new player setting `Plant.defence` (0 to 1, keys - and =). Costs up to +50% leaf upkeep; at full strength aphids settle on 75% fewer tips, take 70% less sugar and breed 90% slower. Starts at 0, so a calm year costs nothing and an older save plays as before. Autopilot raises it to 60% when aphids are forecast or on the plant and lowers it after 10 calm days.

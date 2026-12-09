@@ -331,7 +331,7 @@ fn keyboard_controls(
     if keys.just_pressed(KeyCode::KeyN) {
         *mode = if *mode == MapMode::Nitrogen { MapMode::Normal } else { MapMode::Nitrogen };
     }
-    let manual = [KeyCode::BracketLeft, KeyCode::BracketRight, KeyCode::Semicolon, KeyCode::Quote, KeyCode::Minus, KeyCode::Equal, KeyCode::Comma, KeyCode::Period].iter().any(|k| keys.just_pressed(*k));
+    let manual = [KeyCode::BracketLeft, KeyCode::BracketRight, KeyCode::Semicolon, KeyCode::Quote, KeyCode::Minus, KeyCode::Equal, KeyCode::Comma, KeyCode::Period, KeyCode::Digit9, KeyCode::Digit0].iter().any(|k| keys.just_pressed(*k));
     if manual && sim.0.autopilot {
         sim.0.autopilot = false; // touching a control yourself hands the plant back to you
     }
@@ -359,6 +359,12 @@ fn keyboard_controls(
     }
     if keys.just_pressed(KeyCode::Period) {
         p.reserve = (p.reserve + 0.05).min(1.0);
+    }
+    if keys.just_pressed(KeyCode::Digit9) {
+        p.toxin = (p.toxin - 0.05).max(0.0);
+    }
+    if keys.just_pressed(KeyCode::Digit0) {
+        p.toxin = (p.toxin + 0.05).min(1.0);
     }
 }
 

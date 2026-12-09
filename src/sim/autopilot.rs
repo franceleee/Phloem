@@ -25,6 +25,9 @@ pub struct AutopilotState {
     /// returns does not make the defence jump up and down.
     #[serde(default)]
     defence_calm_days: u8,
+    /// 1 while the autopilot has switched the root toxins on.
+    #[serde(default)]
+    toxin_mode: u8,
 }
 
 /// Days without aphids before the autopilot lowers the defence again.
@@ -148,6 +151,29 @@ impl World {
             self.player.defence = 0.0;
             self.autopilot_state.defence_mode = 0;
             self.log("Autopilot: defence back to 0%, the aphids are gone.".to_string());
+        }
+
+        // Toxin: weaken small neighbours that drink from your soil, but only while the stores are
+        // comfortable and the plant is growing.
+        let growing_now = self.climate.rest() == Rest::None;
+        let comfy = self.player.root_sugar > self.player.rest_need() * 1.5;
+        let target = self
+            .root_rivals
+            .iter()
+            .filter(|(_, s)| *s >= 0.15)
+            .filter_map(|(id, _)| self.rivals.iter().find(|r| r.id == *id && r.alive))
+            .find(|r| r.height < self.player.height() * 0.8);
+        if growing_now && comfy && self.autopilot_state.toxin_mode == 0 {
+            if let Some(r) = target {
+                let name = r.form_name();
+                self.player.toxin = 0.4;
+                self.autopilot_state.toxin_mode = 1;
+                self.log(format!("Autopilot: toxin 40%, a small {name} is drinking from your soil and the stores can afford it."));
+            }
+        } else if self.autopilot_state.toxin_mode == 1 && (target.is_none() || !comfy) {
+            self.player.toxin = 0.0;
+            self.autopilot_state.toxin_mode = 0;
+            self.log("Autopilot: toxin back to 0%, no small neighbour is worth it or the stores are thin.".to_string());
         }
 
         // Rest plan: before and during the rest, if the stores look thin for keeping the leaves

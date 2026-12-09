@@ -213,6 +213,10 @@ pub struct Plant {
     /// than kept in the shoots for growth. 0.5 is the usual balance.
     #[serde(default = "default_reserve")]
     pub reserve: f32,
+    /// Player setting 0..1: how much sugar the roots spend on toxins that weaken small
+    /// neighbours within reach (allelopathy). 0 by default and for older saves.
+    #[serde(default)]
+    pub toxin: f32,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -273,6 +277,7 @@ impl Plant {
             rest_plan: RestPlan::Auto,
             defence: 0.0,
             reserve: 0.5,
+            toxin: 0.0,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
