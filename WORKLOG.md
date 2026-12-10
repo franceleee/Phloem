@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): smooth ground, rocks, trunks and props (low-poly removal, stage 2)
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: get rid of the low-poly blocky models.
+- `scene::smooth(mesh, crease)`: smooth shading for the flat-shaded meshes: each vertex takes the area-weighted normal of the faces meeting at its position, creases sharper than the given angle stay sharp.
+- Ground (`ground_mesh`): colours blend from cell to cell (each corner the mean of the cells around it, a 5% stable variation) instead of one flat colour per 0.5 m cell with jittered triangles; smooth normals (50 degrees). The litter leaves on top keep their own. Map modes blend the same way.
+- Rocks: icosphere level 2 instead of 1, smoothed (70 degrees). Trunks and limbs (`Parts::tube`): twice the sides, smoothed (60 degrees) in rival_render before the bark UVs. Props: lathe solids get twice the sides and every prop mesh is smoothed (55 degrees, so blades and lids stay crisp).
+- Not changed yet (stage 3): grass and fern tufts, conifer crowns, fruit beads, palms and tree ferns.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK (frame time 50 and 57 ms, includes simulation). Looked at 13_props_close (smooth floor, rounded boulder and trunks) and 4_whole_plot (no cell grid on the ground).
+- Not checked: the Water and Nitrogen maps with blended corners (they should read as smooth gradients now), Below view walls.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): crowns of paper-leaf cards (no more faceted blobs)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: get rid of the low-poly blocky models (stage 1 of 3: leafy crowns; next smooth trunks, rocks and ground, then conifers, palms and ferns).
 - tools/make_textures.py `leaf_atlas()`: four leaf sprays cut out of the 2K specimen cards (Cariniana serrated leaves, cashew oval leaves, Brazil nut leathery leaves, Annona lanceolate leaves) by saturation (the cream paper and its drop shadows fall out), cleaned (open, close, soft edge), grey with alpha, in a 2 x 2 atlas `assets/textures/leaves.png` (1024 x 1024). Its top-left 32 px are opaque grey for geometry without UVs in the same mesh (lianas). The crown collage (crown.png) is gone.

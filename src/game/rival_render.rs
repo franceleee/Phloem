@@ -252,7 +252,7 @@ fn temperate_crowns() -> Vec<Mesh> {
 fn temperate_trunks() -> Vec<Mesh> {
     let mut v = Vec::new();
     for f in [shapes::broadleaf_trunk as fn(usize) -> Mesh, shapes::conifer_trunk, shapes::shrub_stems] {
-        v.extend((0..VARIANTS).map(|i| super::textures::planar_uvs(f(i), BARK_UV)));
+        v.extend((0..VARIANTS).map(|i| super::textures::planar_uvs(super::scene::smooth(f(i), 60.0), BARK_UV)));
     }
     v
 }
@@ -270,7 +270,7 @@ fn rainforest_crowns() -> Vec<Mesh> {
 fn rainforest_trunks() -> Vec<Mesh> {
     let mut v = Vec::new();
     for f in [shapes::buttress_trunk as fn(usize) -> Mesh, shapes::palm_trunk, shapes::fern_trunk] {
-        v.extend((0..VARIANTS).map(|i| super::textures::planar_uvs(f(i), BARK_UV)));
+        v.extend((0..VARIANTS).map(|i| super::textures::planar_uvs(super::scene::smooth(f(i), 60.0), BARK_UV)));
     }
     v
 }

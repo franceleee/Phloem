@@ -36,6 +36,8 @@ impl Parts {
 
     /// A tapered tube from a (radius ra) to b (radius rb), in bark tones with a few dark furrows.
     fn tube(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize, c: Color, seed: u32) {
+        // Twice the sides asked for, and smoothed later (see rival_render): round limbs, not prisms.
+        let sides = sides * 2;
         let axis = (b - a).normalize_or_zero();
         if axis == Vec3::ZERO {
             return;

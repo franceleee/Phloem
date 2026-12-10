@@ -134,7 +134,8 @@ impl B {
         tri(&mut self.p, &mut self.n, &mut self.c, a, b, c, ca, cb, cc);
     }
     fn mesh(self) -> Mesh {
-        build_mesh(self.p, self.n, self.c)
+        // Smooth shading on every prop; edges sharper than 55 degrees (blades, lids) stay crisp.
+        super::scene::smooth(build_mesh(self.p, self.n, self.c), 55.0)
     }
 }
 
@@ -148,6 +149,8 @@ fn ring(y: f32, r: f32, k: usize, n: usize, wob: f32, seed: u32) -> Vec3 {
 
 /// A lumpy solid of revolution: rings of (height, radius, colour), optionally closed by an apex.
 fn lathe(b: &mut B, rings: &[(f32, f32, Color)], n: usize, wob: f32, seed: u32, apex: Option<(f32, Color)>, off: Vec3) {
+    // Twice the sides asked for, smoothed in `B::mesh`: rounded, not faceted.
+    let n = n * 2;
     let col = |c: Color, k: usize, j: usize| lin(shade(c, 0.9 + hash01((k % n) as u32 * 7 + j as u32 + seed * 13, 5) * 0.2));
     for j in 0..rings.len() - 1 {
         let (y0, r0, c0) = rings[j];

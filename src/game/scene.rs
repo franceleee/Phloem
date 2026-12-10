@@ -65,6 +65,35 @@ pub fn build_mesh(mut pos: Vec<[f32; 3]>, mut nor: Vec<[f32; 3]>, mut col: Vec<[
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
 }
 
+/// Smooth shading for a flat-shaded mesh (three vertices per triangle): each vertex takes the
+/// area-weighted average normal of the faces meeting at its position, except across creases
+/// sharper than `crease_deg`, which stay sharp. Positions and colours are untouched.
+pub fn smooth(mut mesh: Mesh, crease_deg: f32) -> Mesh {
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return mesh };
+    let ps: Vec<Vec3> = ps.iter().map(|p| Vec3::from_array(*p)).collect();
+    let mut face = vec![Vec3::Y; ps.len()];
+    for t in 0..ps.len() / 3 {
+        let n = (ps[t * 3 + 1] - ps[t * 3]).cross(ps[t * 3 + 2] - ps[t * 3]);
+        face[t * 3..t * 3 + 3].fill(n);
+    }
+    let key = |p: Vec3| ((p.x * 1e4).round() as i64, (p.y * 1e4).round() as i64, (p.z * 1e4).round() as i64);
+    let mut groups: std::collections::HashMap<(i64, i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    for (i, p) in ps.iter().enumerate() {
+        groups.entry(key(*p)).or_default().push(i);
+    }
+    let cos_crease = crease_deg.to_radians().cos();
+    let mut out = vec![[0.0f32, 1.0, 0.0]; ps.len()];
+    for g in groups.values() {
+        for &i in g {
+            let ni = face[i].normalize_or_zero();
+            let sum: Vec3 = g.iter().map(|&j| face[j]).filter(|nj| ni.dot(nj.normalize_or_zero()) >= cos_crease).sum();
+            out[i] = sum.normalize_or(ni).to_array();
+        }
+    }
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, out);
+    mesh
+}
+
 pub fn lin(c: Color) -> [f32; 4] {
     c.to_linear().to_f32_array()
 }
@@ -382,7 +411,7 @@ fn corner_height(sim: &Sim, cx: usize, cz: usize) -> f32 {
 
 /// A low, faceted boulder: an icosphere with its corners pushed in and out, light top faces, darker sides.
 fn rock_mesh() -> Mesh {
-    let ico = Sphere::new(1.0).mesh().ico(1).expect("icosphere");
+    let ico = Sphere::new(1.0).mesh().ico(2).expect("icosphere");
     let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = ico.attribute(Mesh::ATTRIBUTE_POSITION) else {
         return build_mesh(Vec::new(), Vec::new(), Vec::new());
     };
@@ -405,7 +434,8 @@ fn rock_mesh() -> Mesh {
         let cl = lin(shade(base, 0.92 + hash01(f as u32, 3) * 0.14));
         tri(&mut pos, &mut nor, &mut col, a, b, c, cl, cl, cl);
     }
-    build_mesh(pos, nor, col)
+    // A worn, rounded stone rather than a cut gem.
+    smooth(build_mesh(pos, nor, col), 70.0)
 }
 
 fn season_grass(sim: &Sim) -> Color {
@@ -489,6 +519,8 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
     // Where plants actually dropped their leaves and wood (the soil's organic matter), more litter lies.
     let mean_org = (s.organic.iter().sum::<f32>() / s.organic.len().max(1) as f32).max(1e-3);
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+    // Each kept cell and its colour; the mesh is built after all are known (corners blend them).
+    let mut cells: Vec<(usize, usize, usize, Color)> = Vec::new();
     for z in 0..s.nz {
         for x in 0..s.nx {
             let i = s.idx(x, z);
@@ -519,23 +551,56 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
                 let open = sim.0.ground_light[i].clamp(0.0, 1.0);
                 base = mix(base, pal::SNOW_GROUND, (snow * (0.55 + 0.45 * open) * 1.3).min(0.95));
             }
-            // Each triangle a touch lighter or darker: the faceted low-poly look.
-            let jit = if mode == MapMode::Normal { 0.06 } else { 0.0 };
-            let c = lin(shade(base, 1.0 - jit * 0.5 + hash01(i as u32, 1) * jit));
-            let c2 = lin(shade(base, 1.0 - jit * 0.5 + hash01(i as u32, 2) * jit));
+            cells.push((x, z, i, base));
+        }
+    }
+    // Colours blend from cell to cell: each corner takes the mean of the cells around it (with a
+    // little stable variation in the normal view), so the floor reads as one painted surface,
+    // not a grid of flat tiles.
+    let (cx, cz) = (s.nx + 1, s.nz + 1);
+    let mut acc = vec![(Vec3::ZERO, 0.0f32); cx * cz];
+    for &(x, z, _, base) in &cells {
+        let l = base.to_linear();
+        let v = Vec3::new(l.red, l.green, l.blue);
+        for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let a = &mut acc[(z + dz) * cx + x + dx];
+            a.0 += v;
+            a.1 += 1.0;
+        }
+    }
+    let jit = if mode == MapMode::Normal { 0.05 } else { 0.0 };
+    let corner = |x: usize, z: usize| -> [f32; 4] {
+        let (v, n) = acc[z * cx + x];
+        let v = v / n.max(1.0) * (1.0 - jit * 0.5 + hash01((z * cx + x) as u32, 1) * jit);
+        [v.x, v.y, v.z, 1.0]
+    };
+    for &(x, z, _, _) in &cells {
+        let x0 = x as f32 * CELL - half;
+        let z0 = z as f32 * CELL - half;
+        let p00 = Vec3::new(x0, corner_height(sim, x, z), z0);
+        let p10 = Vec3::new(x0 + CELL, corner_height(sim, x + 1, z), z0);
+        let p01 = Vec3::new(x0, corner_height(sim, x, z + 1), z0 + CELL);
+        let p11 = Vec3::new(x0 + CELL, corner_height(sim, x + 1, z + 1), z0 + CELL);
+        let (c00, c10, c01, c11) = (corner(x, z), corner(x + 1, z), corner(x, z + 1), corner(x + 1, z + 1));
+        tri(&mut pos, &mut nor, &mut col, p00, p01, p11, c00, c01, c11);
+        tri(&mut pos, &mut nor, &mut col, p00, p11, p10, c00, c11, c10);
+    }
+    let ground_verts = pos.len();
+    for &(x, z, i, _) in &cells {
+        if mode == MapMode::Normal && !s.rock[i] && snow < 0.5 {
             let x0 = x as f32 * CELL - half;
             let z0 = z as f32 * CELL - half;
             let p00 = Vec3::new(x0, corner_height(sim, x, z), z0);
             let p10 = Vec3::new(x0 + CELL, corner_height(sim, x + 1, z), z0);
             let p01 = Vec3::new(x0, corner_height(sim, x, z + 1), z0 + CELL);
             let p11 = Vec3::new(x0 + CELL, corner_height(sim, x + 1, z + 1), z0 + CELL);
-            tri(&mut pos, &mut nor, &mut col, p00, p01, p11, c, c, c);
-            tri(&mut pos, &mut nor, &mut col, p00, p11, p10, c2, c2, c2);
-            if mode == MapMode::Normal && !s.rock[i] && snow < 0.5 {
-                litter(&mut pos, &mut nor, &mut col, i, [p00, p10, p01, p11], litter_amount(sim, i, fall, mean_org));
-            }
+            litter(&mut pos, &mut nor, &mut col, i, [p00, p10, p01, p11], litter_amount(sim, i, fall, mean_org));
         }
     }
+    // Smooth shading over the rolling floor (the litter keeps its own flat leaves).
+    let mesh = smooth(build_mesh(pos[..ground_verts].to_vec(), nor[..ground_verts].to_vec(), col[..ground_verts].to_vec()), 50.0);
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(ground_nor)) = mesh.attribute(Mesh::ATTRIBUTE_NORMAL) else { return build_mesh(pos, nor, col) };
+    nor[..ground_verts].copy_from_slice(ground_nor);
     build_mesh(pos, nor, col)
 }
 
