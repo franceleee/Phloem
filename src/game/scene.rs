@@ -637,7 +637,12 @@ fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
                 let bot_a = flat_a + wave(ax, az, l);
                 let bot_b = flat_b + wave(bx, bz, l);
                 let seg = (k as u32) * 8 + l as u32;
-                let c = shade(strata[l], 0.95 + hash01(seg, 5) * 0.1);
+                // Damp layers read darker: the wall shows the real water held in this cell's layer.
+                let wet = {
+                    let i = s.idx(acx.min(GRID - 1), acz.min(GRID - 1));
+                    if s.capacity[i][l] > 0.0 { (s.water[i][l] / s.capacity[i][l]).clamp(0.0, 1.0) } else { 0.0 }
+                };
+                let c = shade(strata[l], (0.95 + hash01(seg, 5) * 0.1) * (1.1 - 0.3 * wet));
                 let ct = lin(shade(c, 1.04));
                 let cb = lin(shade(c, 0.88));
                 let a0 = Vec3::new(ax, top_a, az);
@@ -656,7 +661,6 @@ fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
             }
         }
     }
-    let _ = s;
     build_mesh(pos, nor, col)
 }
 
@@ -861,7 +865,8 @@ fn update_ground(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut look: Loca
     if let Some(mut m) = meshes.get_mut(&state.handle) {
         *m = ground_mesh(&sim, *mode, &cut, if rf { 0.0 } else { snow.0 }, rf);
     }
-    if cut_changed {
+    // Walls follow the soil water, so they are rebuilt with the ground (once per simulated day).
+    if cut_changed || new_day || ticked.0 {
         if let Some(mut m) = meshes.get_mut(&state.walls) {
             *m = walls_mesh(&sim, &cut);
         }

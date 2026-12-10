@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): soil walls show water
+Shell: Git Bash through Claude Code on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, 4 jobs). Franz: keep going with the art assets.
+- **Soil strata wetness** (`scene.rs`, backlog 7): each layer on the cut-away walls is darkened by its real water share (`Soil.water / capacity` of the edge cell). Walls are rebuilt with the ground once per simulated day. Guide: Below entry and What's new 0.0.20.
+- Build note: a first build in this session used the default CARGO_HOME by mistake (shell syntax) and a second used the E: one; both recompiled Bevy (about 25 minutes each). Now set with the shell's env option.
+### Checked
+- `cargo build`: OK. `cargo test --lib`: 81 passed. Woodland smoke `--shots`: SMOKE OK. 3b_below_ground looked at: layers differ in darkness. Not checked: rainforest walls, long runs.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): art pass: ground props, seedlings, sway, moss, pale crowns, toxin ring
 Shell: PowerShell through Claude Code on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, 4 jobs; the first build of the session recompiled all of Bevy, about 25 minutes). Franz: continue the art assets, a substantial amount.
 - **Ground props** (new `src/game/props.rs`, colours added to palette.rs): 11 new meshes placed from the soil once per world, both biomes' sets spawned and the wrong biome's scaled to nothing (so the Gaea Rainforest switch changes them at once). Woodland: stump, pebble heap, mossy boulder (also on rocks in both biomes), anthill, seed-head grass (sways with the tufts), clover patch. Rainforest: bromeliad, giant heart leaf, pitcher plants, termite mound, buttress root ridge.
