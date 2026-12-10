@@ -905,20 +905,24 @@ fn tint_ground_cover(
     cover: Option<Res<GroundCover>>,
     decor: Option<Res<DecorAssets>>,
     gaea: Res<super::gaea::GaeaView>,
-    mut look: Local<bool>,
+    paper: Res<super::paper::PaperLook>,
+    mut look: Local<(bool, bool)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut first: Local<bool>,
 ) {
     let Some(cover) = cover else { return };
     let rf = gaea.rainforest;
-    let look_changed = rf != *look;
+    // The paper look keeps the cut-out grass and ferns in the rainforest too (the 3D leaf tufts
+    // read as dark blots among the paper plants).
+    let paper_rf = rf && paper.0;
+    let look_changed = (rf, paper_rf) != *look;
     if look_changed {
         // Grass blades become small broad-leaved ground cover; ferns stay ferns.
-        *look = rf;
+        *look = (rf, paper_rf);
         if let Some(d) = &decor {
             if let Some(mut m) = meshes.get_mut(&d.blade) {
-                *m = if rf { super::rainforest::ground_leaf_tuft() } else { tuft_mesh(false) };
+                *m = if rf && !paper_rf { super::rainforest::ground_leaf_tuft() } else { tuft_mesh(false) };
             }
         }
     }
@@ -926,7 +930,7 @@ fn tint_ground_cover(
         return;
     }
     *first = true;
-    let (tones, grass, k_mix) = if rf { (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2) } else { (pal::TUFTS, season_grass(&sim), 0.55) };
+    let (tones, grass, k_mix) = if paper_rf { (pal::TUFTS, pal::FOREST_FLOOR, 0.3) } else if rf { (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2) } else { (pal::TUFTS, season_grass(&sim), 0.55) };
     let dry = if rf { rf_dry_look(&sim) * 0.9 } else { 0.0 };
     for (k, h) in cover.mats.iter().enumerate() {
         if let Some(mut m) = mats.get_mut(h) {

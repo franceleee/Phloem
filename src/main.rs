@@ -81,6 +81,7 @@ fn main() {
                 i += 1;
             }
             "--autopilot" => autopilot = true,
+            "--classic" => phloem::game::paper::start_classic(),
             "--seed" => {
                 seed = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(0);
                 i += 1;
@@ -92,6 +93,7 @@ fn main() {
                 println!("  --saves DIR    with --smoke-test: save there on exit; if a game is there, continue it first");
                 println!("  --sim-days N   run the simulation only (no window) for N days and print a summary");
                 println!("  --autopilot    with --sim-days: the autopilot makes the player's choices");
+                println!("  --classic      draw the rainforest neighbours in 3D instead of the paper look");
                 return;
             }
             other => {

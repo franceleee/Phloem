@@ -13,7 +13,9 @@ pub struct RivalRenderPlugin;
 
 impl Plugin for RivalRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_rival_assets).add_systems(Update, (regen_rivals, sync_rivals.after(regen_rivals), cutaway.after(sync_rivals), sway_crowns));
+        // Paused while the paper look draws the neighbours instead (see paper.rs).
+        let classic = || not(super::paper::paper_active);
+        app.add_systems(Startup, setup_rival_assets).add_systems(Update, (regen_rivals, sync_rivals.after(regen_rivals).run_if(classic()), cutaway.after(sync_rivals).run_if(classic()), sway_crowns.run_if(classic())));
     }
 }
 

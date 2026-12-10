@@ -48,7 +48,7 @@ pub const EVENTS: [(HazardKind, &str); 9] = [
 ];
 
 /// Switch names and tooltips, by index (GaeaToggle).
-const SWITCHES: [(&str, &str); 7] = [
+const SWITCHES: [(&str, &str); 8] = [
     ("Weather events", "Dry spells, heat waves, late frosts, storms and soaking rain. Off: none are forecast, and a running one ends."),
     ("Pests", "Aphids and snails. Off: none come, and a running visit ends."),
     ("Rivals", "The other plants grow, compete, seed and die. Off: they stand still as they are."),
@@ -56,9 +56,10 @@ const SWITCHES: [(&str, &str); 7] = [
     ("Always noon", "The sun stays at noon, for looking at things. The simulation is not changed."),
     ("Light grid", "Draws the shared light grid: each cell holding leaves, dark purple for deep shade to yellow for full sun."),
     ("Rainforest", "Turns this game into a rainforest game: from tomorrow the climate (warm, a wet and a dry season), the events and how the soil weathers are the rainforest's, and it is drawn with the rainforest art. The plants and soil layers already there stay. Off: back to the woodland. Saved with the game."),
+    ("Paper look", "Rainforest only, a prototype: the neighbouring plants are paper cut-outs from the botanical cards, each species growing through its own life stages. Off: the 3D plants."),
 ];
 
-fn switch(sim: &Sim, view: &GaeaView, i: usize) -> bool {
+fn switch(sim: &Sim, view: &GaeaView, paper: &super::paper::PaperLook, i: usize) -> bool {
     let g = &sim.0.gaea;
     match i {
         0 => g.weather_events,
@@ -67,6 +68,7 @@ fn switch(sim: &Sim, view: &GaeaView, i: usize) -> bool {
         3 => g.seasons,
         4 => view.noon,
         5 => view.light_grid,
+        7 => paper.0,
         _ => sim.0.biome() == Biome::Rainforest,
     }
 }
@@ -79,7 +81,7 @@ fn follow_biome(sim: Res<Sim>, mut view: ResMut<GaeaView>) {
     }
 }
 
-fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut view: ResMut<GaeaView>, mut sim: ResMut<Sim>) {
+fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut view: ResMut<GaeaView>, mut sim: ResMut<Sim>, mut paper: ResMut<super::paper::PaperLook>) {
     let mut toggle = *phase == Phase::Playing && keys.just_pressed(KeyCode::F2);
     for Pressed(a) in pressed.read() {
         match *a {
@@ -95,6 +97,10 @@ fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: M
                     5 => {
                         view.light_grid = !view.light_grid;
                         view.grid_stale = true;
+                    }
+                    7 => {
+                        paper.0 = !paper.0;
+                        view.dirty = true;
                     }
                     _ => {
                         let to = if sim.0.biome() == Biome::Rainforest { Biome::Woodland } else { Biome::Rainforest };
@@ -181,10 +187,10 @@ fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<E
         });
 }
 
-fn gaea_looks(sim: Res<Sim>, view: Res<GaeaView>, mut q: Query<&mut Btn>) {
+fn gaea_looks(sim: Res<Sim>, view: Res<GaeaView>, paper: Res<super::paper::PaperLook>, mut q: Query<&mut Btn>) {
     for mut b in &mut q {
         let on = match b.action {
-            Action::GaeaToggle(i) => switch(&sim, &view, i),
+            Action::GaeaToggle(i) => switch(&sim, &view, &paper, i),
             Action::Gaea => view.open,
             _ => continue,
         };
