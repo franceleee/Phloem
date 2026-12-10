@@ -363,6 +363,7 @@ fn sync_rivals(
     gaea: Res<super::gaea::GaeaView>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut look: Local<bool>,
+    mut nipped: Local<Option<u32>>,
 ) {
     // Redraw whenever the simulated day moved on (by the clock or otherwise) or a world loaded.
     let day = sim.0.climate.day;
@@ -389,6 +390,15 @@ fn sync_rivals(
     // crowns colour in autumn and stand bare in winter; evergreen ones only darken a little.
     let c = &w.climate;
     let t = c.season_progress();
+    // A frost that nips young leaves (the night low the rivals' own leaf loss reacts to) leaves
+    // growing crowns browned for about two weeks.
+    if matches!(c.season(), Season::Spring | Season::Summer) && c.temp_min < -2.5 && !rf {
+        *nipped = Some(day);
+    }
+    let scar = match *nipped {
+        Some(d) if day >= d && day - d < 14 => 0.5 * (1.0 - (day - d) as f32 / 14.0),
+        _ => 0.0,
+    };
     for d in 0..2 {
         for h in 0..HUES {
             for hl in 0..HEALTH {
@@ -415,6 +425,9 @@ fn sync_rivals(
                     Season::Spring => mix(col, Color::srgb(0.55, 0.75, 0.30), (1.0 - t) * 0.25),
                     Season::Summer => col,
                 };
+                if deciduous && scar > 0.0 {
+                    col = mix(col, pal::LEAF_DEAD, scar);
+                }
                 if let Some(mut m) = materials.get_mut(&assets.crown_mats[(d * HUES + h) * HEALTH + hl]) {
                     m.base_color = col;
                 }
