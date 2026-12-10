@@ -38,6 +38,8 @@ const PITCHER_FORMS: usize = 4;
 #[derive(Resource)]
 struct PropAssets {
     mat: Handle<StandardMaterial>,
+    stone_mat: Handle<StandardMaterial>,
+    bark_mat: Handle<StandardMaterial>,
     stump: Handle<Mesh>,
     pebbles: Handle<Mesh>,
     boulder: Handle<Mesh>,
@@ -61,22 +63,26 @@ struct PropAssets {
 
 fn setup_props(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut add = |m: Mesh| meshes.add(m);
+    let stone_tex = super::textures::load(&mut images, "lichen", super::textures::LICHEN);
+    let bark_tex = super::textures::load(&mut images, "bark", super::textures::BARK);
     let a = PropAssets {
-        // Leaves on props wear the veined leaf from the atlas; other props have no texture
-        // coordinates and keep their plain colours.
+        // Leaves on props wear the veined leaf from the atlas; stone/earth props wear lichen grain
+        // and woody props wear furrowed bark so they blend with the paper trees.
         mat: materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: super::textures::load(&mut images, "leaves", super::textures::LEAVES), perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }),
-        stump: add(stump_mesh()),
-        pebbles: add(pebbles_mesh()),
-        boulder: add(boulder_mesh()),
-        anthill: add(anthill_mesh()),
+        stone_mat: materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: stone_tex, perceptual_roughness: 1.0, ..default() }),
+        bark_mat: materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: bark_tex, perceptual_roughness: 0.95, ..default() }),
+        stump: add(super::textures::planar_uvs(stump_mesh(), 2.2)),
+        pebbles: add(super::textures::planar_uvs(pebbles_mesh(), 2.2)),
+        boulder: add(super::textures::planar_uvs(boulder_mesh(), 1.8)),
+        anthill: add(super::textures::planar_uvs(anthill_mesh(), 2.2)),
         seed_grass: add(seed_grass_mesh()),
         clover: add(clover_mesh()),
         bromeliad: add(bromeliad_mesh()),
         aroids: (0..AROID_FORMS).map(|v| add(aroid_mesh(v))).collect(),
         pitchers: (0..PITCHER_FORMS).map(|v| add(pitcher_mesh(v))).collect(),
-        termite: add(termite_mesh()),
-        ridge: add(ridge_mesh()),
-        branch: add(branch_mesh()),
+        termite: add(super::textures::planar_uvs(termite_mesh(), 2.4)),
+        ridge: add(super::textures::planar_uvs(ridge_mesh(), 2.4)),
+        branch: add(super::textures::planar_uvs(branch_mesh(), 2.4)),
         thistle: add(thistle_mesh()),
         toadstools: add(toadstools_mesh()),
         fiddleheads: add(fiddleheads_mesh()),
@@ -837,12 +843,12 @@ fn liana_mesh() -> Mesh {
 // ---------------------------------------------------------------- placement
 
 #[allow(clippy::too_many_arguments)]
-fn put(commands: &mut Commands, a: &PropAssets, mesh: &Handle<Mesh>, p: Vec3, scale: Vec3, yaw: f32, only: Option<bool>, shadow: bool, sway: bool) {
+fn put(commands: &mut Commands, mat: &Handle<StandardMaterial>, mesh: &Handle<Mesh>, p: Vec3, scale: Vec3, yaw: f32, only: Option<bool>, shadow: bool, sway: bool) {
     let mut e = commands.spawn((
         Decor(Vec3::new(p.x, 0.0, p.z)),
         Prop { only, scale },
         Mesh3d(mesh.clone()),
-        MeshMaterial3d(a.mat.clone()),
+        MeshMaterial3d(mat.clone()),
         Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(yaw)),
     ));
     if !shadow {
@@ -878,12 +884,12 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
                 if rng.random::<f32>() < 0.3 {
                     let s = rng.random_range(0.2..0.4);
                     let (p, y) = (spot(&mut rng, 0.12), yaw(&mut rng));
-                    put(&mut commands, &a, &a.boulder, p, Vec3::new(s, s * 0.7, s), y, None, true, false);
+                    put(&mut commands, &a.stone_mat, &a.boulder, p, Vec3::new(s, s * 0.7, s), y, None, true, false);
                 }
                 if rng.random::<f32>() < 0.5 {
                     let s = rng.random_range(0.15..0.3);
                     let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                    put(&mut commands, &a, &a.pebbles, p, Vec3::splat(s), y, None, false, false);
+                    put(&mut commands, &a.stone_mat, &a.pebbles, p, Vec3::splat(s), y, None, false, false);
                 }
                 continue;
             }
@@ -894,62 +900,62 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
             if near2 > 1.2 * 1.2 && rng.random::<f32>() < 0.012 {
                 let s = rng.random_range(0.1..0.2);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.stump, p, Vec3::new(s, s * rng.random_range(0.7..1.3), s), y, Some(false), true, false);
+                put(&mut commands, &a.bark_mat, &a.stump, p, Vec3::new(s, s * rng.random_range(0.7..1.3), s), y, Some(false), true, false);
             }
             if light > 0.6 && moist < 28.0 && rng.random::<f32>() < 0.02 {
                 let s = rng.random_range(0.08..0.15);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.anthill, p, Vec3::new(s, s, s), y, Some(false), false, false);
+                put(&mut commands, &a.stone_mat, &a.anthill, p, Vec3::new(s, s, s), y, Some(false), false, false);
             }
             if rng.random::<f32>() < 0.03 {
                 let s = rng.random_range(0.12..0.25);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.pebbles, p, Vec3::splat(s), y, Some(false), false, false);
+                put(&mut commands, &a.stone_mat, &a.pebbles, p, Vec3::splat(s), y, Some(false), false, false);
             }
             if light > 0.5 && rng.random::<f32>() < 0.1 {
                 for _ in 0..rng.random_range(1..4) {
                     let s = rng.random_range(0.22..0.4);
                     let (p, y) = (spot(&mut rng, 0.22), yaw(&mut rng));
-                    put(&mut commands, &a, &a.seed_grass, p, Vec3::splat(s), y, Some(false), false, true);
+                    put(&mut commands, &a.mat, &a.seed_grass, p, Vec3::splat(s), y, Some(false), false, true);
                 }
             }
             if moist > 20.0 && rng.random::<f32>() < 0.1 {
                 let s = rng.random_range(0.12..0.2);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.clover, p, Vec3::splat(s), y, Some(false), false, false);
+                put(&mut commands, &a.mat, &a.clover, p, Vec3::splat(s), y, Some(false), false, false);
             }
             if rng.random::<f32>() < 0.02 {
                 let (s, p, y) = (rng.random_range(0.5..1.0), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.branch, p, Vec3::splat(s), y, Some(false), false, false);
+                put(&mut commands, &a.bark_mat, &a.branch, p, Vec3::splat(s), y, Some(false), false, false);
             }
             if light > 0.5 && rng.random::<f32>() < 0.025 {
                 let (s, p, y) = (rng.random_range(0.25..0.45), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.thistle, p, Vec3::splat(s), y, Some(false), false, true);
+                put(&mut commands, &a.mat, &a.thistle, p, Vec3::splat(s), y, Some(false), false, true);
             }
             if moist > 24.0 && light < 0.7 && rng.random::<f32>() < 0.012 {
                 let (s, p, y) = (rng.random_range(0.2..0.32), spot(&mut rng, 0.1), yaw(&mut rng));
-                put(&mut commands, &a, &a.toadstools, p, Vec3::splat(s), y, Some(false), false, false);
+                put(&mut commands, &a.mat, &a.toadstools, p, Vec3::splat(s), y, Some(false), false, false);
             }
             if moist > 24.0 && rng.random::<f32>() < 0.04 {
                 let (s, p, y) = (rng.random_range(0.25..0.4), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.fiddleheads, p, Vec3::splat(s), y, Some(false), false, true);
+                put(&mut commands, &a.mat, &a.fiddleheads, p, Vec3::splat(s), y, Some(false), false, true);
             }
             if light < 0.6 && rng.random::<f32>() < 0.004 {
                 let s = rng.random_range(0.2..0.35);
                 let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                put(&mut commands, &a, &a.boulder, p, Vec3::new(s, s * 0.7, s), y, Some(false), true, false);
+                put(&mut commands, &a.stone_mat, &a.boulder, p, Vec3::new(s, s * 0.7, s), y, Some(false), true, false);
             }
             // Rainforest.
             if light < 0.7 && rng.random::<f32>() < 0.07 {
                 let s = rng.random_range(0.14..0.28);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.bromeliad, p, Vec3::splat(s), y, Some(true), false, true);
+                put(&mut commands, &a.mat, &a.bromeliad, p, Vec3::splat(s), y, Some(true), false, true);
             }
             if moist > 20.0 && rng.random::<f32>() < 0.07 {
                 let s = rng.random_range(0.22..0.42);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
                 let v = rng.random_range(0..AROID_FORMS);
-                put(&mut commands, &a, &a.aroids[v], p, Vec3::splat(s), y, Some(true), false, true);
+                put(&mut commands, &a.mat, &a.aroids[v], p, Vec3::splat(s), y, Some(true), false, true);
             }
             if moist > 26.0 && rng.random::<f32>() < 0.04 {
                 // One form per patch, as a real clump would be.
@@ -957,31 +963,31 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
                 for _ in 0..rng.random_range(1..4) {
                     let s = rng.random_range(0.15..0.26);
                     let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                    put(&mut commands, &a, &a.pitchers[v], p, Vec3::splat(s), y, Some(true), false, false);
+                    put(&mut commands, &a.mat, &a.pitchers[v], p, Vec3::splat(s), y, Some(true), false, false);
                 }
             }
             if near2 > 1.2 * 1.2 && rng.random::<f32>() < 0.008 {
                 let s = rng.random_range(0.15..0.28);
                 let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                put(&mut commands, &a, &a.termite, p, Vec3::splat(s), y, Some(true), true, false);
+                put(&mut commands, &a.bark_mat, &a.termite, p, Vec3::splat(s), y, Some(true), true, false);
             }
             if light < 0.7 && rng.random::<f32>() < 0.03 {
                 let (s, p, y) = (rng.random_range(0.2..0.35), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.orchid, p, Vec3::splat(s), y, Some(true), false, true);
+                put(&mut commands, &a.mat, &a.orchid, p, Vec3::splat(s), y, Some(true), false, true);
             }
             if rng.random::<f32>() < 0.03 {
                 let (s, p, y) = (rng.random_range(0.5..0.9), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.frond, p, Vec3::splat(s), y, Some(true), false, false);
+                put(&mut commands, &a.mat, &a.frond, p, Vec3::splat(s), y, Some(true), false, false);
             }
             if rng.random::<f32>() < 0.012 {
                 let (s, p, y) = (rng.random_range(0.4..0.7), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.liana, p, Vec3::splat(s), y, Some(true), false, false);
+                put(&mut commands, &a.mat, &a.liana, p, Vec3::splat(s), y, Some(true), false, false);
             }
             if light < 0.7 && rng.random::<f32>() < 0.03 {
                 let len = rng.random_range(0.5..1.2);
                 let hs = rng.random_range(0.12..0.2);
                 let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                put(&mut commands, &a, &a.ridge, p, Vec3::new(len, hs * 2.0, hs * 2.0), y, Some(true), true, false);
+                put(&mut commands, &a.bark_mat, &a.ridge, p, Vec3::new(len, hs * 2.0, hs * 2.0), y, Some(true), true, false);
             }
         }
     }
@@ -1005,7 +1011,7 @@ fn showcase(mut commands: Commands, sc: Option<Res<PropShowcase>>, sim: Res<Sim>
         let ang = i as f32 / n as f32 * TAU;
         let (x, z) = (o.x + ang.cos() * 1.0, o.z + ang.sin() * 1.0);
         let p = Vec3::new(x, sim.0.soil.ground_height(x, z), z);
-        put(&mut commands, &a, m, p, Vec3::splat(s), ang, Some(true), false, false);
+        put(&mut commands, &a.mat, m, p, Vec3::splat(s), ang, Some(true), false, false);
     }
 }
 

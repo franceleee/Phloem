@@ -68,6 +68,17 @@ pub const SKY_NIGHT: Color = Color::srgb(0.07, 0.09, 0.18);
 /// Hazy sky of a heat wave.
 pub const SKY_HAZE: Color = Color::srgb(0.86, 0.84, 0.74);
 pub const SKY_OVERCAST: Color = Color::srgb(0.72, 0.74, 0.76);
+/// Warm botanical-plate paper backdrop (matches the handmade cream paper of Franz's Flow cards).
+pub const PAPER_DAY: Color = Color::srgb(0.93, 0.90, 0.82);
+pub const PAPER_DUSK: Color = Color::srgb(0.92, 0.78, 0.63);
+pub const PAPER_NIGHT: Color = Color::srgb(0.11, 0.13, 0.21);
+pub const PAPER_HAZE: Color = Color::srgb(0.94, 0.88, 0.76);
+pub const PAPER_OVERCAST: Color = Color::srgb(0.86, 0.84, 0.78);
+/// Soft, warm-sage ground cover tones for the paper diorama (avoids harsh dark silhouettes).
+pub const PAPER_RF_TUFTS: [Color; 4] = [Color::srgb(0.42, 0.56, 0.34), Color::srgb(0.50, 0.62, 0.36), Color::srgb(0.38, 0.52, 0.38), Color::srgb(0.54, 0.60, 0.34)];
+pub const PAPER_RF_DRY_TUFTS: Color = Color::srgb(0.68, 0.62, 0.42);
+/// Tea-water / mossy rainforest pool for the paper diorama (replaces glossy blue puddles).
+pub const PAPER_PUDDLE: Color = Color::srgb(0.30, 0.35, 0.28);
 
 // Small things in the air
 pub const POLLEN: Color = Color::srgb(1.0, 0.92, 0.55);

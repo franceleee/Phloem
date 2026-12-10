@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Gemini], branch 0.0.21 (version 0.0.21): paper-diorama backdrop, floor, tufts, puddles and textured props
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_BUILD_JOBS=4`). Franz: focus on art style first — implement warm botanical-plate backdrop and unify ground, tufts, rocks, logs, puddles and mounds.
+- **Warm botanical-plate backdrop** (`palette.rs`, `scene.rs`): added handmade-paper backdrop tones (`PAPER_DAY`, `PAPER_DUSK`, `PAPER_NIGHT`, `PAPER_HAZE`, `PAPER_OVERCAST`) matching Franz's Flow cards; `update_sun` switches to them and warms daytime ambient fill whenever `PaperLook` is active in the rainforest (Woodland and `--classic` keep the blue sky).
+- **Moss-and-litter paper floor** (`tools/make_textures.py`, `assets/textures/paper_floor.png`, `textures.rs`, `scene.rs`): generated a seamless 768x768 moss mat layered with scattered cut-paper leaves and soft drop shadows; embedded as `PAPER_FLOOR` and swapped onto the ground material in the rainforest paper look (Water/Nitrogen/Light maps stay plain).
+- **Softer tufts & tea-water pools** (`palette.rs`, `scene.rs`): in the rainforest paper look, ground-cover tufts switch to `unlit: true` with warmer sage/olive/dry tones (`PAPER_RF_TUFTS`, `PAPER_RF_DRY_TUFTS`) tinted by daylight in `update_sun`, eliminating harsh SSAO blackening between crossed cards. Puddles switch to a muted, darker tea-water look (`PAPER_PUDDLE`, higher roughness, lower reflectance).
+- **Textured rocks, logs & props** (`scene.rs`, `props.rs`): added `planar_uvs` and shared painted `LICHEN` / `BARK` materials to rocks, fallen logs, boulders, pebbles, anthills, stumps, branches, termite mounds and root ridges so they stop reading as untextured clay beside the paper trees.
+- **Guide** (`guide_text.rs`): updated the 0.0.21 What's new line (kept under the 400-word limit).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 84 passed, 0 failed (includes `PAPER_FLOOR` mipmap test and Guide word-limit checks).
+- Rainforest smoke `--shots workspace\paper_rf_v2`: SMOKE OK (exit 0); inspected `rf2_wet_season`, `rf3_dry_season`, `rf6_wet_season_plot`, `rf7_light_map`, `rf9_props_close` — warm cream-paper plate, soft sage tufts, moss-and-litter floor, muted pools, textured rocks/mounds, and crisp Light map confirmed.
+- Rainforest `--saves workspace\saves-paper-v2` twice in a row: SMOKE OK both (exit 0).
+- Woodland smoke `--shots workspace\paper_wl_v2`: SMOKE OK (exit 0).
+- Not checked: live interactive camera rotation, night shots in paper mode, frame time on a GTX 1080.
+
 ## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): shoebox-diorama prototype: paper plants from the life-stage cards
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: the 3D look is dated; go with the shoebox diorama (paper cut-outs from his botanical cards), more intimate and lush, keeping the 4X plans. New branch 0.0.21 from 0.0.17.
 - tools/make_paper.py: cuts Franz's life-stage cards (workspace\\flow assets 2k) into paper plants: finds the plants standing left to right on each card (a band every plant crosses, tighter gaps where crowns touch), each plant's full height (pieces joined only when plant-coloured, so card titles and labels stay out), cuts it off the cream paper by colour (green leaves, coloured bark and fruit, dark wood), keeps full colour with a soft edge, and lays the last four stages (seedling, sapling, juvenile, mature) in a 2048 x 512 strip per species in assets/paper/. Writes src/game/paper_cards.rs. 23 species: rubber tree, Brazil nut, cannonball tree, mango, hog plum, giant mahang, jequitiba-rosa, monkey pot (trees); walking, acai, Licuala, royal and moriche palms; coffee, quina (shrubs); giant taro, Alocasia amazonica, Caladium, Calathea, Philodendron gloriosum, Anthurium regale, urn bromeliad, giant arum (herbs). Skipped: Ceara rubber (its stages stand too close to separate). The giant mahang's pole stage (near-white stem) reuses its sapling.

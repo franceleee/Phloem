@@ -86,6 +86,70 @@ def moss_and_lichen():
     panel("Rainforest_lichens_and_mosses", "2d225671", (2095, 570, 2395, 970), (768, 1024), 0.93, 0.08, "floor.png")
 
 
+def paper_floor():
+    """Richer moss-and-litter collage for the paper-diorama floor: seamless moss mat layered with
+    subtle cut-paper leaves and soft drop shadows, tinted warm-neutral so the ground's season and
+    moisture colours stay in charge."""
+    random.seed(11)
+    size = 768
+    # Base: cushion moss panel, richer contrast than the classic floor grain.
+    im = crop_display(card("Rainforest_lichens_and_mosses", "2d225671", CARDS_2K), (2095, 570, 2395, 970)).resize((size, size), Image.LANCZOS)
+    base_rgb = seamless(np.asarray(im, dtype=np.float32) / 255)
+    base_grey = to_grey(base_rgb, 0.88, 0.12)
+    # Give a subtle warm paper-collage tint (keeps greens and dry browns natural).
+    warm = base_grey * np.array([1.02, 1.00, 0.94], dtype=np.float32)
+    tile = Image.fromarray((np.clip(warm, 0, 1) * 255).astype(np.uint8), "RGB").resize((size, size), Image.LANCZOS).convert("RGBA")
+    canvas = Image.new("RGBA", (size * 3, size * 3))
+    for dx in (0, size, 2 * size):
+        for dy in (0, size, 2 * size):
+            canvas.paste(tile, (dx, dy))
+
+    # Gather small leaf silhouettes from the 2K specimen cards for scattered paper litter.
+    leaf_srcs = [
+        ("Cariniana_legalis_specimen_card", (1120, 340, 1530, 750)),
+        ("Cashew_specimen_card", (800, 535, 1210, 1100)),
+        ("Brazil_nut_specimen_card_caf8", (1010, 390, 1575, 1200)),
+        ("Annona_reticulata_specimen_card", (95, 265, 545, 960)),
+    ]
+    sprigs = []
+    for prefix, box in leaf_srcs:
+        src = cutout(crop_display(card(prefix, "", CARDS_2K), box))
+        bb = src.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
+        src = src.crop(bb)
+        # Convert to warm neutral greyscale with subtle paper grain so it blends with wet & dry ground.
+        rgb = np.asarray(src.convert("RGB"), dtype=np.float32) / 255
+        al = np.asarray(src.getchannel("A"), dtype=np.float32) / 255
+        lum = rgb[..., 0] * 0.3 + rgb[..., 1] * 0.59 + rgb[..., 2] * 0.11
+        on = al > 0.5
+        lum = (lum - lum[on].mean()) / (lum[on].std() + 1e-6)
+        g = np.clip(0.84 + lum * 0.14, 0, 1)
+        out = np.dstack([g * 1.03, g * 0.99, g * 0.90, al * 0.55])
+        sprigs.append(Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA"))
+
+    for _ in range(95):
+        p = random.choice(sprigs)
+        sc = random.uniform(0.08, 0.18)
+        w = max(12, int(p.size[0] * sc))
+        h = max(12, int(p.size[1] * sc))
+        p = p.resize((w, h), Image.LANCZOS).rotate(random.uniform(0, 360), resample=Image.BICUBIC, expand=True)
+        # Vary tone slightly (some darker humus leaves, some paler dry ones).
+        tone = random.uniform(0.76, 1.04)
+        pa = np.asarray(p, dtype=np.float32) / 255
+        pa[..., :3] = np.clip(pa[..., :3] * tone, 0, 1)
+        p = Image.fromarray((pa * 255).astype(np.uint8), "RGBA")
+        shadow = Image.new("RGBA", p.size, (32, 28, 22, 0))
+        shadow.putalpha(p.getchannel("A").point(lambda v: int(v * 0.38)).filter(ImageFilter.GaussianBlur(2.5)))
+        x, y = random.randint(0, size - 1), random.randint(0, size - 1)
+        for dx in (0, size, 2 * size):
+            for dy in (0, size, 2 * size):
+                canvas.alpha_composite(shadow, (x + dx + 3, y + dy + 4))
+                canvas.alpha_composite(p, (x + dx, y + dy))
+
+    out_tile = canvas.crop((size, size, 2 * size, 2 * size)).convert("RGB")
+    a = np.asarray(out_tile, dtype=np.float32) / 255
+    save(a, "paper_floor.png")
+
+
 def leaf_cutouts():
     """Paper leaves from two card crowns: pixels that are green enough and not cream or twig."""
     srcs = [
@@ -279,4 +343,5 @@ if __name__ == "__main__":
     random.seed(3)
     bark()
     moss_and_lichen()
+    paper_floor()
     leaf_atlas()

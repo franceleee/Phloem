@@ -34,6 +34,8 @@ pub struct GroundTop;
 #[derive(Resource)]
 pub(super) struct GroundCover {
     mats: Vec<Handle<StandardMaterial>>,
+    /// Today's base colours (before the paper look's daylight tint).
+    tints: [Color; 4],
 }
 
 #[derive(Resource)]
@@ -42,6 +44,9 @@ pub(super) struct GroundState {
     cut: GroundCut,
     handle: Handle<Mesh>,
     walls: Handle<Mesh>,
+    mat: Handle<StandardMaterial>,
+    floor_tex: Option<Handle<Image>>,
+    paper_floor_tex: Option<Handle<Image>>,
 }
 
 /// Mesh helper: append a flat-shaded triangle with one colour per vertex.
@@ -121,19 +126,21 @@ fn spawn_scene(
     ));
 
     let vertex_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() });
-    // The ground's own material: the soft moss grain from the cards over the floor's colours.
+    // The ground's own material: the soft moss grain from the cards over the floor's colours
+    // (swapped to the richer moss-and-litter collage in the rainforest paper look).
     let floor_tex = super::textures::load(&mut images, "floor", super::textures::FLOOR);
-    let ground_mat = materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: floor_tex, perceptual_roughness: 0.95, ..default() });
+    let paper_floor_tex = super::textures::load(&mut images, "paper_floor", super::textures::PAPER_FLOOR);
+    let ground_mat = materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: floor_tex.clone(), perceptual_roughness: 0.95, ..default() });
 
     // Top surface.
     let none = GroundCut(None);
     let top = meshes.add(ground_mesh(&sim, *mode, &none, 0.0, false));
-    commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(ground_mat), GroundTop));
+    commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(ground_mat.clone()), GroundTop));
 
     // Side walls showing the strata, like a cut-away terrarium.
     let walls = meshes.add(walls_mesh(&sim, &none));
     commands.spawn((Mesh3d(walls.clone()), MeshMaterial3d(vertex_mat.clone())));
-    commands.insert_resource(GroundState { mode: *mode, cut: none, handle: top, walls });
+    commands.insert_resource(GroundState { mode: *mode, cut: none, handle: top, walls, mat: ground_mat, floor_tex, paper_floor_tex });
 
     // Ground cover and rocks, placed from the soil (rebuilt when another world is loaded).
     let blade = meshes.add(tuft_mesh(false));
@@ -144,21 +151,25 @@ fn spawn_scene(
     let cover_mats: Vec<Handle<StandardMaterial>> = (0..4)
         .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: cover_tex.clone(), alpha_mode: AlphaMode::Mask(0.5), perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
-    let rock_mesh = meshes.add(rock_mesh());
-    let rock_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, ..default() });
+    // Rocks wear the painted lichen grain, fallen logs the furrowed bark grain.
+    let rock_tex = super::textures::load(&mut images, "lichen", super::textures::LICHEN);
+    let log_tex = super::textures::load(&mut images, "bark", super::textures::BARK);
+    let rock_mesh = meshes.add(super::textures::planar_uvs(rock_mesh(), 1.8));
+    let rock_mat = materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: rock_tex, perceptual_roughness: 1.0, ..default() });
+    let log_mat = materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: log_tex, perceptual_roughness: 0.95, ..default() });
     let dew_mesh = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
     let dew_mat = materials.add(StandardMaterial { base_color: pal::DEW, emissive: LinearRgba::from(pal::DEW) * 0.6, perceptual_roughness: 0.1, ..default() });
     let mushroom_mesh = meshes.add(mushroom_mesh());
     let mushroom_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() });
     let flower_mesh = meshes.add(flower_mesh());
     let flower_mats = pal::FLOWERS.iter().map(|c| materials.add(StandardMaterial { base_color: *c, perceptual_roughness: 0.7, double_sided: true, cull_mode: None, ..default() })).collect();
-    let log_mesh = meshes.add(log_mesh());
+    let log_mesh = meshes.add(super::textures::planar_uvs(log_mesh(), 2.5));
     let puddle_mesh = meshes.add(puddle_mesh());
     let puddle_mat = materials.add(StandardMaterial { base_color: pal::PUDDLE, perceptual_roughness: 0.06, reflectance: 0.7, ..default() });
-    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat, flower_mesh, log_mesh, puddle_mesh, puddle_mat, flower_mats };
+    let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, log_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat, flower_mesh, log_mesh, puddle_mesh, puddle_mat, flower_mats };
     spawn_decor(&mut commands, w, &assets, &cover_mats);
     commands.insert_resource(assets);
-    commands.insert_resource(GroundCover { mats: cover_mats });
+    commands.insert_resource(GroundCover { mats: cover_mats, tints: [Color::WHITE; 4] });
 }
 
 #[derive(Resource)]
@@ -167,6 +178,7 @@ pub struct DecorAssets {
     fern: Handle<Mesh>,
     rock_mesh: Handle<Mesh>,
     rock_mat: Handle<StandardMaterial>,
+    log_mat: Handle<StandardMaterial>,
     dew_mesh: Handle<Mesh>,
     dew_mat: Handle<StandardMaterial>,
     mushroom_mesh: Handle<Mesh>,
@@ -275,7 +287,7 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                 commands.spawn((
                     Decor(Vec3::new(cx, 0.0, cz)),
                     Mesh3d(a.log_mesh.clone()),
-                    MeshMaterial3d(a.rock_mat.clone()), // white: the log's colours are in its vertices
+                    MeshMaterial3d(a.log_mat.clone()), // furrowed bark over the log's vertex colours
                     Transform::from_xyz(cx, w.soil.height[i] + r * 0.8, cz)
                         .with_scale(Vec3::new(len, r, r))
                         .with_rotation(Quat::from_rotation_y(lrng.random_range(0.0..std::f32::consts::PI))),
@@ -902,8 +914,9 @@ fn tuft_mesh(fern: bool) -> Mesh {
 fn tint_ground_cover(
     sim: Res<Sim>,
     ticked: Res<DayTicked>,
-    cover: Option<Res<GroundCover>>,
+    cover: Option<ResMut<GroundCover>>,
     decor: Option<Res<DecorAssets>>,
+    ground: Option<Res<GroundState>>,
     gaea: Res<super::gaea::GaeaView>,
     paper: Res<super::paper::PaperLook>,
     mut look: Local<(bool, bool)>,
@@ -911,18 +924,42 @@ fn tint_ground_cover(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut first: Local<bool>,
 ) {
-    let Some(cover) = cover else { return };
+    let Some(mut cover) = cover else { return };
     let rf = gaea.rainforest;
     // The paper look keeps the cut-out grass and ferns in the rainforest too (the 3D leaf tufts
     // read as dark blots among the paper plants).
     let paper_rf = rf && paper.0;
     let look_changed = (rf, paper_rf) != *look;
-    if look_changed {
-        // Grass blades become small broad-leaved ground cover; ferns stay ferns.
+    if look_changed || !*first {
+        // Grass blades become small broad-leaved ground cover in classic rainforest; ferns stay ferns.
         *look = (rf, paper_rf);
         if let Some(d) = &decor {
             if let Some(mut m) = meshes.get_mut(&d.blade) {
                 *m = if rf && !paper_rf { super::rainforest::ground_leaf_tuft() } else { tuft_mesh(false) };
+            }
+            if let Some(mut pm) = mats.get_mut(&d.puddle_mat) {
+                if paper_rf {
+                    // Muted tea-water pool (like the flooded base of the botanical habitat cards).
+                    pm.base_color = pal::PAPER_PUDDLE;
+                    pm.perceptual_roughness = 0.35;
+                    pm.reflectance = 0.25;
+                } else {
+                    pm.base_color = pal::PUDDLE;
+                    pm.perceptual_roughness = 0.06;
+                    pm.reflectance = 0.7;
+                }
+            }
+        }
+        if let Some(g) = &ground {
+            if let Some(mut gm) = mats.get_mut(&g.mat) {
+                gm.base_color_texture = if paper_rf { g.paper_floor_tex.clone() } else { g.floor_tex.clone() };
+            }
+        }
+        for h in &cover.mats {
+            if let Some(mut m) = mats.get_mut(h) {
+                // In the paper look, keep tufts unlit (tinted by daylight in update_sun) so SSAO
+                // does not blacken the crossed cards into harsh dark blots.
+                m.unlit = paper_rf;
             }
         }
     }
@@ -930,11 +967,21 @@ fn tint_ground_cover(
         return;
     }
     *first = true;
-    let (tones, grass, k_mix) = if paper_rf { (pal::TUFTS, pal::FOREST_FLOOR, 0.3) } else if rf { (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2) } else { (pal::TUFTS, season_grass(&sim), 0.55) };
+    let (tones, grass, k_mix, dry_col) = if paper_rf {
+        (pal::PAPER_RF_TUFTS, pal::FOREST_FLOOR, 0.15, pal::PAPER_RF_DRY_TUFTS)
+    } else if rf {
+        (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2, pal::RF_DRY_TUFTS)
+    } else {
+        (pal::TUFTS, season_grass(&sim), 0.55, pal::RF_DRY_TUFTS)
+    };
     let dry = if rf { rf_dry_look(&sim) * 0.9 } else { 0.0 };
-    for (k, h) in cover.mats.iter().enumerate() {
-        if let Some(mut m) = mats.get_mut(h) {
-            m.base_color = mix(mix(tones[k], grass, k_mix), pal::RF_DRY_TUFTS, dry);
+    for k in 0..cover.mats.len() {
+        let base = mix(mix(tones[k], grass, k_mix), dry_col, dry);
+        cover.tints[k] = base;
+        if !paper_rf {
+            if let Some(mut m) = mats.get_mut(&cover.mats[k]) {
+                m.base_color = base;
+            }
         }
     }
 }
@@ -965,10 +1012,14 @@ fn update_ground(sim: Res<Sim>, gaea: Res<super::gaea::GaeaView>, mut look: Loca
 }
 
 /// Sun position, colour and strength follow the hour and season; the sky colour follows the sun.
+#[allow(clippy::too_many_arguments)]
 fn update_sun(
     clock: Res<Clock>,
     gaea: Res<super::gaea::GaeaView>,
+    paper: Res<super::paper::PaperLook>,
     sim: Res<Sim>,
+    cover: Option<Res<GroundCover>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
     mut sun: Query<(&mut Transform, &mut DirectionalLight), With<Sun>>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
@@ -976,7 +1027,12 @@ fn update_sun(
     let Ok((mut tf, mut light)) = sun.single_mut() else { return };
     let c = &sim.0.climate;
     let hour = if gaea.noon { 12.0 } else { clock.hour() };
-    let (day_sky, dusk_sky, night_sky) = (pal::SKY_DAY, pal::SKY_DUSK, pal::SKY_NIGHT);
+    let paper_rf = paper.0 && gaea.rainforest;
+    let (day_sky, dusk_sky, night_sky, overcast_sky, haze_sky) = if paper_rf {
+        (pal::PAPER_DAY, pal::PAPER_DUSK, pal::PAPER_NIGHT, pal::PAPER_OVERCAST, pal::PAPER_HAZE)
+    } else {
+        (pal::SKY_DAY, pal::SKY_DUSK, pal::SKY_NIGHT, pal::SKY_OVERCAST, pal::SKY_HAZE)
+    };
     match c.sun_dir(hour) {
         Some(d) => {
             let d = Vec3::from_array(d);
@@ -987,16 +1043,17 @@ fn update_sun(
             light.color = mix(Color::srgb(1.0, 0.97, 0.9), Color::srgb(1.0, 0.68, 0.42), low);
             light.shadow_maps_enabled = true;
             let sky = mix(day_sky, dusk_sky, low * 0.8);
-            clear.0 = mix(sky, pal::SKY_OVERCAST, c.cloud * 0.5);
+            clear.0 = mix(sky, overcast_sky, c.cloud * 0.5);
             // Hot days: a pale, hazy sky and harsher, yellower sun.
             let heat = heat_haze(c.temp);
             if heat > 0.0 {
-                clear.0 = mix(clear.0, pal::SKY_HAZE, heat * 0.7);
+                clear.0 = mix(clear.0, haze_sky, heat * 0.7);
                 light.color = mix(light.color, Color::srgb(1.0, 0.92, 0.72), heat * 0.6);
             }
             // A little less flat fill than before: with the occlusion it gives the scene depth.
             ambient.brightness = 380.0 + 560.0 * d.y.max(0.0);
-            ambient.color = mix(Color::srgb(0.85, 0.9, 1.0), Color::srgb(1.0, 0.85, 0.75), low);
+            let day_amb = if paper_rf { Color::srgb(0.96, 0.94, 0.88) } else { Color::srgb(0.85, 0.9, 1.0) };
+            ambient.color = mix(day_amb, Color::srgb(1.0, 0.85, 0.75), low);
         }
         None => {
             // Moonlight: dim and blue from a fixed high angle.
@@ -1011,6 +1068,19 @@ fn update_sun(
             clear.0 = mix(night_sky, dusk_sky, glow * 0.6);
             ambient.brightness = 160.0 + 120.0 * glow;
             ambient.color = Color::srgb(0.55, 0.62, 1.0);
+        }
+    }
+    // In the paper look, tint the unlit ground-cover tufts with the same daylight as the paper trees.
+    if paper_rf {
+        if let Some(cover) = cover {
+            let strength = 0.38 + 0.62 * (light.illuminance / 9000.0).clamp(0.0, 1.0);
+            let lc = light.color.to_linear();
+            for (k, h) in cover.mats.iter().enumerate() {
+                if let Some(mut m) = mats.get_mut(h) {
+                    let t = cover.tints[k].to_linear();
+                    m.base_color = Color::linear_rgb(t.red * lc.red * strength, t.green * lc.green * strength, t.blue * lc.blue * strength);
+                }
+            }
         }
     }
 }
