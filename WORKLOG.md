@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): pitcher plants and aroids after the botanical cards
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go ahead with the art from his Flow botanical cards (workspace\\Phloem Art Asset generation, git-ignored, reference only).
+- **Pitcher plants** (`props.rs`: `urn`, `tendril`, `pitcher_mesh(v)`): four Nepenthes forms instead of one: a rajah-like rosette with big squat wine-red pitchers on the ground; a climbing bicalcarata with lime, red-speckled pitchers with two fangs hanging from its leaf tips; an edwardsiana-like climber with tall orange tubes; an ampullaria-like carpet of small round green pitchers. Each pitcher has a mouth that rises to the back, a ribbed rolled rim, a pale lining and a lid; tendrils run from leaf tips into the pitchers' feet. One form per patch.
+- **Aroids** (`aroid_leaf`, `aroid_mesh(v)`): the single giant heart leaf became five clumps: Alocasia amazonica (dark arrow leaves, thin silver veins), Caladium (pink heart), elephant ear (three big plain hearts on tall stalks), Calathea orbifolia (low clump of striped rounds), copper Alocasia. Veins are thin strips just above the blade (a colour blend between edge points made the leaves look pale).
+- Palette: PITCHER_* and aroid colours. Guide: ground_life names them, What's new 0.0.20 (oldest line 0.0.6 dropped to stay under 400 words).
+- Smoke (rainforest only): new shot rf9c_new_plants; at frame 224 the smoke test inserts `PropShowcase`, which sets one of each form in a ring 1 m round the plant (shown larger than in play, for the close-up).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 81 passed (the prop size test now covers all nine forms; it caught Calathea leaves dipping below the ground, fixed).
+- Woodland smoke `--shots --saves`, then `--saves` again: SMOKE OK both (second continued day 667). Rainforest smoke `--biome rainforest --seed 7 --shots`: SMOKE OK.
+- Looked at rf9c_new_plants (all nine forms, after two fixes) and rf9_props_close (Alocasia, Caladium, Calathea at play size).
+- Not checked: the pitchers at play size in a screenshot (they are small and rare), frame cost on a full rainforest plot, mouse play.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): hardware floor raised to a GTX 1080
 Shell: Git Bash through Claude Code on Franz's desktop PC. Franz: drop the iGPU requirement, target a 1080 GPU.
 - VISION.md section 8: the minimum is now a GeForce GTX 1080 class desktop GPU (8 GB video memory) and 16 GB RAM, 60 fps at 1080p. Painted textures, more detailed meshes and fuller sun shadows are allowed; still no ray tracing; rivals stay instanced.

@@ -115,4 +115,4 @@ Franz decided: the rainforest is a real biome, chosen on the seed screen (Place:
 Rainforest). Its hard season is a dry season with aestivation, not winter. Other growth forms
 (lianas, creeping figs, epiphytes, carnivorous plants) come later and need new shapes then.
 Smoke shots for it: run `--smoke-test --biome rainforest --shots DIR` (rf1 to rf8, with
-rf3_dry_season and rf4_dry_season_plot in the dry season).
+rf3_dry_season and rf4_dry_season_plot in the dry season). rf9c_new_plants sets one of each pitcher plant and aroid form round the plant (`props::PropShowcase`).

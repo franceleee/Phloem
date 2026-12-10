@@ -129,6 +129,24 @@ pub const CLOVER_LEAF: Color = Color::srgb(0.34, 0.58, 0.28);
 pub const CLOVER_BLOOM: Color = Color::srgb(0.96, 0.92, 0.94);
 pub const BROMELIAD_HEART: Color = Color::srgb(0.86, 0.30, 0.22);
 pub const PITCHER_LIP: Color = Color::srgb(0.62, 0.20, 0.24);
+/// Nepenthes pitchers (after Franz's botanical cards): wine-red rajah, lime bicalcarata,
+/// orange edwardsiana, speckles, the dark ribbed rim and the pale waxy lining.
+pub const PITCHER_WINE: Color = Color::srgb(0.50, 0.14, 0.19);
+pub const PITCHER_LIME: Color = Color::srgb(0.66, 0.70, 0.30);
+pub const PITCHER_ORANGE: Color = Color::srgb(0.82, 0.38, 0.20);
+pub const PITCHER_SPECKLE: Color = Color::srgb(0.58, 0.16, 0.20);
+pub const PITCHER_RIM: Color = Color::srgb(0.42, 0.08, 0.12);
+pub const PITCHER_INSIDE: Color = Color::srgb(0.80, 0.78, 0.48);
+/// Aroids: dark Alocasia with silver veins, Caladium pink, plain elephant ear, Calathea's
+/// silver-striped rounds, copper Alocasia, and the purplish leaf stalks.
+pub const ALOCASIA_DARK: Color = Color::srgb(0.12, 0.24, 0.18);
+pub const ALOCASIA_VEIN: Color = Color::srgb(0.80, 0.88, 0.78);
+pub const CALADIUM_PINK: Color = Color::srgb(0.86, 0.38, 0.50);
+pub const ELEPHANT_EAR: Color = Color::srgb(0.36, 0.56, 0.26);
+pub const CALATHEA_BASE: Color = Color::srgb(0.30, 0.50, 0.36);
+pub const CALATHEA_STRIPE: Color = Color::srgb(0.62, 0.76, 0.62);
+pub const ALOCASIA_COPPER: Color = Color::srgb(0.52, 0.27, 0.26);
+pub const PETIOLE_PURPLE: Color = Color::srgb(0.42, 0.28, 0.30);
 pub const TERMITE: Color = Color::srgb(0.62, 0.40, 0.28);
 pub const TOXIN: Color = Color::srgb(0.62, 0.36, 0.74);
 /// Old bark furred with moss (a little, a lot) and a nitrogen-starved, pale crown.

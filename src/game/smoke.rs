@@ -205,6 +205,10 @@ fn smoke_drive(
     if st.frames == 220 {
         sim.0.player.toxin = 0.0;
     }
+    // Every aroid and pitcher plant form in a ring round the plant, for their close shot.
+    if st.frames == 224 && rainforest {
+        commands.insert_resource(super::props::PropShowcase);
+    }
     // A storm, so its gusts and blown leaves get a shot.
     if st.frames == 274 {
         let day = sim.0.climate.day;
@@ -238,7 +242,7 @@ fn smoke_drive(
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 11] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 12] = [
             (115, 0.6, MapMode::Normal, "rf1_seedling_close", 0.54),
             (140, 6.0, MapMode::Normal, "rf2_wet_season", 0.54),
             (160, 22.0, MapMode::Normal, "rf4_dry_season_plot", 0.54),
@@ -250,6 +254,7 @@ fn smoke_drive(
             (286, 6.0, MapMode::Normal, "rf8_storm", 0.54),
             (205, 3.0, MapMode::Normal, "rf9_props_close", 0.54),
             (218, 2.0, MapMode::Normal, "rf9b_toxin_ring", 0.54),
+            (236, 2.8, MapMode::Normal, "rf9c_new_plants", 0.54),
         ];
         let plan: &[(u32, f32, MapMode, &str, f32)] = if rainforest { &rain } else { &woodland };
         for &(frame, zoom, m, name, at) in plan {

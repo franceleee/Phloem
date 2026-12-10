@@ -19,7 +19,7 @@ pub struct PropsPlugin;
 impl Plugin for PropsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup_props)
-            .add_systems(Update, (place_props.after(super::scene::regen_scene), show_props.after(place_props)));
+            .add_systems(Update, (place_props.after(super::scene::regen_scene), showcase.after(place_props), show_props.after(showcase)));
     }
 }
 
@@ -31,6 +31,10 @@ struct Prop {
     scale: Vec3,
 }
 
+/// How many aroid and pitcher plant forms there are.
+const AROID_FORMS: usize = 5;
+const PITCHER_FORMS: usize = 4;
+
 #[derive(Resource)]
 struct PropAssets {
     mat: Handle<StandardMaterial>,
@@ -41,8 +45,9 @@ struct PropAssets {
     seed_grass: Handle<Mesh>,
     clover: Handle<Mesh>,
     bromeliad: Handle<Mesh>,
-    giant_leaf: Handle<Mesh>,
-    pitcher: Handle<Mesh>,
+    /// Aroid clumps and pitcher plants, several forms each (see `aroid_mesh`, `pitcher_mesh`).
+    aroids: Vec<Handle<Mesh>>,
+    pitchers: Vec<Handle<Mesh>>,
     termite: Handle<Mesh>,
     ridge: Handle<Mesh>,
     branch: Handle<Mesh>,
@@ -65,8 +70,8 @@ fn setup_props(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         seed_grass: add(seed_grass_mesh()),
         clover: add(clover_mesh()),
         bromeliad: add(bromeliad_mesh()),
-        giant_leaf: add(giant_leaf_mesh()),
-        pitcher: add(pitcher_mesh()),
+        aroids: (0..AROID_FORMS).map(|v| add(aroid_mesh(v))).collect(),
+        pitchers: (0..PITCHER_FORMS).map(|v| add(pitcher_mesh(v))).collect(),
         termite: add(termite_mesh()),
         ridge: add(ridge_mesh()),
         branch: add(branch_mesh()),
@@ -91,8 +96,15 @@ fn all_meshes() -> Vec<(&'static str, Mesh)> {
         ("seed grass", seed_grass_mesh()),
         ("clover", clover_mesh()),
         ("bromeliad", bromeliad_mesh()),
-        ("giant leaf", giant_leaf_mesh()),
-        ("pitcher", pitcher_mesh()),
+        ("aroid 0", aroid_mesh(0)),
+        ("aroid 1", aroid_mesh(1)),
+        ("aroid 2", aroid_mesh(2)),
+        ("aroid 3", aroid_mesh(3)),
+        ("aroid 4", aroid_mesh(4)),
+        ("pitcher 0", pitcher_mesh(0)),
+        ("pitcher 1", pitcher_mesh(1)),
+        ("pitcher 2", pitcher_mesh(2)),
+        ("pitcher 3", pitcher_mesh(3)),
         ("termite", termite_mesh()),
         ("ridge", ridge_mesh()),
         ("branch", branch_mesh()),
@@ -323,58 +335,260 @@ fn bromeliad_mesh() -> Mesh {
     b.mesh()
 }
 
-/// A giant heart-shaped leaf on a long stalk (height about 1.1, reach about 0.9).
-fn giant_leaf_mesh() -> Mesh {
-    let mut b = B::new();
-    let stem = lin(pal::STEM_GREEN);
-    let top = Vec3::new(0.2, 0.85, 0.0);
-    for s in [Vec3::X, Vec3::Z] {
-        b.t(-s * 0.03, top - s * 0.02, top + s * 0.02, stem, stem, stem);
-        b.t(-s * 0.03, top + s * 0.02, s * 0.03, stem, stem, stem);
-    }
-    let tilt = Quat::from_rotation_z(-0.4);
-    let centre = top + tilt * Vec3::new(0.32, 0.0, 0.0);
-    let n = 12;
-    let base_leaf = pal::RF_TUFTS[1];
-    let edge = |k: usize| {
-        let a = k as f32 / n as f32 * TAU;
-        let notch = if k % n == 0 { 0.5 } else { 1.0 };
-        centre + tilt * Vec3::new(-a.cos() * 0.6 * notch, 0.0, a.sin() * 0.45 * notch)
+/// One Nepenthes pitcher standing on its foot at `at`, height h: a swollen urn (profile of
+/// (height share, radius as a share of h)), a mouth that rises toward the back (+x), a ribbed rim
+/// (peristome) rolled outward, a pale waxy lining and a lid over the back.
+#[allow(clippy::too_many_arguments)]
+fn urn(b: &mut B, at: Vec3, h: f32, profile: &[(f32, f32)], body: Color, top: Color, speckle: Option<Color>, rim: Color, fangs: bool, seed: u32) {
+    let n = 10;
+    let slant = 0.22;
+    let pt = |t: f32, r: f32, k: usize| {
+        let a = (k % n) as f32 / n as f32 * TAU;
+        at + Vec3::new(a.cos() * r * h, t * h + slant * h * t.powi(4) * a.cos(), a.sin() * r * h)
     };
-    let mid = lin(mix(base_leaf, pal::VEIN, 0.35));
+    let skin = |t: f32, k: usize, j: usize| {
+        let mut c = mix(body, top, t);
+        if let Some(s) = speckle {
+            if hash01((k % n) as u32 * 17 + j as u32 * 5 + seed * 101, 7) < 0.35 {
+                c = mix(c, s, 0.6);
+            }
+        }
+        lin(shade(c, 0.88 + 0.2 * hash01((k % n) as u32 + seed * 7, 3)))
+    };
+    for j in 0..profile.len() - 1 {
+        let ((t0, r0), (t1, r1)) = (profile[j], profile[j + 1]);
+        for k in 0..n {
+            b.t(pt(t0, r0, k), pt(t1, r1, k), pt(t1, r1, k + 1), skin(t0, k, j), skin(t1, k, j + 1), skin(t1, k + 1, j + 1));
+            b.t(pt(t0, r0, k), pt(t1, r1, k + 1), pt(t0, r0, k + 1), skin(t0, k, j), skin(t1, k + 1, j + 1), skin(t0, k + 1, j));
+        }
+    }
+    // The peristome: out over a rolled ridge and back in to the lining; every other rib darker.
+    let rm = profile[profile.len() - 1].1;
+    let rib = |k: usize| lin(shade(rim, if k % 2 == 0 { 1.2 } else { 0.7 }));
+    let inside = lin(pal::PITCHER_INSIDE);
+    let deep = lin(shade(pal::PITCHER_INSIDE, 0.35));
+    let rings = [(1.0, rm), (1.04, rm * 1.22), (1.0, rm * 1.32), (0.97, rm * 0.92)];
+    for j in 0..rings.len() - 1 {
+        let ((t0, r0), (t1, r1)) = (rings[j], rings[j + 1]);
+        for k in 0..n {
+            b.t(pt(t0, r0, k), pt(t1, r1, k), pt(t1, r1, k + 1), rib(k), rib(k), rib(k + 1));
+            b.t(pt(t0, r0, k), pt(t1, r1, k + 1), pt(t0, r0, k + 1), rib(k), rib(k + 1), rib(k + 1));
+        }
+    }
     for k in 0..n {
-        let cl = |m: usize| lin(shade(base_leaf, 0.82 + 0.3 * hash01(m as u32 % n as u32, 91)));
-        b.t(centre, edge(k), edge(k + 1), mid, cl(k), cl(k + 1));
+        let (a0, a1) = (pt(0.97, rm * 0.92, k), pt(0.97, rm * 0.92, k + 1));
+        let (d0, d1) = (pt(0.5, rm * 0.7, k), pt(0.5, rm * 0.7, k + 1));
+        b.t(a0, d0, d1, inside, deep, deep);
+        b.t(a0, d1, a1, inside, deep, inside);
+    }
+    // The lid: an oval held up over the back of the mouth, tilted toward the front.
+    let back = pt(1.0, rm, 0) + Vec3::Y * 0.06 * h;
+    let lc = back + Vec3::new(-rm * h * 0.35, 0.18 * h, 0.0);
+    let lid = lin(shade(top, 1.1));
+    let lid_edge = lin(shade(rim, 1.0));
+    let m = 8;
+    let lp = |i: usize| {
+        let a = i as f32 / m as f32 * TAU;
+        lc + Vec3::new(a.cos() * rm * h * 0.75, a.cos() * rm * h * 0.3, a.sin() * rm * h * 0.7)
+    };
+    for i in 0..m {
+        b.t(lc, lp(i), lp(i + 1), lid, lid_edge, lid_edge);
+    }
+    b.t(back - Vec3::Z * 0.03 * h, back + Vec3::Z * 0.03 * h, lc, lid_edge, lid_edge, lid);
+    if fangs {
+        // Two pale fangs hanging from the lid's base into the mouth.
+        let fang = lin(pal::PITCHER_INSIDE);
+        for s in [-1.0f32, 1.0] {
+            let root = back + Vec3::new(-0.02 * h, 0.0, s * rm * h * 0.25);
+            b.t(root - Vec3::Z * 0.03 * h, root + Vec3::Z * 0.03 * h, root + Vec3::new(-0.08 * h, -0.2 * h, 0.0), fang, fang, lin(shade(pal::PITCHER_INSIDE, 1.2)));
+        }
+    }
+}
+
+/// A thin cord through `pts` (two crossed ribbons, so it shows from every side).
+fn cord(b: &mut B, pts: &[Vec3], w: f32, c: Color) {
+    for i in 1..pts.len() {
+        let (p0, p1) = (pts[i - 1], pts[i]);
+        let d = (p1 - p0).normalize_or_zero();
+        let s1 = d.cross(Vec3::Y).normalize_or(Vec3::X) * w;
+        let s2 = d.cross(s1).normalize_or(Vec3::Z) * w;
+        let (c0, c1) = (lin(shade(c, 0.85)), lin(c));
+        for s in [s1, s2] {
+            b.t(p0 - s, p1 - s, p1 + s, c0, c1, c1);
+            b.t(p0 - s, p1 + s, p0 + s, c0, c1, c0);
+        }
+    }
+}
+
+/// A tendril from a leaf tip that dips and curls into the foot of its pitcher.
+fn tendril(b: &mut B, from: Vec3, to: Vec3, c: Color) {
+    let pts: Vec<Vec3> = (0..=8)
+        .map(|i| {
+            let t = i as f32 / 8.0;
+            let sag = (t * PI).sin() * 0.08 + (t * TAU * 1.5).sin() * 0.02 * t;
+            from.lerp(to, t) - Vec3::Y * sag
+        })
+        .collect();
+    cord(b, &pts, 0.008, c);
+}
+
+/// Nepenthes pitcher plants, four forms after the botanical cards (unit size, foot at y = 0):
+/// 0 a rajah-like rosette with two big squat wine-red pitchers on the ground; 1 a climbing
+/// bicalcarata with lime, red-speckled pitchers with fangs hanging from its leaf tips; 2 an
+/// edwardsiana-like climber with tall orange tubes under broad ribbed rims; 3 an ampullaria-like
+/// carpet of round green, speckled pitchers round a short stem.
+fn pitcher_mesh(v: usize) -> Mesh {
+    let mut b = B::new();
+    let leaf = pal::RF_TUFTS[1];
+    let stem = pal::STEM_GREEN;
+    let lf = |b: &mut B, base: Vec3, dir: Vec3, len: f32| -> Vec3 {
+        let side = Vec3::new(-dir.z, 0.0, dir.x);
+        let tip = base + dir * len + Vec3::Y * -0.05;
+        blade(b, base, base + dir * len * 0.5 + Vec3::Y * 0.06, tip, side, 0.02, 0.075 * len / 0.45, lin(shade(leaf, 0.8)), lin(leaf), lin(shade(leaf, 1.12)));
+        tip
+    };
+    match v % 4 {
+        0 => {
+            let squat = [(0.0, 0.16), (0.15, 0.44), (0.45, 0.52), (0.75, 0.44), (0.92, 0.36), (1.0, 0.4)];
+            let pots = [(Vec3::new(0.42, 0.0, 0.12), 0.55), (Vec3::new(-0.36, 0.0, -0.3), 0.42), (Vec3::new(-0.1, 0.0, 0.5), 0.3)];
+            for (i, &(at, h)) in pots.iter().enumerate() {
+                urn(&mut b, at, h, &squat, pal::PITCHER_WINE, shade(pal::PITCHER_WINE, 1.25), Some(shade(pal::PITCHER_WINE, 0.7)), pal::PITCHER_RIM, false, i as u32);
+            }
+            for k in 0..6u32 {
+                let a = k as f32 / 6.0 * TAU + 0.3;
+                let dir = Vec3::new(a.cos(), 0.25, a.sin()).normalize();
+                let tip = lf(&mut b, Vec3::Y * 0.08, dir, 0.5);
+                if let Some(&(at, _)) = pots.get(k as usize) {
+                    tendril(&mut b, tip, at + Vec3::Y * 0.02, stem);
+                }
+            }
+        }
+        1 | 2 => {
+            let tall = v % 4 == 2;
+            let top = if tall { 1.3 } else { 1.1 };
+            tube(&mut b, Vec3::ZERO, Vec3::new(0.05, top, 0.02), 0.03, 0.015, 5, shade(stem, 0.85), 11 + v as u32);
+            let (prof, body, tip_c, speck, rim, h): (&[(f32, f32)], Color, Color, Option<Color>, Color, f32) = if tall {
+                (&[(0.0, 0.1), (0.12, 0.2), (0.4, 0.21), (0.75, 0.19), (0.95, 0.21), (1.0, 0.27)], pal::PITCHER_ORANGE, shade(pal::PITCHER_ORANGE, 1.15), None, pal::PITCHER_RIM, 0.42)
+            } else {
+                (&[(0.0, 0.12), (0.2, 0.38), (0.45, 0.4), (0.65, 0.3), (0.9, 0.3), (1.0, 0.34)], pal::PITCHER_LIME, mix(pal::PITCHER_LIME, pal::PITCHER_ORANGE, 0.35), Some(pal::PITCHER_SPECKLE), shade(pal::PITCHER_LIME, 0.8), 0.3)
+            };
+            for k in 0..5u32 {
+                let y = 0.3 + k as f32 / 4.0 * (top - 0.35);
+                let a = k as f32 * 2.4 + v as f32;
+                let dir = Vec3::new(a.cos(), 0.15, a.sin()).normalize();
+                let base = Vec3::new(0.05 * y / top, y, 0.02 * y / top);
+                let tip = lf(&mut b, base, dir, 0.45);
+                if k < 3 {
+                    // A hanging pitcher below the leaf tip, its tendril dipping into its foot.
+                    let at = tip + dir * 0.08 - Vec3::Y * (0.45 + 0.1 * k as f32) * h / 0.3;
+                    let at = Vec3::new(at.x, at.y.max(0.0), at.z);
+                    urn(&mut b, at, h, prof, body, tip_c, speck, rim, !tall, 20 + k + v as u32 * 9);
+                    tendril(&mut b, tip, at, stem);
+                }
+            }
+        }
+        _ => {
+            let round = [(0.0, 0.22), (0.3, 0.5), (0.6, 0.5), (0.85, 0.4), (1.0, 0.38)];
+            for i in 0..7u32 {
+                let a = i as f32 * 2.2;
+                let r = if i == 0 { 0.0 } else { 0.22 + 0.2 * hash01(i, 31) };
+                let at = Vec3::new(a.cos() * r + 0.1, 0.0, a.sin() * r);
+                let h = 0.22 + 0.1 * hash01(i, 32);
+                urn(&mut b, at, h, &round, pal::RF_TUFTS[3], mix(pal::RF_TUFTS[3], pal::PITCHER_WINE, 0.4), Some(pal::PITCHER_WINE), pal::PITCHER_RIM, false, 40 + i);
+            }
+            tube(&mut b, Vec3::new(-0.2, 0.0, -0.2), Vec3::new(-0.2, 0.55, -0.18), 0.02, 0.012, 5, stem, 47);
+            for k in 0..4u32 {
+                let a = k as f32 * 1.7;
+                lf(&mut b, Vec3::new(-0.2, 0.25 + 0.1 * k as f32, -0.19), Vec3::new(a.cos(), 0.35, a.sin()).normalize(), 0.4);
+            }
+        }
     }
     b.mesh()
 }
 
-/// A cluster-ready pitcher plant: three urns of different heights and a few strap leaves.
-fn pitcher_mesh() -> Mesh {
-    let mut b = B::new();
-    for (i, &(ox, oz, h)) in [(0.0f32, 0.0f32, 0.8f32), (0.38, 0.15, 0.55), (-0.3, 0.25, 0.45)].iter().enumerate() {
-        let green = shade(pal::RF_TUFTS[2], 1.0);
-        let lip = pal::PITCHER_LIP;
-        lathe(
-            &mut b,
-            &[(0.0, 0.09, shade(green, 0.8)), (h * 0.3, 0.2, green), (h * 0.6, 0.14, mix(green, lip, 0.4)), (h * 0.9, 0.17, lip)],
-            7,
-            0.1,
-            41 + i as u32 * 5,
-            Some((h * 0.8, shade(lip, 0.35))),
-            Vec3::new(ox, 0.0, oz),
-        );
-        // The lid, tilted back over the mouth.
-        let c = Vec3::new(ox, h * 0.97, oz);
-        let lidc = lin(shade(lip, 1.1));
-        b.t(c + Vec3::new(-0.16, 0.0, 0.1), c + Vec3::new(0.16, 0.0, 0.1), c + Vec3::new(0.0, 0.14, 0.28), lidc, lidc, lidc);
+/// One big aroid leaf off a stalk top at `joint`, pointing along `dir`: shape 0 an arrow with
+/// two back lobes (Alocasia), 1 a heart (Caladium, elephant ear), 2 a broad oval (Calathea). The
+/// blade fans from a `centre`-coloured heart to `leaf` at the edge; thin `vein` strips run out to it.
+#[allow(clippy::too_many_arguments)]
+fn aroid_leaf(b: &mut B, joint: Vec3, dir: Vec3, len: f32, width: f32, droop: f32, shape: u8, leaf: Color, vein: Color, centre: Color, seed: u32) {
+    let half: &[(f32, f32)] = match shape {
+        0 => &[(1.0, 0.0), (0.75, 0.26), (0.45, 0.4), (0.15, 0.44), (-0.1, 0.42), (-0.38, 0.46), (-0.22, 0.18), (-0.02, 0.02)],
+        1 => &[(1.0, 0.0), (0.8, 0.3), (0.5, 0.5), (0.2, 0.56), (-0.1, 0.5), (-0.3, 0.32), (-0.32, 0.1), (-0.12, 0.01)],
+        _ => &[(1.0, 0.0), (0.88, 0.3), (0.65, 0.46), (0.38, 0.5), (0.12, 0.42), (-0.04, 0.22), (-0.06, 0.0)],
+    };
+    // The whole outline (tip, one side, back, other side), resampled to evenly spaced points.
+    let mut outline: Vec<(f32, f32)> = half.to_vec();
+    outline.extend(half.iter().rev().skip(1).map(|&(u, v)| (u, -v)));
+    let total: f32 = outline.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum();
+    let n = 26;
+    let mut pts = Vec::with_capacity(n);
+    let (mut seg, mut acc) = (0usize, 0.0f32);
+    for i in 0..n {
+        let want = total * i as f32 / n as f32;
+        loop {
+            let (a, c) = (outline[seg], outline[(seg + 1).min(outline.len() - 1)]);
+            let l = ((c.0 - a.0).powi(2) + (c.1 - a.1).powi(2)).sqrt();
+            if acc + l >= want || seg + 2 >= outline.len() {
+                let t = if l > 0.0 { ((want - acc) / l).clamp(0.0, 1.0) } else { 0.0 };
+                pts.push((a.0 + (c.0 - a.0) * t, a.1 + (c.1 - a.1) * t));
+                break;
+            }
+            acc += l;
+            seg += 1;
+        }
     }
-    for k in 0..4u32 {
-        let a = k as f32 / 4.0 * TAU + 0.5;
+    let side = Vec3::new(-dir.z, 0.0, dir.x).normalize_or(Vec3::X);
+    let fwd = dir.normalize();
+    let at = |u: f32, v: f32| {
+        let s = u.max(0.0);
+        joint + fwd * (u * len) + side * (v * width * len) - Vec3::Y * (droop * s * s * len + v.abs() * 0.12 * len)
+    };
+    let c = at(0.18, 0.0);
+    let cc = lin(centre);
+    let col = |k: usize| lin(shade(leaf, 0.88 + 0.2 * hash01(k as u32 + seed * 29, 13)));
+    for i in 0..n {
+        let (p0, p1) = (pts[i], pts[(i + 1) % n]);
+        b.t(c, at(p0.0, p0.1), at(p1.0, p1.1), cc, col(i), col((i + 1) % n));
+    }
+    // Veins: thin strips from the heart out to every third edge point, just above the blade.
+    let lift = Vec3::Y * 0.004 * len;
+    let vc = lin(vein);
+    let vt = lin(mix(vein, leaf, 0.5));
+    for i in (0..n).step_by(3) {
+        let e = at(pts[i].0 * 0.92, pts[i].1 * 0.92) + lift;
+        let s = (e - c).cross(Vec3::Y).normalize_or(Vec3::X) * 0.012 * len;
+        b.t(c + lift - s, e, c + lift + s, vc, vt, vc);
+    }
+    // The midrib to the tip.
+    let rib = lin(mix(vein, centre, 0.5));
+    let (m0, m1) = (at(0.0, 0.0), at(0.98, 0.0));
+    let w = side * 0.012 * len + Vec3::Y * 0.004;
+    b.t(m0 - w, m1, m0 + w, rib, rib, rib);
+}
+
+/// Aroid clumps after the cards, five forms (unit size, foot at y = 0): 0 Alocasia amazonica
+/// (dark arrow leaves, silver veins); 1 Caladium (green hearts flushed pink); 2 elephant ear
+/// (three big plain hearts on tall stalks); 3 Calathea orbifolia (a low clump of silver-striped
+/// rounds); 4 copper Alocasia.
+fn aroid_mesh(v: usize) -> Mesh {
+    let mut b = B::new();
+    // (leaves, shape, stalk height, leaf length, width, leaf, vein, centre, stalk colour)
+    let (n, shape, tall, len, wid, leaf, vein, centre, stalk) = match v % 5 {
+        0 => (4u32, 0u8, 0.7, 0.55, 0.9, pal::ALOCASIA_DARK, pal::ALOCASIA_VEIN, mix(pal::ALOCASIA_DARK, pal::ALOCASIA_VEIN, 0.2), pal::PETIOLE_PURPLE),
+        1 => (5, 1, 0.45, 0.42, 0.85, mix(pal::RF_TUFTS[1], pal::ALOCASIA_VEIN, 0.15), pal::CALADIUM_PINK, pal::CALADIUM_PINK, mix(pal::STEM_GREEN, pal::CALADIUM_PINK, 0.4)),
+        2 => (3, 1, 0.95, 0.75, 0.85, pal::ELEPHANT_EAR, shade(pal::ELEPHANT_EAR, 1.35), shade(pal::ELEPHANT_EAR, 1.2), pal::STEM_GREEN),
+        3 => (7, 2, 0.38, 0.4, 1.0, pal::CALATHEA_BASE, pal::CALATHEA_STRIPE, pal::CALATHEA_STRIPE, pal::STEM_GREEN),
+        _ => (3, 1, 0.5, 0.45, 0.8, pal::ALOCASIA_COPPER, shade(pal::ALOCASIA_COPPER, 0.6), shade(pal::ALOCASIA_COPPER, 1.3), pal::PETIOLE_PURPLE),
+    };
+    for k in 0..n {
+        let a = k as f32 / n as f32 * TAU + hash01(k + v as u32 * 5, 61) * 0.5;
         let out = Vec3::new(a.cos(), 0.0, a.sin());
-        let side = Vec3::new(-a.sin(), 0.0, a.cos());
-        let g = pal::RF_TUFTS[3];
-        blade(&mut b, out * 0.1 + Vec3::Y * 0.02, out * 0.5 + Vec3::Y * 0.18, out * 0.95 + Vec3::Y * 0.05, side, 0.03, 0.07, lin(shade(g, 0.8)), lin(g), lin(shade(g, 1.1)));
+        let h = tall * (0.75 + 0.35 * hash01(k + v as u32 * 5, 62));
+        let joint = out * (0.12 + 0.1 * hash01(k, 63)) + Vec3::Y * h;
+        tube(&mut b, out * 0.02, joint, 0.022, 0.014, 5, stalk, 80 + k + v as u32 * 10);
+        // Leaves hang from the stalk top, tipped down and out.
+        let dir = (out * 0.8 - Vec3::Y * if shape == 2 { 0.12 } else { 0.45 }).normalize();
+        aroid_leaf(&mut b, joint, dir, len * (0.8 + 0.3 * hash01(k, 64)), wid, 0.25, shape, leaf, vein, centre, k + v as u32 * 7);
     }
     b.mesh()
 }
@@ -712,13 +926,16 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
             if moist > 20.0 && rng.random::<f32>() < 0.07 {
                 let s = rng.random_range(0.22..0.42);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a, &a.giant_leaf, p, Vec3::splat(s), y, Some(true), false, true);
+                let v = rng.random_range(0..AROID_FORMS);
+                put(&mut commands, &a, &a.aroids[v], p, Vec3::splat(s), y, Some(true), false, true);
             }
             if moist > 26.0 && rng.random::<f32>() < 0.04 {
+                // One form per patch, as a real clump would be.
+                let v = rng.random_range(0..PITCHER_FORMS);
                 for _ in 0..rng.random_range(1..4) {
                     let s = rng.random_range(0.15..0.26);
                     let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                    put(&mut commands, &a, &a.pitcher, p, Vec3::splat(s), y, Some(true), false, false);
+                    put(&mut commands, &a, &a.pitchers[v], p, Vec3::splat(s), y, Some(true), false, false);
                 }
             }
             if near2 > 1.2 * 1.2 && rng.random::<f32>() < 0.008 {
@@ -745,6 +962,28 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
                 put(&mut commands, &a, &a.ridge, p, Vec3::new(len, hs * 2.0, hs * 2.0), y, Some(true), true, false);
             }
         }
+    }
+}
+
+/// Smoke test only: inserted to set a ring of every aroid and pitcher plant form round the
+/// player's plant, so they get a close-up shot. Removed again once placed.
+#[derive(Resource)]
+pub struct PropShowcase;
+
+fn showcase(mut commands: Commands, sc: Option<Res<PropShowcase>>, sim: Res<Sim>, assets: Option<Res<PropAssets>>) {
+    if sc.is_none() {
+        return;
+    }
+    let Some(a) = assets else { return };
+    commands.remove_resource::<PropShowcase>();
+    let o = sim.0.player.origin;
+    let forms: Vec<(&Handle<Mesh>, f32)> = a.pitchers.iter().map(|m| (m, 0.5)).chain(a.aroids.iter().map(|m| (m, 0.6))).collect();
+    let n = forms.len();
+    for (i, (m, s)) in forms.into_iter().enumerate() {
+        let ang = i as f32 / n as f32 * TAU;
+        let (x, z) = (o.x + ang.cos() * 1.0, o.z + ang.sin() * 1.0);
+        let p = Vec3::new(x, sim.0.soil.ground_height(x, z), z);
+        put(&mut commands, &a, m, p, Vec3::splat(s), ang, Some(true), false, false);
     }
 }
 
