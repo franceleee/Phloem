@@ -25,6 +25,17 @@ pub struct CameraRig {
     pub follow: bool,
     /// Gliding back to the home view.
     pub homing: bool,
+    /// In the paper look the view turns in steps of 45 degrees (cut-outs read best from a few
+    /// set angles, like a pop-up book): the step the camera is turning to.
+    pub yaw_goal: f32,
+}
+
+/// The paper look's fixed turns.
+const YAW_STEP: f32 = std::f32::consts::FRAC_PI_4;
+
+/// The nearest fixed turn to a yaw.
+fn snap_yaw(yaw: f32) -> f32 {
+    (yaw / YAW_STEP).round() * YAW_STEP
 }
 
 pub const HOME_YAW: f32 = 45.0;
@@ -61,6 +72,7 @@ fn spawn_camera(mut commands: Commands, sim: Res<Sim>) {
         view_height: HOME_VIEW,
         follow: true,
         homing: false,
+        yaw_goal: HOME_YAW.to_radians(),
     };
     let t = rig_transform(&rig);
     commands.spawn((
@@ -98,7 +110,10 @@ fn control_camera(
     mut home: ResMut<HomeRequest>,
     ui_hover: Res<super::ui::PointerOverUi>,
     mut q: Query<(&mut CameraRig, &mut Transform, &mut Projection)>,
+    paper: Res<super::paper::PaperLook>,
+    gaea: Res<super::gaea::GaeaView>,
 ) {
+    let stepped = paper.0 && gaea.rainforest;
     let Ok((mut rig, mut tf, mut proj)) = q.single_mut() else { return };
     let dt = time.delta_secs();
     if home.0 || layer.is_changed() && !layer.is_added() {
@@ -112,18 +127,44 @@ fn control_camera(
         return;
     }
     let mut manual = false;
-    if keys.pressed(KeyCode::KeyQ) {
-        rig.yaw += 1.4 * dt;
-        manual = true;
-    }
-    if keys.pressed(KeyCode::KeyE) {
-        rig.yaw -= 1.4 * dt;
-        manual = true;
-    }
-    if buttons.pressed(MouseButton::Right) && motion.delta != Vec2::ZERO {
-        rig.yaw -= motion.delta.x * 0.006;
-        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(5f32.to_radians(), 75f32.to_radians());
-        manual = true;
+    if stepped {
+        // Q and E turn one step; a right-drag turns freely and settles on the nearest step when let go.
+        if keys.just_pressed(KeyCode::KeyQ) {
+            rig.yaw_goal = snap_yaw(rig.yaw_goal) + YAW_STEP;
+            manual = true;
+        }
+        if keys.just_pressed(KeyCode::KeyE) {
+            rig.yaw_goal = snap_yaw(rig.yaw_goal) - YAW_STEP;
+            manual = true;
+        }
+        if buttons.pressed(MouseButton::Right) && motion.delta != Vec2::ZERO {
+            rig.yaw -= motion.delta.x * 0.006;
+            rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(18f32.to_radians(), 60f32.to_radians());
+            rig.yaw_goal = rig.yaw;
+            manual = true;
+        }
+        if buttons.just_released(MouseButton::Right) {
+            rig.yaw_goal = snap_yaw(rig.yaw);
+        }
+        if !buttons.pressed(MouseButton::Right) && !rig.homing {
+            let d = (rig.yaw_goal - rig.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            rig.yaw += d * (dt * 8.0).min(1.0);
+        }
+    } else {
+        if keys.pressed(KeyCode::KeyQ) {
+            rig.yaw += 1.4 * dt;
+            manual = true;
+        }
+        if keys.pressed(KeyCode::KeyE) {
+            rig.yaw -= 1.4 * dt;
+            manual = true;
+        }
+        if buttons.pressed(MouseButton::Right) && motion.delta != Vec2::ZERO {
+            rig.yaw -= motion.delta.x * 0.006;
+            rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(5f32.to_radians(), 75f32.to_radians());
+            manual = true;
+        }
+        rig.yaw_goal = rig.yaw;
     }
     if !ui_hover.0 {
         let lines = match scroll.unit {
@@ -179,6 +220,7 @@ fn control_camera(
         rig.yaw += dyaw * k;
         rig.pitch += (pitch - rig.pitch) * k;
         rig.view_height += (view - rig.view_height) * k;
+        rig.yaw_goal = yaw;
         if dyaw.abs() < 0.002 && (pitch - rig.pitch).abs() < 0.002 && (view - rig.view_height).abs() < 0.005 {
             rig.homing = false;
         }

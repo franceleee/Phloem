@@ -40,6 +40,13 @@ pub struct LeafSway {
     reach: Vec<[f32; 2]>,
 }
 
+/// Your plant's two materials, so the paper look can light them like the cut-outs.
+#[derive(Resource)]
+pub struct PlantMats {
+    pub stem: Handle<StandardMaterial>,
+    pub leaf: Handle<StandardMaterial>,
+}
+
 /// Leaves move at most this often (seconds): smooth enough, and keeps the upload small.
 const SWAY_STEP: f32 = 1.0 / 30.0;
 
@@ -58,6 +65,7 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
         cull_mode: None,
         ..default()
     });
+    commands.insert_resource(PlantMats { stem: stem_mat.clone(), leaf: leaf_mat.clone() });
     commands.spawn((Mesh3d(stems.clone()), MeshMaterial3d(stem_mat)));
     commands.spawn((Mesh3d(leaves.clone()), MeshMaterial3d(leaf_mat)));
     commands.insert_resource(PlantMeshes { stems, leaves, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });

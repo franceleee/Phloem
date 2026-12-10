@@ -78,6 +78,45 @@ struct PaperAssets {
     shown: HashMap<u32, (Entity, usize, usize)>,
     /// Per look, today's tint (health and season); the daylight is laid over it every frame.
     tints: [Color; LOOKS],
+    /// The soft contact shadow under each cut-out (one shared disc and material).
+    shadow_mesh: Handle<Mesh>,
+    shadow_mat: Handle<StandardMaterial>,
+    shadows: HashMap<u32, Entity>,
+}
+
+/// A soft round shadow on the ground under a paper plant, like a standee on a table.
+#[derive(Component)]
+struct PaperShadow;
+
+/// A flat disc of radius 1 on the ground, its texture a soft round shadow.
+fn shadow_disc() -> Mesh {
+    let pos = vec![[-1.0, 0.0, -1.0], [1.0, 0.0, 1.0], [1.0, 0.0, -1.0], [-1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0]];
+    let uv = vec![[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 6])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+}
+
+/// The shadow's picture: dark in the middle, fading to nothing at the edge (64 x 64, made here).
+fn shadow_image() -> Image {
+    let n = 64usize;
+    let mut px = vec![0u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, (y as f32 + 0.5) / n as f32 * 2.0 - 1.0);
+            let r2 = (dx * dx + dy * dy).min(1.0);
+            let a = (1.0 - r2).powi(2);
+            px[(y * n + x) * 4 + 3] = (a * 255.0) as u8;
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        px,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
 }
 
 /// A paper plant standing for a neighbour.
@@ -99,6 +138,16 @@ fn stage_quad(stage: usize) -> Mesh {
 
 fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let stages = [0, 1, 2, 3].map(|s| meshes.add(stage_quad(s)));
+    let shadow_mesh = meshes.add(shadow_disc());
+    let shadow_tex = images.add(shadow_image());
+    let shadow_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.16, 0.13, 0.08, 0.55),
+        base_color_texture: Some(shadow_tex),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        depth_bias: 50.0,
+        ..default()
+    });
     let mats = CARDS
         .iter()
         .map(|c| {
@@ -118,7 +167,7 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
             })
         })
         .collect();
-    commands.insert_resource(PaperAssets { stages, mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS] });
+    commands.insert_resource(PaperAssets { stages, mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS], shadow_mesh, shadow_mat, shadows: HashMap::new() });
 }
 
 /// Which card a plant wears: trees and palms by species among the tree and palm cards (about one
@@ -190,6 +239,9 @@ fn sync_paper(
         for (_, (e, _, _)) in a.shown.drain() {
             commands.entity(e).despawn();
         }
+        for (_, e) in a.shadows.drain() {
+            commands.entity(e).despawn();
+        }
         return;
     }
     // Season tints, shared by every card: the dry season yellows and dulls the paper a little.
@@ -202,7 +254,21 @@ fn sync_paper(
     for r in w.rivals.iter().filter(|r| r.alive) {
         alive.insert(r.id);
         let (card, stage) = (card_for(r), stage_for(r));
-        let tf = place(r, w.soil.ground_height(r.x, r.z), card, stage);
+        let ground = w.soil.ground_height(r.x, r.z);
+        let tf = place(r, ground, card, stage);
+        // The shadow: about as wide as the cut-out's base mound, a little wider for big crowns.
+        let width = tf.scale.y * CARDS[card].fill[stage].0;
+        let sr = (width * if stage == 3 { 0.32 } else { 0.24 }).max(0.03);
+        let stf = Transform::from_xyz(r.x, ground + 0.004, r.z).with_scale(Vec3::new(sr, 1.0, sr * 0.75));
+        match a.shadows.get(&r.id).copied() {
+            Some(se) => {
+                commands.entity(se).insert(stf);
+            }
+            None => {
+                let se = commands.spawn((Mesh3d(a.shadow_mesh.clone()), MeshMaterial3d(a.shadow_mat.clone()), stf, PaperShadow, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver)).id();
+                a.shadows.insert(r.id, se);
+            }
+        }
         let mat = a.mats[card][look_for(r)].clone();
         match a.shown.get(&r.id).copied() {
             Some((e, _, _)) => {
@@ -225,19 +291,31 @@ fn sync_paper(
         if let Some((e, _, _)) = a.shown.remove(&id) {
             commands.entity(e).despawn();
         }
+        if let Some(e) = a.shadows.remove(&id) {
+            commands.entity(e).despawn();
+        }
     }
 }
 
 /// The daylight on the paper: the sun's colour and strength over a floor of ambient light, so the
 /// cut-outs warm at dawn and dusk and dim at night like everything else. Checked every frame (the
 /// sun moves with the clock); only a few dozen materials, and only when the light changed.
-fn paper_daylight(a: Option<Res<PaperAssets>>, sun: Query<&DirectionalLight, With<super::scene::Sun>>, mut materials: ResMut<Assets<StandardMaterial>>, mut last: Local<Option<[f32; 4]>>) {
+fn paper_daylight(
+    a: Option<Res<PaperAssets>>,
+    plant: Option<Res<super::plant_render::PlantMats>>,
+    look: Res<PaperLook>,
+    gaea: Res<GaeaView>,
+    sun: Query<&DirectionalLight, With<super::scene::Sun>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut last: Local<Option<[f32; 5]>>,
+) {
     let Some(a) = a else { return };
     let Ok(light) = sun.single() else { return };
     let strength = 0.38 + 0.62 * (light.illuminance / 9000.0).clamp(0.0, 1.0);
     let c = light.color.to_linear();
     let day = [c.red * strength, c.green * strength, c.blue * strength];
-    let key = [day[0], day[1], day[2], a.tints.iter().map(|t| t.to_linear().red + t.to_linear().blue).sum::<f32>()];
+    let on = look.0 && gaea.rainforest;
+    let key = [day[0], day[1], day[2], a.tints.iter().map(|t| t.to_linear().red + t.to_linear().blue).sum::<f32>(), on as u8 as f32];
     if *last == Some(key) {
         return;
     }
@@ -247,6 +325,17 @@ fn paper_daylight(a: Option<Res<PaperAssets>>, sun: Query<&DirectionalLight, Wit
             if let Some(mut m) = materials.get_mut(h) {
                 let t = a.tints[k].to_linear();
                 m.base_color = Color::linear_rgb(t.red * day[0], t.green * day[1], t.blue * day[2]);
+            }
+        }
+    }
+    // Your plant joins the paper: lit the same way, so it does not read as a pale 3D model among
+    // the cut-outs (its own colours, health and season, stay in its vertices). A touch brighter
+    // than the cards, so the eye finds it first.
+    if let Some(p) = plant {
+        for h in [&p.leaf, &p.stem] {
+            if let Some(mut m) = materials.get_mut(h) {
+                m.unlit = on;
+                m.base_color = if on { Color::linear_rgb(day[0] * 1.08, day[1] * 1.08, day[2] * 1.08) } else { Color::WHITE };
             }
         }
     }
@@ -268,7 +357,7 @@ fn face_camera(cam: Query<&CameraRig>, mut q: Query<&mut Transform, With<PaperPl
 
 /// As the 3D plants: a paper plant standing between the camera and its focus is hidden, and in
 /// the Below layer the ones on the cut-away side go with their ground.
-fn paper_cutaway(sim: Res<Sim>, assets: Option<Res<PaperAssets>>, cam: Query<(&GlobalTransform, &CameraRig)>, cut: Res<GroundCut>, mut vis: Query<&mut Visibility, With<PaperPlant>>) {
+fn paper_cutaway(sim: Res<Sim>, assets: Option<Res<PaperAssets>>, cam: Query<(&GlobalTransform, &CameraRig)>, cut: Res<GroundCut>, mut vis: Query<&mut Visibility, Or<(With<PaperPlant>, With<PaperShadow>)>>) {
     let Some(a) = assets else { return };
     let Ok((ct, rig)) = cam.single() else { return };
     let back = ct.back().as_vec3();
@@ -280,9 +369,11 @@ fn paper_cutaway(sim: Res<Sim>, assets: Option<Res<PaperAssets>>, cam: Query<(&G
         let perp = (rel - back * along).length();
         let blocking = (along > 0.0 && perp < r.crown_r.max(r.height * 0.3) + rig.view_height * 0.18) || cut.removes(Vec3::new(r.x, 0.0, r.z));
         let v = if blocking { Visibility::Hidden } else { Visibility::Inherited };
-        if let Ok(mut cur) = vis.get_mut(e) {
-            if *cur != v {
-                *cur = v;
+        for e in [Some(e), a.shadows.get(&r.id).copied()].into_iter().flatten() {
+            if let Ok(mut cur) = vis.get_mut(e) {
+                if *cur != v {
+                    *cur = v;
+                }
             }
         }
     }

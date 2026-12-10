@@ -969,7 +969,7 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
             if near2 > 1.2 * 1.2 && rng.random::<f32>() < 0.008 {
                 let s = rng.random_range(0.15..0.28);
                 let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                put(&mut commands, &a.bark_mat, &a.termite, p, Vec3::splat(s), y, Some(true), true, false);
+                put(&mut commands, &a.stone_mat, &a.termite, p, Vec3::splat(s), y, Some(true), true, false);
             }
             if light < 0.7 && rng.random::<f32>() < 0.03 {
                 let (s, p, y) = (rng.random_range(0.2..0.35), spot(&mut rng, 0.2), yaw(&mut rng));

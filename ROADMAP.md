@@ -69,7 +69,18 @@ From Franz's first play: he was lost on entering the game.
 - [x] DNA strings tolerate future genes; seeds come from a separate source (ready for fixed species later)
 - [x] Dipterocarp canopy crowns, double-sided fronds, pale fast-rotting rainforest snags, storm log ground fix (0.0.16)
 
-## 0.0.19: Early game (current)
+## 0.0.21 onward: Shoebox diorama and personality (current)
+Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical paper-collage diorama, then deepen play.
+- [x] Neighbours as paper cut-outs from the life-stage cards (rainforest); warm paper backdrop, moss-and-litter floor
+- [ ] Art pass: your plant in the paper style, contact shadows under cut-outs, props as cut-outs, fixed diorama camera angles, warm HUD
+- [ ] Rival personalities: each neighbour wears an ecological moniker read from its real traits and behaviour (Fast Pioneer, Deep Drinker, Shade Lurker, Chemical Bully, and our own), and a Neighbourhood ledger of the top shade and root competitors with their trend
+- [ ] The same monikers on the seed screen: each seed choice is introduced by its character, not only numbers
+- [ ] Early fungus contract (pulled forward from 0.0.19): one network met in year 1, sugar for nitrogen and soil sensed ahead, a rival courting it too
+- [ ] Steer the roots: a target or bias placed in Below (toward a find, around rock or a toxic zone)
+- [ ] A mid-game goal: first flower and seed (or first runner) within 2 to 4 years
+- [ ] Later dilemmas: ant pact, seedling start split, emergency leaf drop
+
+## 0.0.19: Early game
 - [x] Choose where the seed sprouts: Clearing, Shade, Rock
 - [x] Snails: an early grazer that eats low leaves; Defence puts them off
 - [x] Soil exploration: Water and Nitrogen maps show only soil the roots have felt; finds are named

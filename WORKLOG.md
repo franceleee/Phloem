@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): diorama camera steps, contact shadows, your plant in the paper light
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: agrees with the plan (commit Gemini's work, art pass, then fungus, root steering, first seed); also wants Gemini's rival monikers, on the seed screen too. Go.
+- Committed Gemini's uncommitted 0.0.21 art work for Gemini (aacb7f8c). The staged build from before that commit already contained it.
+- ROADMAP.md: new section "0.0.21 onward: Shoebox diorama and personality" with the agreed order, rival monikers and Neighbourhood ledger, monikers on the seed screen.
+- camera.rs: in the paper look the view turns in eighth turns (Q/E one step; right-drag turns freely and settles on the nearest step; pitch 18 to 60 degrees), gliding to the step. Home lands on a step. Classic look unchanged. Guide camera tip updated.
+- paper.rs: a soft round contact shadow (one shared disc, texture made in code, alpha blend) under every paper plant, sized from its cut-out, hidden with the plant by the cut-away. Your plant's leaf and stem materials go unlit and take the same daylight tint as the cut-outs (a touch brighter) in the paper look; back to lit when it is off. plant_render.rs: `PlantMats` resource.
+- props.rs: termite mounds wear the lichen grain instead of bark (bark on a dirt mound read oddly).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 84 passed. Rainforest smoke `--shots`: SMOKE OK. Looked at rf2_wet_season (shadows under the trees) and rf5_wet_again_close (your plant in the paper light).
+- Not checked: the stepped turning in play (no input in the smoke test).
+
 ## 2026-12-10 [Gemini], branch 0.0.21 (version 0.0.21): paper-diorama backdrop, floor, tufts, puddles and textured props
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_BUILD_JOBS=4`). Franz: focus on art style first — implement warm botanical-plate backdrop and unify ground, tufts, rocks, logs, puddles and mounds.
 - **Warm botanical-plate backdrop** (`palette.rs`, `scene.rs`): added handmade-paper backdrop tones (`PAPER_DAY`, `PAPER_DUSK`, `PAPER_NIGHT`, `PAPER_HAZE`, `PAPER_OVERCAST`) matching Franz's Flow cards; `update_sun` switches to them and warms daytime ambient fill whenever `PaperLook` is active in the rainforest (Woodland and `--classic` keep the blue sky).

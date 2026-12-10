@@ -183,7 +183,7 @@ pub const ENTRIES: &[Entry] = &[
         "F also follows your plant, but keeps your zoom and angle.",
         "Home"),
     e("camera", "Moving the view", Topic::View,
-        "Q and E or right-drag rotate, the wheel zooms, WASD or middle-drag pans, F follows your plant.",
+        "Q and E or right-drag rotate (in the paper look in eighth turns, like a pop-up book), the wheel zooms, WASD or middle-drag pans, F follows your plant.",
         "Plants standing between you and your own plant are hidden so they never block it.",
         "Q E, W A S D, F, wheel"),
     e("marker", "Plant marker", Topic::View,
