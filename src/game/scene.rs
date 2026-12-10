@@ -79,7 +79,7 @@ fn spawn_scene(
     mode: Res<MapMode>,
 ) {
     let w = &sim.0;
-    // Sun with one modest shadow cascade (iGPU friendly).
+    // Sun with one shadow cascade (the GTX 1080 floor could afford more; see VISION.md section 8).
     commands.spawn((
         DirectionalLight { illuminance: 9000.0, shadow_maps_enabled: true, color: Color::srgb(1.0, 0.96, 0.88), ..default() },
         Transform::from_xyz(0.0, 10.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),

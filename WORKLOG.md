@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): hardware floor raised to a GTX 1080
+Shell: Git Bash through Claude Code on Franz's desktop PC. Franz: drop the iGPU requirement, target a 1080 GPU.
+- VISION.md section 8: the minimum is now a GeForce GTX 1080 class desktop GPU (8 GB video memory) and 16 GB RAM, 60 fps at 1080p. Painted textures, more detailed meshes and fuller sun shadows are allowed; still no ray tracing; rivals stay instanced.
+- scene.rs: the "iGPU friendly" comment on the sun shadow updated. No rendering setting changed (still one shadow cascade).
+- Unchanged: the RAM and install size limits (1-1.5 GB, 200 MB) in VISION.md; textures may push the install size later. Older WORKLOG entries that mention a weak iGPU are history and left as they are.
+### Checked
+- Docs and one comment only. `cargo build`: OK, 0 warnings. Tests and smoke not rerun (no code behaviour changed).
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): lichen and fruit
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: keep going with the art assets.
 - **Lichen** (`rival_render.rs`, palette.rs): woodland trunks without moss that reach 5 years wear pale grey-green lichen (about half of those). Backlog 6.

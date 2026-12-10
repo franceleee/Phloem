@@ -50,9 +50,9 @@ This file is the yardstick. Every feature is checked against it.
 - Music: one distinctive, pleasant earworm theme, arranged generatively from game state (time of day picks instruments, season picks key and mood, plant health adds or thins layers) so it never repeats exactly. The theme itself is human-made or licensed.
 
 ## 8. Hardware: a hard rule
-- Must run well on a 2020 iGPU laptop with 8 GB RAM (reference: Ryzen 7 4700U, Radeon Vega 7, 16 GB). Target 60 fps at 1080p there.
+- Minimum: a desktop GPU of the GeForce GTX 1080 class (8 GB video memory) and 16 GB RAM. Target 60 fps at 1080p there. (Franz, 2026-12-10: the earlier floor, a 2020 iGPU laptop, is dropped.)
 - Game RAM under about 1-1.5 GB; install under about 200 MB; saves in kilobytes.
-- No ray tracing or heavy post-processing; one modest sun shadow; instanced rivals.
+- Within that budget, painted textures, more detailed meshes and fuller sun shadows are allowed. Still no ray tracing; rivals stay instanced (shared meshes and materials).
 
 ## 9. Fair randomness
 - Surprises (dry spells, heat waves, late frosts, storms, aphids, soaking rain) are forecast in the log days ahead, with a hint of what helps.
