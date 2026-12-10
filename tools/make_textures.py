@@ -81,6 +81,9 @@ def moss_and_lichen():
     # Feather moss mat and the script-marked crustose lichen from the lichens and mosses cards (2K).
     panel("Rainforest_lichens_and_mosses", "c85bc44b", (2140, 580, 2330, 990), (600, 1280), 0.86, 0.15, "moss.png")
     panel("Rainforest_lichens_and_mosses", "c85bc44b", (200, 450, 430, 950), (600, 1280), 0.86, 0.15, "lichen.png")
+    # A soft mossy grain for the ground: the cushion moss mat, low contrast, so the floor's own
+    # colours (season, moisture, litter, the map views' colours are kept plain) stay in charge.
+    panel("Rainforest_lichens_and_mosses", "2d225671", (2095, 570, 2395, 970), (768, 1024), 0.93, 0.08, "floor.png")
 
 
 def leaf_cutouts():

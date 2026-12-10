@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): mossy grain on the ground
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
+- tools/make_textures.py: floor.png, the cushion moss mat from the lichens and mosses card (2K), low contrast (mean 0.93, spread 0.08) so the floor's own colours stay in charge. scene.rs: the ground top has its own material with it, laid flat from above, repeating every 2.5 m; only in the normal view (the Water, Nitrogen and Light maps get no texture coordinates and stay plain).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed (texture test covers floor.png). Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at 2_plant_summer (grain under the plant), rf3_dry_season (grain over the brown dry-season floor), 5b_water_map_early (plain, smooth gradient).
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): veined leaves (your plant, big rainforest leaves, palm and fern leaflets)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
 - tools/make_textures.py `rectified_leaf`: the coffee card's glossy leaf (2K) unrolled into a rectangle, each half of every row stretched on its own so the midrib runs down the middle and the veins reach both rims; grey, opaque. leaves.png is now 1024 x 1536: the four sprays in the top two thirds, the veined leaf and its mirror in the bottom third.

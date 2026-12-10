@@ -105,6 +105,7 @@ fn spawn_scene(
     sim: Res<Sim>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mode: Res<MapMode>,
 ) {
     let w = &sim.0;
@@ -120,11 +121,14 @@ fn spawn_scene(
     ));
 
     let vertex_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() });
+    // The ground's own material: the soft moss grain from the cards over the floor's colours.
+    let floor_tex = super::textures::load(&mut images, "floor", super::textures::FLOOR);
+    let ground_mat = materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: floor_tex, perceptual_roughness: 0.95, ..default() });
 
     // Top surface.
     let none = GroundCut(None);
     let top = meshes.add(ground_mesh(&sim, *mode, &none, 0.0, false));
-    commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(vertex_mat.clone()), GroundTop));
+    commands.spawn((Mesh3d(top.clone()), MeshMaterial3d(ground_mat), GroundTop));
 
     // Side walls showing the strata, like a cut-away terrarium.
     let walls = meshes.add(walls_mesh(&sim, &none));
@@ -603,8 +607,17 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
     let mesh = smooth(build_mesh(pos[..ground_verts].to_vec(), nor[..ground_verts].to_vec(), col[..ground_verts].to_vec()), 50.0);
     let Some(bevy::mesh::VertexAttributeValues::Float32x3(ground_nor)) = mesh.attribute(Mesh::ATTRIBUTE_NORMAL) else { return build_mesh(pos, nor, col) };
     nor[..ground_verts].copy_from_slice(ground_nor);
-    build_mesh(pos, nor, col)
+    let mesh = build_mesh(pos, nor, col);
+    if mode != MapMode::Normal {
+        // The map views stay plain colours (no texture coordinates, so no grain).
+        return mesh;
+    }
+    // The moss grain repeats every 2.5 m, laid flat from above.
+    super::textures::planar_uvs(mesh, FLOOR_UV)
 }
+
+/// Ground texture repeats per metre.
+const FLOOR_UV: f32 = 0.4;
 
 /// How hazy a hot day looks (0 below 27 °C, 1 at 35 °C and up).
 pub fn heat_haze(temp: f32) -> f32 {
