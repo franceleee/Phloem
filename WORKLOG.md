@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): veined leaves on props, white atlas corner
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
+- props.rs: prop meshes gain texture coordinates where they have leaves (`blade`: bromeliads, pitcher plant leaves, orchids, seed grass and the rest; `aroid_leaf`: Alocasia, Caladium, elephant ear, Calathea). The prop material takes the atlas; props without leaves get no texture coordinates and keep plain colours.
+- leaves.png: the atlas's top-left 32 px are white instead of grey (217). Untextured parts of a textured mesh (lianas, petioles, rims) sample there; grey made them about 30% darker in linear light.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Saves twice: SMOKE OK, second continued. Looked at rf9c_new_plants (aroids veined) and 13_props_close.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): mossy grain on the ground
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
 - tools/make_textures.py: floor.png, the cushion moss mat from the lichens and mosses card (2K), low contrast (mean 0.93, spread 0.08) so the floor's own colours stay in charge. scene.rs: the ground top has its own material with it, laid flat from above, repeating every 2.5 m; only in the normal view (the Water, Nitrogen and Light maps get no texture coordinates and stay plain).

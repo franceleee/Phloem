@@ -187,8 +187,8 @@ def leaf_atlas():
     """Four leaf sprays cut from the 2K specimen cards, grey with alpha, in a 2 x 2 block for the
     crowns' paper-leaf cards (top two thirds of the atlas); below them a single veined leaf (the
     coffee card's), unrolled, and its mirror image, for every drawn leaf blade (your plant's, big
-    rainforest leaves, palm and fern leaflets). The top-left 32 px stay opaque grey: geometry
-    without its own texture coordinates (lianas) samples there."""
+    rainforest leaves, palm and fern leaflets). The top-left 32 px are opaque white: geometry
+    without its own texture coordinates (lianas, petioles, props) samples there and keeps its colour."""
     sprays = [
         ("Cariniana_legalis_specimen_card", (1120, 340, 1530, 750)),
         ("Cashew_specimen_card", (800, 535, 1210, 1100)),
@@ -218,7 +218,7 @@ def leaf_atlas():
     vein = (rectified_leaf("Coffea_arabica_specimen_card", (160, 262, 530, 950), cell) * 255).astype(np.uint8)
     a[cell * 2 :, :cell] = vein
     a[cell * 2 :, cell:] = vein[:, ::-1]
-    a[:32, :32] = (217, 217, 217, 255)
+    a[:32, :32] = (255, 255, 255, 255)
     os.makedirs(OUT, exist_ok=True)
     Image.fromarray(a, "RGBA").save(os.path.join(OUT, "leaves.png"), optimize=True)
     print("wrote leaves.png", a.shape[1], "x", a.shape[0])

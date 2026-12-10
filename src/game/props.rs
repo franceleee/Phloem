@@ -59,10 +59,12 @@ struct PropAssets {
     liana: Handle<Mesh>,
 }
 
-fn setup_props(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn setup_props(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut add = |m: Mesh| meshes.add(m);
     let a = PropAssets {
-        mat: materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }),
+        // Leaves on props wear the veined leaf from the atlas; other props have no texture
+        // coordinates and keep their plain colours.
+        mat: materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: super::textures::load(&mut images, "leaves", super::textures::LEAVES), perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }),
         stump: add(stump_mesh()),
         pebbles: add(pebbles_mesh()),
         boulder: add(boulder_mesh()),
@@ -123,19 +125,27 @@ struct B {
     p: Vec<[f32; 3]>,
     n: Vec<[f32; 3]>,
     c: Vec<[f32; 4]>,
+    /// Texture coordinates, only where a leaf carries the veined leaf from the atlas.
+    u: Vec<[f32; 2]>,
 }
 
 impl B {
     fn new() -> Self {
-        B { p: Vec::new(), n: Vec::new(), c: Vec::new() }
+        B { p: Vec::new(), n: Vec::new(), c: Vec::new(), u: Vec::new() }
     }
     #[allow(clippy::too_many_arguments)]
     fn t(&mut self, a: Vec3, b: Vec3, c: Vec3, ca: [f32; 4], cb: [f32; 4], cc: [f32; 4]) {
         tri(&mut self.p, &mut self.n, &mut self.c, a, b, c, ca, cb, cc);
     }
+    /// Texture coordinates for the triangles just added (the last `uvs.len()` vertices).
+    fn uv(&mut self, uvs: &[[f32; 2]]) {
+        self.u.resize(self.p.len() - uvs.len(), super::tree_shapes::LEAF_ATLAS_SOLID);
+        self.u.extend_from_slice(uvs);
+    }
+
     fn mesh(self) -> Mesh {
         // Smooth shading on every prop; edges sharper than 55 degrees (blades, lids) stay crisp.
-        super::scene::smooth(build_mesh(self.p, self.n, self.c), 55.0)
+        super::tree_shapes::with_uvs(super::scene::smooth(build_mesh(self.p, self.n, self.c), 55.0), self.u)
     }
 }
 
@@ -182,6 +192,9 @@ fn blade(b: &mut B, base: Vec3, mid: Vec3, tip: Vec3, side: Vec3, w0: f32, w: f3
     b.t(base - side * w0, mid - side * w, mid + side * w, c0, c1, c1);
     b.t(base - side * w0, mid + side * w, base + side * w0, c0, c1, c0);
     b.t(mid - side * w, tip, mid + side * w, c1, c2, c1);
+    // The veined leaf from the atlas: midrib from base to tip.
+    let uv = super::tree_shapes::vein_uv;
+    b.uv(&[uv(0.0, -0.3), uv(0.5, -1.0), uv(0.5, 1.0), uv(0.0, -0.3), uv(0.5, 1.0), uv(0.0, 0.3), uv(0.5, -1.0), uv(1.0, 0.0), uv(0.5, 1.0)]);
 }
 
 // ---------------------------------------------------------------- woodland props
@@ -553,6 +566,9 @@ fn aroid_leaf(b: &mut B, joint: Vec3, dir: Vec3, len: f32, width: f32, droop: f3
     for i in 0..n {
         let (p0, p1) = (pts[i], pts[(i + 1) % n]);
         b.t(c, at(p0.0, p0.1), at(p1.0, p1.1), cc, col(i), col((i + 1) % n));
+        // The veined leaf from the atlas: along runs base (-0.4) to tip (1), across by the half width.
+        let vu = |p: (f32, f32)| super::tree_shapes::vein_uv((p.0 + 0.4) / 1.4, p.1 / 0.56);
+        b.uv(&[vu((0.18, 0.0)), vu(p0), vu(p1)]);
     }
     // Veins: thin strips from the heart out to every third edge point, just above the blade.
     let lift = Vec3::Y * 0.004 * len;
