@@ -138,8 +138,11 @@ fn spawn_scene(
     // Ground cover and rocks, placed from the soil (rebuilt when another world is loaded).
     let blade = meshes.add(tuft_mesh(false));
     let fern = meshes.add(tuft_mesh(true));
+    // Ground cover wears the cut-outs of the leaf atlas (the fern and grass cards, and the veined
+    // leaf on the rainforest's leafy tufts), cut along their outline.
+    let cover_tex = super::textures::load(&mut images, "leaves", super::textures::LEAVES);
     let cover_mats: Vec<Handle<StandardMaterial>> = (0..4)
-        .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
+        .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: cover_tex.clone(), alpha_mode: AlphaMode::Mask(0.5), perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
     let rock_mesh = meshes.add(rock_mesh());
     let rock_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, ..default() });
@@ -866,59 +869,33 @@ fn mushroom_mesh() -> Mesh {
     build_mesh(pos, nor, col)
 }
 
-/// A unit-height tuft: thin grass blades, or broader arching fern fronds.
+/// A ground-cover tuft as crossed cut-out cards (no triangles to see): the sword brake fern
+/// (Pteris) or a grassy clump of pleated straps, cut from Franz's cards (the leaf atlas's bottom
+/// row). Three upright cards turned 60 degrees apart, leaning a little outward, so the clump has
+/// body from any side. Normals point up, so every card is lit like the ground it stands on.
 fn tuft_mesh(fern: bool) -> Mesh {
-    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
-    let base = [0.55, 0.55, 0.55, 1.0];
-    let tip = [1.0, 1.0, 1.0, 1.0];
-    let shade_at = |t: f32| {
-        let v = 0.55 + 0.45 * t;
-        [v, v, v, 1.0]
-    };
-    let blades = if fern { 5 } else { 7 };
-    for k in 0..blades {
-        let a = k as f32 / blades as f32 * std::f32::consts::TAU + (k as f32 * 1.7).sin() * 0.3;
-        let dir = Vec3::new(a.cos(), 0.0, a.sin());
-        let side = Vec3::new(-a.sin(), 0.0, a.cos());
-        if fern {
-            // A pinnate frond, like the cards' ferns: a spine arching up and out, with paired
-            // leaflets that shorten toward the tip.
-            let spine = |t: f32| dir * (t * 1.0) + Vec3::Y * (1.2 * t - 0.75 * t * t);
-            let segs = 7;
-            for s in 0..segs {
-                let (t0, t1) = (s as f32 / segs as f32, (s + 1) as f32 / segs as f32);
-                let (p0, p1) = (spine(t0), spine(t1));
-                let w = 0.02 * (1.0 - t0);
-                tri(&mut pos, &mut nor, &mut col, p0 - side * w, p1, p0 + side * w, shade_at(t0), shade_at(t1), shade_at(t0));
-                let len = 0.32 * (1.0 - t0 * 0.8);
-                for sgn in [-1.0f32, 1.0] {
-                    let out = (side * sgn + dir * 0.35 - Vec3::Y * 0.15).normalize() * len;
-                    let mid = (p0 + p1) * 0.5;
-                    tri(&mut pos, &mut nor, &mut col, p0, mid + out, p1, shade_at(t0), tip, shade_at(t1));
-                }
-            }
-        } else {
-            // A grass blade: tapered and curving over, in a few segments.
-            let lean = 0.25 + (k as f32 * 2.3).sin().abs() * 0.3;
-            let h = 0.7 + (k as f32 * 3.1).cos().abs() * 0.3;
-            let at = |t: f32| dir * (lean * t * t) + Vec3::Y * (h * t);
-            let segs = 4;
-            for s in 0..segs {
-                let (t0, t1) = (s as f32 / segs as f32, (s + 1) as f32 / segs as f32);
-                let (w0, w1) = (0.05 * (1.0 - t0), 0.05 * (1.0 - t1));
-                let (a0, a1) = (at(t0), at(t1));
-                let (c0, c1) = (shade_at(t0), shade_at(t1));
-                if s + 1 == segs {
-                    tri(&mut pos, &mut nor, &mut col, a0 - side * w0, a1, a0 + side * w0, c0, tip, c0);
-                } else {
-                    tri(&mut pos, &mut nor, &mut col, a0 - side * w0, a1 - side * w1, a1 + side * w1, c0, c1, c1);
-                    tri(&mut pos, &mut nor, &mut col, a0 - side * w0, a1 + side * w1, a0 + side * w0, c0, c1, c0);
-                }
-            }
+    let (mut pos, mut nor, mut col, mut uv) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // Each atlas cell is square; the plant stands on its bottom edge.
+    let size = if fern { 2.0 } else { 1.6 };
+    let (u0, u1) = if fern { (0.0, 0.5) } else { (0.5, 1.0) };
+    let (v_top, v_bot) = (0.75, 1.0);
+    let cards = 3;
+    for k in 0..cards {
+        let a = k as f32 / cards as f32 * std::f32::consts::PI + if fern { 0.3 } else { 0.0 };
+        let across = Vec3::new(a.cos(), 0.0, a.sin()) * (size * 0.5);
+        let lean = Vec3::new(-a.sin(), 0.0, a.cos()) * (size * 0.12 * if k % 2 == 0 { 1.0 } else { -1.0 });
+        let up = Vec3::Y * size + lean;
+        let (bl, br, tr, tl) = (-across, across, across + up, -across + up);
+        let low = [0.62, 0.62, 0.62, 1.0];
+        let high = [1.0, 1.0, 1.0, 1.0];
+        for (p, c, t) in [(bl, low, [u0, v_bot]), (br, low, [u1, v_bot]), (tr, high, [u1, v_top]), (bl, low, [u0, v_bot]), (tr, high, [u1, v_top]), (tl, high, [u0, v_top])] {
+            pos.push(p.to_array());
+            nor.push([0.0, 1.0, 0.0]);
+            col.push(c);
+            uv.push(t);
         }
     }
-    let _ = base;
-    smooth(build_mesh(pos, nor, col), 60.0)
+    build_mesh(pos, nor, col).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
 }
 
 #[allow(clippy::too_many_arguments)]

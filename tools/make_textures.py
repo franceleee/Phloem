@@ -133,7 +133,16 @@ def crown():
     save(to_grey(a, 0.87, 0.15), "crown.png")
 
 
-def cutout(im):
+def blank(im, box):
+    """Paint a box (in the image's own pixels, scaled from a 2576-wide preview) with paper, to drop
+    a title or label that sits inside a crop."""
+    im = im.copy()
+    w = im.size[0] / max(1, im.size[0])
+    Image.Image.paste(im, (236, 228, 212), tuple(int(v * w) for v in box))
+    return im
+
+
+def cutout(im, pale=False):
     """Leaves and stems off the cream card: the paper and its soft shadows are pale and dull, the
     plant is saturated (green leaves, brown stems). Returns RGBA with a soft edge."""
     a = np.asarray(im, dtype=np.float32) / 255
@@ -143,6 +152,10 @@ def cutout(im):
     # Leaves: green and fairly saturated. Stems: strongly saturated or dark. Shadows on the paper
     # are warm and dull, so they fall out.
     fg = ((g >= r * 0.95) & (sat > 0.2)) | (sat > 0.42) | (mx < 0.33)
+    if pale:
+        # Silver-banded or pale leaves: any pixel at all greener than red (the cream paper is
+        # warmer than it is green, so it stays out).
+        fg |= (g > r * 1.01) & (sat > 0.06)
     m = Image.fromarray((fg * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(5))
     # Open (drop specks), then close (fill the pale holes olive leaves leave), then soften.
     m = m.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
@@ -187,7 +200,8 @@ def leaf_atlas():
     """Four leaf sprays cut from the 2K specimen cards, grey with alpha, in a 2 x 2 block for the
     crowns' paper-leaf cards (top two thirds of the atlas); below them a single veined leaf (the
     coffee card's), unrolled, and its mirror image, for every drawn leaf blade (your plant's, big
-    rainforest leaves, palm and fern leaflets). The top-left 32 px are opaque white: geometry
+    rainforest leaves, palm and fern leaflets), and a bottom row of ground cover (fern, grass).
+    The top-left 32 px are opaque white: geometry
     without its own texture coordinates (lianas, petioles, props) samples there and keeps its colour."""
     sprays = [
         ("Cariniana_legalis_specimen_card", (1120, 340, 1530, 750)),
@@ -196,7 +210,7 @@ def leaf_atlas():
         ("Annona_reticulata_specimen_card", (95, 265, 545, 960)),
     ]
     cell = 512
-    atlas = Image.new("RGBA", (cell * 2, cell * 3), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (cell * 2, cell * 4), (0, 0, 0, 0))
     for k, (prefix, box) in enumerate(sprays):
         src = cutout(crop_display(card(prefix, "", CARDS_2K), box))
         bb = src.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
@@ -216,8 +230,45 @@ def leaf_atlas():
         atlas.alpha_composite(tile, (x0, y0))
     a = np.asarray(atlas).copy()
     vein = (rectified_leaf("Coffea_arabica_specimen_card", (160, 262, 530, 950), cell) * 255).astype(np.uint8)
-    a[cell * 2 :, :cell] = vein
-    a[cell * 2 :, cell:] = vein[:, ::-1]
+    a[cell * 2 : cell * 3, :cell] = vein
+    # Beside it, a feathery spray of moss (Thuidium, lichens and mosses card): the conifers' needles.
+    fs = cutout(crop_display(card("Rainforest_lichens_and_mosses", "c85bc44b", CARDS_2K), (1010, 330, 1575, 1230)))
+    fs = fs.crop(fs.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox())
+    sc = (cell - 8) / max(fs.size)
+    fs = fs.resize((max(1, int(fs.size[0] * sc)), max(1, int(fs.size[1] * sc))), Image.LANCZOS)
+    frgb = np.asarray(fs.convert("RGB"), dtype=np.float32) / 255
+    fal = np.asarray(fs.getchannel("A"), dtype=np.float32) / 255
+    flum = frgb[..., 0] * 0.3 + frgb[..., 1] * 0.59 + frgb[..., 2] * 0.11
+    flum = (flum - flum[fal > 0.5].mean()) / (flum[fal > 0.5].std() + 1e-6)
+    fg = np.clip(0.85 + flum * 0.13, 0, 1)
+    ftile = (np.dstack([fg, fg, fg, fal]) * 255).astype(np.uint8)
+    a[cell * 2 : cell * 3, cell:] = 0
+    fx, fy = cell + (cell - ftile.shape[1]) // 2, cell * 2 + (cell - ftile.shape[0]) // 2
+    a[fy : fy + ftile.shape[0], fx : fx + ftile.shape[1]] = ftile
+    # Bottom row: ground cover, standing on the cell's bottom edge: the sword brake fern, silver
+    # banded (Pteris ensiformis card, 2K; Franz: not the too-common Boston fern) and a grassy clump
+    # of pleated straps (Spathoglottis, ground orchid card).
+    cover = [
+        (cutout(blank(crop_display(card("Specimen_card_of_fern_73bcc012", "", CARDS_2K), (80, 90, 1440, 960)), (950, 0, 1500, 240)), pale=True), 0),
+        (cutout(crop_display(card("Botanical_orchid_species_card_7196b5ea"), (1290, 690, 1890, 1015))), 1),
+    ]
+    for src, k in cover:
+        bb = src.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
+        src = src.crop(bb)
+        s = min((cell - 8) / src.size[0], (cell - 8) / src.size[1])
+        src = src.resize((max(1, int(src.size[0] * s)), max(1, int(src.size[1] * s))), Image.LANCZOS)
+        rgb = np.asarray(src.convert("RGB"), dtype=np.float32) / 255
+        alpha = np.asarray(src.getchannel("A"), dtype=np.float32) / 255
+        lum = rgb[..., 0] * 0.3 + rgb[..., 1] * 0.59 + rgb[..., 2] * 0.11
+        on = alpha > 0.5
+        lum = (lum - lum[on].mean()) / (lum[on].std() + 1e-6)
+        g = np.clip(0.85 + lum * 0.13, 0, 1)
+        tile = (np.dstack([g, g, g, alpha]) * 255).astype(np.uint8)
+        x0 = k * cell + (cell - tile.shape[1]) // 2
+        y0 = cell * 4 - tile.shape[0] - 2
+        region = a[y0 : y0 + tile.shape[0], x0 : x0 + tile.shape[1]]
+        keep = tile[..., 3:4] > region[..., 3:4]
+        a[y0 : y0 + tile.shape[0], x0 : x0 + tile.shape[1]] = np.where(keep, tile, region)
     a[:32, :32] = (255, 255, 255, 255)
     os.makedirs(OUT, exist_ok=True)
     Image.fromarray(a, "RGBA").save(os.path.join(OUT, "leaves.png"), optimize=True)

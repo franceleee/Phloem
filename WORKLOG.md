@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): cut-out grass, ferns and conifer needles
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: the art still looks blocky, too many triangles; go ahead with cut-outs. Franz: the Boston fern is too common, so the fern is the sword brake fern (Pteris ensiformis) instead.
+- leaves.png is now 1024 x 2048, four rows: sprays (rows 1 and 2), the veined coffee leaf and a feathery moss spray (Thuidium, the conifers' needles) (row 3), ground cover (row 4: Pteris ensiformis whole plant with its silver bands, a grassy clump of pleated straps from the Spathoglottis ground orchid). make_textures.py: `cutout(pale=True)` keeps silver-banded leaves; `blank()` paints over a card title inside a crop.
+- scene.rs `tuft_mesh`: grass and fern tufts are three crossed upright cut-out cards (alpha mask) instead of triangle blades and fronds; normals up, so they are lit like the ground. The ground cover materials take the atlas. The rainforest's leafy tufts keep their veined paddle leaves.
+- tree_shapes.rs `conifer_crown`: each tier is a dark inner skirt covered in drooping needle-spray cards, instead of a smoothed cone.
+- vein_uv and leaf_cards follow the four-row atlas. Guide: What's new 0.0.20.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at 4_whole_plot (needle conifers, cut-out ground cover), 3c_fruit_a, 13_props_close, rf2_wet_season.
+- Not checked: tufts swaying (they keep the sway component), frame time on a GTX 1080.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): veined herb straps and seedling leaves
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
 - tree_shapes.rs: `Parts::face_uv` (texture coordinates that follow their corners when the winding flips). Herb strap leaves and seedling leaves carry the veined leaf (`vein_uv`), like your plant's.

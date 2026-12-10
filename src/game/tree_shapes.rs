@@ -108,10 +108,10 @@ pub(crate) fn with_uvs(mut mesh: Mesh, mut uv: Vec<[f32; 2]>) -> Mesh {
 /// Where in the leaf atlas the opaque grey corner is (for geometry that is not a leaf card).
 pub(crate) const LEAF_ATLAS_SOLID: [f32; 2] = [0.01, 0.01];
 
-/// The veined leaf in the atlas's bottom third, unrolled: (u, v) for a point on a leaf blade at
+/// The veined leaf in the atlas's third row (of four), unrolled: (u, v) for a point on a leaf blade at
 /// `t` along it (0 base, 1 tip) and `across` it (-1 left edge, 0 midrib, 1 right edge).
 pub(crate) fn vein_uv(t: f32, across: f32) -> [f32; 2] {
-    [0.25 + 0.25 * across.clamp(-1.0, 1.0), 1.0 - t.clamp(0.0, 1.0) / 3.0 * 0.98]
+    [0.25 + 0.25 * across.clamp(-1.0, 1.0), 0.75 - t.clamp(0.0, 1.0) * 0.25 * 0.98]
 }
 
 /// Half the width of a leaf card, in crown units (a crown spans about -1..1).
@@ -149,11 +149,11 @@ pub(crate) fn leaf_cards(pos: &mut Vec<[f32; 3]>, nor: &mut Vec<[f32; 3]>, col: 
         let s = LEAF_CARD * (0.8 + 0.4 * h(k, 8));
         let corners = [p - t * s - b * s, p + t * s - b * s, p + t * s + b * s, p - t * s + b * s];
         let cell = ((h(k, 9) * 4.0) as usize).min(3);
-        // The sprays fill the atlas's top two thirds, 2 x 2.
-        let (u0, v0) = ((cell % 2) as f32 * 0.5, (cell / 2) as f32 / 3.0);
+        // The sprays fill the atlas's top two rows (of four), 2 x 2.
+        let (u0, v0) = ((cell % 2) as f32 * 0.5, (cell / 2) as f32 * 0.25);
         let flip = h(k, 10) < 0.5;
         let (ul, ur) = if flip { (u0 + 0.5, u0) } else { (u0, u0 + 0.5) };
-        let uvs = [[ul, v0 + 1.0 / 3.0], [ur, v0 + 1.0 / 3.0], [ur, v0], [ul, v0]];
+        let uvs = [[ul, v0 + 0.25], [ur, v0 + 0.25], [ur, v0], [ul, v0]];
         // Light: the crown's height shading, darker deep in the clump and underneath.
         let base = crown_light(p.y.clamp(-1.0, 1.0), seed * 131 + k);
         let dim = (0.72 + 0.28 * (depth - 0.72) / 0.3) * if d.y < 0.0 { 0.85 } else { 1.0 };
@@ -250,42 +250,60 @@ pub fn broadleaf_crown(v: usize) -> Mesh {
 }
 
 /// Conifer crowns: 0 spruce (tiers), 1 narrow column (cypress-like), 2 pine (few broad, drooping
-/// tiers with gaps), 3 fir (many tidy tiers).
+/// tiers with gaps), 3 fir (many tidy tiers). Each tier is a dark inner skirt (the shade inside the
+/// tree) covered in needle sprays: cards of the feathery moss from Franz's lichens and mosses card,
+/// hanging out and down along the tier, so the silhouette is ragged and soft, not a cone.
 pub fn conifer_crown(v: usize) -> Mesh {
-    let (tiers, base_r, narrow, droop, sides) = match v % VARIANTS {
-        0 => (4, 1.0, 0.68, 0.15, 27),
-        1 => (7, 0.55, 0.45, 0.04, 21),
-        2 => (3, 1.0, 0.55, 0.32, 33),
-        _ => (6, 0.9, 0.78, 0.18, 27),
+    let (tiers, base_r, narrow, droop, sprays) = match v % VARIANTS {
+        0 => (4, 1.0, 0.68, 0.15, 16),
+        1 => (7, 0.55, 0.45, 0.04, 9),
+        2 => (3, 1.0, 0.55, 0.32, 18),
+        _ => (6, 0.9, 0.78, 0.18, 13),
     };
     let mut m = Parts::default();
     let step = 1.75 / tiers as f32;
+    let sides = 12;
     for k in 0..tiers {
         let f = k as f32 / tiers as f32;
         let base_y = -1.0 + f * 1.6;
         let apex_y = (base_y + step * 1.7).min(1.0);
         let rad = base_r * (1.0 - f * narrow);
         let apex = Vec3::new(0.0, apex_y, 0.0);
-        let centre = Vec3::new(0.0, base_y + 0.12, 0.0);
+        let inside = Vec3::new(0.0, (apex_y + base_y) * 0.5 - 0.2, 0.0);
+        // The inner skirt, a little smaller and darker than the needles.
         let rim = |s: usize| {
-            let a = s as f32 / sides as f32 * TAU + k as f32 * 0.5;
-            // A gently scalloped hem (a few soft lobes of hanging branches), not a saw edge.
-            let lobe = (a * 7.0 + k as f32).sin() * 0.5 + 0.5;
-            let rr = rad * (0.86 + 0.14 * lobe);
-            Vec3::new(a.cos() * rr, base_y - droop * (0.4 + 0.6 * lobe), a.sin() * rr)
+            let a = s as f32 / sides as f32 * TAU;
+            Vec3::new(a.cos() * rad * 0.78, base_y - droop * 0.6, a.sin() * rad * 0.78)
         };
-        // Colours by vertex, so neighbouring faces blend instead of showing as facets.
-        let top = crown_light(apex_y, (k * 31) as u32);
-        let edge = |s: usize| crown_light(base_y - 0.3, (k * 31 + s % sides) as u32 + 7);
+        let dark = |h: f32| {
+            let c = crown_light(h, k as u32 * 7);
+            [c[0] * 0.62, c[1] * 0.62, c[2] * 0.62, 1.0]
+        };
         for s in 0..sides {
-            let (r0, r1) = (rim(s), rim(s + 1));
-            m.face(apex, r0, r1, Vec3::new(0.0, (apex_y + base_y) * 0.5 - 0.2, 0.0), top, edge(s), edge(s + 1));
-            let under = crown_light(-1.0, 5);
-            m.face(r0, r1, centre, Vec3::new(0.0, base_y + 1.0, 0.0), under, under, under);
+            m.face_uv(apex, rim(s), rim(s + 1), inside, dark(apex_y), dark(base_y), dark(base_y), LEAF_ATLAS_SOLID, LEAF_ATLAS_SOLID, LEAF_ATLAS_SOLID);
+        }
+        // Needle sprays: from just below the tier's apex out past its rim, drooping.
+        let n = (sprays as f32 * (1.0 - f * 0.5)).round().max(5.0) as usize;
+        for s in 0..n {
+            let a = (s as f32 + 0.5 * (k % 2) as f32) / n as f32 * TAU + hash01(k as u32 * 37 + s as u32, 71) * 0.4;
+            let out = Vec3::new(a.cos(), 0.0, a.sin());
+            let start = apex - Vec3::Y * (apex_y - base_y) * (0.15 + 0.2 * hash01(s as u32 + k as u32 * 11, 72)) + out * rad * 0.15;
+            let reach = rad * (0.95 + 0.25 * hash01(s as u32 * 3 + k as u32, 73));
+            let tip = Vec3::new(a.cos() * reach, base_y - droop * (0.6 + 0.6 * hash01(s as u32, 74)), a.sin() * reach);
+            let along = tip - start;
+            let across = along.cross(Vec3::Y).normalize_or(Vec3::X) * along.length() * 0.42;
+            let lift = along.cross(across).normalize_or(Vec3::Y) * along.length() * 0.08;
+            let (c0, c1) = (crown_light(apex_y - 0.3, (k * 31 + s) as u32), crown_light(base_y, (k * 31 + s) as u32 + 9));
+            // The spray image stands base down, tip up: map its base to the start, tip to the tip.
+            let (ub, ut) = ([0.75, 0.75], [0.75, 0.5]);
+            let (bl, br) = (start - across, start + across);
+            let (tl, tr) = (tip - across + lift, tip + across + lift);
+            let uvl = |u: [f32; 2], d: f32| [u[0] + d, u[1]];
+            m.face_uv(bl, br, tr, inside, c0, c0, c1, uvl(ub, -0.25), uvl(ub, 0.25), uvl(ut, 0.25));
+            m.face_uv(bl, tr, tl, inside, c0, c1, c1, uvl(ub, -0.25), uvl(ut, 0.25), uvl(ut, -0.25));
         }
     }
-    // Smooth tiers, so a conifer reads as soft needles rather than stacked cones.
-    super::scene::smooth(m.mesh(), 50.0)
+    m.mesh()
 }
 
 /// Shrub crowns: a low mound of blobs, varied in spread and height.
