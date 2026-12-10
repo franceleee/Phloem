@@ -122,6 +122,19 @@ pub const PRUNE_PREVIEW: Color = Color::srgb(0.96, 0.42, 0.30);
 pub const STEM_STRAIN: Color = Color::srgb(0.66, 0.30, 0.22);
 /// Roots of a neighbour that drinks from the soil your roots reach.
 pub const RIVAL_ROOT_COMPETING: Color = Color::srgb(0.80, 0.52, 0.66);
+/// Extra ground props (props.rs) and the toxin ring.
+pub const ANTHILL: Color = Color::srgb(0.50, 0.37, 0.26);
+pub const SEED_HEAD: Color = Color::srgb(0.80, 0.68, 0.36);
+pub const CLOVER_LEAF: Color = Color::srgb(0.34, 0.58, 0.28);
+pub const CLOVER_BLOOM: Color = Color::srgb(0.96, 0.92, 0.94);
+pub const BROMELIAD_HEART: Color = Color::srgb(0.86, 0.30, 0.22);
+pub const PITCHER_LIP: Color = Color::srgb(0.62, 0.20, 0.24);
+pub const TERMITE: Color = Color::srgb(0.62, 0.40, 0.28);
+pub const TOXIN: Color = Color::srgb(0.62, 0.36, 0.74);
+/// Old bark furred with moss (a little, a lot) and a nitrogen-starved, pale crown.
+pub const BARK_MOSSY: Color = Color::srgb(0.38, 0.40, 0.28);
+pub const BARK_MOSSY_THICK: Color = Color::srgb(0.30, 0.42, 0.24);
+pub const LEAF_STARVED: Color = Color::srgb(0.70, 0.76, 0.46);
 
 // Interface signals (HUD numbers and edges)
 /// A number in the plant's favour.

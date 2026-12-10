@@ -198,6 +198,13 @@ fn smoke_drive(
     if st.frames == 128 && !rainforest {
         sim.0.hazards.current = None;
     }
+    // The toxin ring, for its close shot.
+    if st.frames == 204 {
+        sim.0.player.toxin = 0.7;
+    }
+    if st.frames == 220 {
+        sim.0.player.toxin = 0.0;
+    }
     // A storm, so its gusts and blown leaves get a shot.
     if st.frames == 274 {
         let day = sim.0.climate.day;
@@ -209,7 +216,7 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let woodland: [(u32, f32, MapMode, &str, f32); 14] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 16] = [
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
             (124, 1.6, MapMode::Normal, "1b_snails_close", 0.54),
             (135, 22.0, MapMode::Moisture, "5b_water_map_early", 0.54),
@@ -224,10 +231,12 @@ fn smoke_drive(
             (160, 5.0, MapMode::Normal, "10_summer_dawn", 0.27),
             (172, 5.0, MapMode::Normal, "11_summer_night", 0.96),
             (286, 6.0, MapMode::Normal, "12_storm", 0.54),
+            (205, 3.0, MapMode::Normal, "13_props_close", 0.54),
+            (218, 2.0, MapMode::Normal, "13b_toxin_ring", 0.54),
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 9] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 11] = [
             (115, 0.6, MapMode::Normal, "rf1_seedling_close", 0.54),
             (140, 6.0, MapMode::Normal, "rf2_wet_season", 0.54),
             (160, 22.0, MapMode::Normal, "rf4_dry_season_plot", 0.54),
@@ -237,6 +246,8 @@ fn smoke_drive(
             (300, 22.0, MapMode::Normal, "rf6_wet_season_plot", 0.54),
             (340, 22.0, MapMode::Light, "rf7_light_map", 0.54),
             (286, 6.0, MapMode::Normal, "rf8_storm", 0.54),
+            (205, 3.0, MapMode::Normal, "rf9_props_close", 0.54),
+            (218, 2.0, MapMode::Normal, "rf9b_toxin_ring", 0.54),
         ];
         let plan: &[(u32, f32, MapMode, &str, f32)] = if rainforest { &rain } else { &woodland };
         for &(frame, zoom, m, name, at) in plan {

@@ -249,6 +249,50 @@ pub fn herb_crown(v: usize) -> Mesh {
     m.mesh()
 }
 
+/// One flat leaf from base along out (a unit direction), widest at the middle, seen from both sides.
+#[allow(clippy::too_many_arguments)]
+fn sheet(m: &mut Parts, base: Vec3, out: Vec3, len: f32, w: f32, c0: [f32; 4], c1: [f32; 4], c2: [f32; 4]) {
+    let side = if out.y.abs() < 0.95 { Vec3::Y.cross(out).normalize() } else { Vec3::X };
+    let normal = side.cross(out).normalize_or_zero();
+    let mid = base + out * len * 0.5 + Vec3::Y * len * 0.12;
+    let tip = base + out * len;
+    for s in [1.0f32, -1.0] {
+        let inside = mid - normal * s;
+        m.face(base - side * w * 0.3, base + side * w * 0.3, mid + side * w, inside, c0, c0, c1);
+        m.face(base - side * w * 0.3, mid + side * w, mid - side * w, inside, c0, c1, c1);
+        m.face(mid - side * w, mid + side * w, tip, inside, c1, c1, c2);
+    }
+}
+
+/// Seedling crowns, for plants under 30 cm: 0 two seed leaves and a first pair of true leaves,
+/// 1 only the two seed leaves (just up), 2 a small rosette of five leaves, 3 grass-like straps.
+pub fn seedling_crown(v: usize) -> Mesh {
+    let mut r = rng(0x5EED + v as u64);
+    let mut m = Parts::default();
+    let (seed_leaves, true_leaves, straps) = match v % VARIANTS {
+        0 => (2, 2, 0),
+        1 => (2, 0, 0),
+        2 => (0, 5, 0),
+        _ => (0, 0, 4),
+    };
+    for k in 0..seed_leaves {
+        let a = k as f32 * PI + r.random_range(-0.2..0.2);
+        let out = Vec3::new(a.cos(), 0.25, a.sin()).normalize();
+        sheet(&mut m, Vec3::new(0.0, -0.3, 0.0), out, 0.9, 0.3, crown_light(-0.6, k as u32), crown_light(0.2, k as u32 + 7), crown_light(0.5, k as u32 + 9));
+    }
+    for k in 0..true_leaves {
+        let a = k as f32 / true_leaves as f32 * TAU + 1.0 + r.random_range(-0.2..0.2);
+        let out = Vec3::new(a.cos(), 0.7, a.sin()).normalize();
+        sheet(&mut m, Vec3::new(0.0, 0.1, 0.0), out, 0.8, 0.26, crown_light(-0.2, k as u32 + 20), crown_light(0.6, k as u32 + 27), crown_light(0.9, k as u32 + 29));
+    }
+    for k in 0..straps {
+        let a = k as f32 / straps as f32 * TAU + r.random_range(-0.3..0.3);
+        let out = Vec3::new(a.cos() * 0.45, 1.0, a.sin() * 0.45).normalize();
+        sheet(&mut m, Vec3::new(0.0, -0.5, 0.0), out, 1.3, 0.1, crown_light(-0.6, k as u32 + 40), crown_light(0.4, k as u32 + 47), crown_light(0.8, k as u32 + 49));
+    }
+    m.mesh()
+}
+
 // ---------------------------------------------------------------- trunks
 
 /// Bark colour multiplier: the bark material brings the colour; vertices only shade it.
@@ -430,7 +474,7 @@ mod tests {
     #[test]
     fn every_shape_builds_with_sane_size() {
         for v in 0..VARIANTS {
-            for m in [broadleaf_crown(v), conifer_crown(v), shrub_crown(v), herb_crown(v)] {
+            for m in [broadleaf_crown(v), conifer_crown(v), shrub_crown(v), herb_crown(v), seedling_crown(v)] {
                 let (lo, hi, n) = extent(&m);
                 assert!(n > 30);
                 assert!(lo.min_element() > -1.6 && hi.max_element() < 1.6, "crown {v}: {lo} {hi}");

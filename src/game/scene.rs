@@ -32,12 +32,12 @@ pub struct GroundTop;
 
 /// Grass and fern tufts: pure decoration, drawn in bulk, no shadows.
 #[derive(Resource)]
-struct GroundCover {
+pub(super) struct GroundCover {
     mats: Vec<Handle<StandardMaterial>>,
 }
 
 #[derive(Resource)]
-struct GroundState {
+pub(super) struct GroundState {
     mode: MapMode,
     cut: GroundCut,
     handle: Handle<Mesh>,
@@ -333,7 +333,7 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
 
 /// Another world was loaded: new ground, walls, tufts and rocks, and the season's grass colour.
 #[allow(clippy::too_many_arguments)]
-fn regen_scene(
+pub(super) fn regen_scene(
     mut commands: Commands,
     world_gen: Res<WorldGen>,
     mut seen: Local<u64>,

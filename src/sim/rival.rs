@@ -177,6 +177,12 @@ impl Rival {
         (self.leaf_area / self.target_leaf_area().max(1e-6)).clamp(0.0, 1.0)
     }
 
+    /// How well supplied with nitrogen the plant is, 0 (starved) to 1 (plenty): the same ratio that
+    /// limits its photosynthesis. Read by the drawing (a starved crown is pale).
+    pub fn n_status(&self) -> f32 {
+        (self.n_pool / (0.01 + self.leaf_area * LEAF_N_PER_M2 * 0.2)).clamp(0.0, 1.0)
+    }
+
     pub fn lai(&self) -> f32 {
         self.leaf_area / self.crown_area().max(1e-4)
     }

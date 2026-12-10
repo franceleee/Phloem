@@ -13,12 +13,12 @@ pub struct RivalRenderPlugin;
 
 impl Plugin for RivalRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_rival_assets).add_systems(Update, (regen_rivals, sync_rivals.after(regen_rivals), cutaway.after(sync_rivals)));
+        app.add_systems(Startup, setup_rival_assets).add_systems(Update, (regen_rivals, sync_rivals.after(regen_rivals), cutaway.after(sync_rivals), sway_crowns));
     }
 }
 
 const HUES: usize = 8;
-const HEALTH: usize = 3;
+const HEALTH: usize = 4;
 
 #[derive(Resource)]
 struct RivalAssets {
@@ -28,7 +28,8 @@ struct RivalAssets {
     trunks: Vec<Handle<Mesh>>,
     trunk: Handle<Mesh>,
     crown_mats: Vec<Handle<StandardMaterial>>,
-    bark: Handle<StandardMaterial>,
+    /// Bark furred with a little moss, and with a lot (old trees): see `bark_for`.
+    barks: Vec<Handle<StandardMaterial>>,
     herb_stem: Handle<StandardMaterial>,
     /// Crown entity, trunk entity and the mesh slot (kind * VARIANTS + style) they show.
     shown: HashMap<u32, (Entity, Entity, usize)>,
@@ -69,10 +70,12 @@ fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
         .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
     let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, perceptual_roughness: 1.0, ..default() });
+    let mut mossy = |c: Color| materials.add(StandardMaterial { base_color: c, perceptual_roughness: 1.0, ..default() });
+    let barks = vec![bark.clone(), mossy(pal::BARK_MOSSY), mossy(pal::BARK_MOSSY_THICK)];
     let herb_stem = materials.add(StandardMaterial { base_color: pal::STEM_GREEN, perceptual_roughness: 1.0, ..default() });
     let snag = materials.add(StandardMaterial { base_color: pal::SNAG, perceptual_roughness: 1.0, ..default() });
     let rf_snag = materials.add(StandardMaterial { base_color: pal::RF_SNAG, perceptual_roughness: 1.0, ..default() });
-    commands.insert_resource(RivalAssets { crowns, trunks, trunk, crown_mats, bark, herb_stem, shown: HashMap::new(), snags: HashMap::new(), snag, rf_snag, first: true });
+    commands.insert_resource(RivalAssets { crowns, trunks, trunk, crown_mats, barks, herb_stem, shown: HashMap::new(), snags: HashMap::new(), snag, rf_snag, first: true });
 }
 
 /// Cut-away: rivals standing between the camera and the camera's focus are hidden,
@@ -125,9 +128,19 @@ fn mat_index(r: &Rival) -> usize {
     let h = ((r.traits.hue * HUES as f32) as usize).min(HUES - 1);
     // Thirst shows before it does harm: a crown short of water already looks dull and yellowed.
     let look = r.health.min(r.water_status.clamp(0.0, 1.0) + 0.35);
-    let hl = if look > 0.7 { 0 } else if look > 0.35 { 1 } else { 2 };
+    let hl = if look > 0.7 {
+        // A healthy crown short of nitrogen is pale rather than yellow.
+        if r.n_status() < STARVED_BELOW { 3 } else { 0 }
+    } else if look > 0.35 {
+        1
+    } else {
+        2
+    };
     (deciduous(r) as usize * HUES + h) * HEALTH + hl
 }
+
+/// Below this nitrogen status (0..1) a crown is drawn pale.
+const STARVED_BELOW: f32 = 0.45;
 
 /// How full a crown looks: deciduous crowns follow their real leaf area (bare in winter).
 fn leafiness(r: &Rival) -> f32 {
@@ -148,6 +161,9 @@ fn deciduous_crown_width(leafy: f32) -> f32 {
 /// tree species are dipterocarps (kind 0), evergreen or not; about one in six is a palm (kind 1);
 /// shrubs are tree ferns and herbs big-leaved clumps.
 fn crown_kind(r: &Rival, rf: bool) -> usize {
+    if seedling(r) {
+        return SEEDLING_KIND;
+    }
     match r.form {
         Form::Tree if rf => palm_species(r) as usize,
         Form::Tree if !deciduous(r) => 1,
@@ -155,6 +171,14 @@ fn crown_kind(r: &Rival, rf: bool) -> usize {
         Form::Shrub => 2,
         Form::Herb => 3,
     }
+}
+
+/// Crown kind of a seedling: a few young leaves on a hair-thin stem, whatever it will grow into.
+const SEEDLING_KIND: usize = 4;
+
+/// A plant this small is drawn as a seedling: herbs under 15 cm, anything else under 30 cm.
+fn seedling(r: &Rival) -> bool {
+    r.height < if r.form == Form::Herb { 0.15 } else { 0.3 }
 }
 
 /// Share of rainforest tree species drawn as palms; the rest are dipterocarps.
@@ -181,6 +205,9 @@ use super::tree_shapes::{self as shapes, VARIANTS};
 /// Which of the styles of its kind a plant gets (fixed by its id).
 /// Rainforest dipterocarps: the young style until grown, then one of the three grown ones.
 fn variant(r: &Rival, rf: bool) -> usize {
+    if seedling(r) {
+        return ((hash01(r.id, 31) * VARIANTS as f32) as usize).min(VARIANTS - 1);
+    }
     if dipterocarp(r, rf) {
         return if r.height < YOUNG_DIPTEROCARP { 3 } else { ((hash01(r.id, 31) * 3.0) as usize).min(2) };
     }
@@ -197,6 +224,7 @@ fn temperate_crowns() -> Vec<Mesh> {
     for f in [shapes::broadleaf_crown as fn(usize) -> Mesh, shapes::conifer_crown, shapes::shrub_crown, shapes::herb_crown] {
         v.extend((0..VARIANTS).map(f));
     }
+    v.extend((0..VARIANTS).map(shapes::seedling_crown));
     v
 }
 
@@ -214,6 +242,7 @@ fn rainforest_crowns() -> Vec<Mesh> {
     for f in [super::rainforest::palm_mesh as fn(usize) -> Mesh, super::rainforest::tree_fern_mesh, super::rainforest::big_leaf_mesh] {
         v.extend((0..VARIANTS).map(f));
     }
+    v.extend((0..VARIANTS).map(shapes::seedling_crown));
     v
 }
 
@@ -238,6 +267,7 @@ fn transforms(r: &Rival, ground: f32, leafy: f32, rf: bool) -> (Transform, Trans
         Transform::from_translation(crown_c).with_scale(Vec3::new(r.crown_r * width, depth * 0.5, r.crown_r * width))
     };
     let trunk_r = match r.form {
+        _ if seedling(r) => 0.004,
         Form::Tree => 0.03 + 0.022 * r.height,
         Form::Shrub => 0.015 + 0.01 * r.height,
         Form::Herb => 0.004,
@@ -254,6 +284,38 @@ fn transforms(r: &Rival, ground: f32, leafy: f32, rf: bool) -> (Transform, Trans
         Transform::from_translation(at).with_scale(Vec3::new(trunk_r, trunk_h, trunk_r))
     };
     (crown, trunk)
+}
+
+/// A crown that sways: its resting turn (the rival's yaw) and a phase so neighbours move apart.
+#[derive(Component)]
+struct Crown {
+    yaw: f32,
+    phase: f32,
+}
+
+/// Crowns move in the breeze every frame (the simulation only changes them once a day), harder
+/// on cloudy days and hard in a storm. Real time, so they keep moving while the game is paused.
+fn sway_crowns(time: Res<Time<Real>>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Crown)>) {
+    let storm = super::ambience::storm_now(&sim);
+    let t = time.elapsed_secs() * (0.8 + storm);
+    let amp = 0.012 + sim.0.climate.cloud * 0.02 + storm * 0.12;
+    let axis = Vec3::new(0.6, 0.0, -0.8).normalize();
+    for (mut tf, c) in &mut q {
+        let w = (t * 0.9 + c.phase).sin() * 0.7 + (t * 1.7 + c.phase * 1.3).sin() * 0.3;
+        tf.rotation = Quat::from_axis_angle(axis, w * amp) * Quat::from_rotation_y(c.yaw);
+    }
+}
+
+/// Bark: old trees (3 and 8 years) grow moss, more of it in the rainforest; a fixed share of
+/// each species stays clean. Herbs have green stems.
+fn bark_for(r: &Rival, rf: bool, a: &RivalAssets) -> Handle<StandardMaterial> {
+    if r.form == Form::Herb {
+        return a.herb_stem.clone();
+    }
+    let years = r.age / 365.0;
+    let mossy = hash01(r.id, 51) < if rf { 0.9 } else { 0.5 };
+    let i = if !mossy || years < 3.0 { 0 } else if years < 8.0 { 1 } else { 2 };
+    a.barks[i].clone()
 }
 
 /// A dead tree's trunk, from how it stood alive: standing on as a snag, leaning a little, or
@@ -317,7 +379,8 @@ fn sync_rivals(
                 col = match hl {
                     0 => col,
                     1 => mix(col, pal::LEAF_YELLOW, 0.45),
-                    _ => mix(col, pal::LEAF_DEAD, 0.7),
+                    2 => mix(col, pal::LEAF_DEAD, 0.7),
+                    _ => mix(col, pal::LEAF_STARVED, 0.65),
                 };
                 let deciduous = d == 1;
                 // Rainforest: drought-deciduous crowns yellow and drop in the dry season and
@@ -358,6 +421,9 @@ fn sync_rivals(
                     *t = tt;
                 }
                 commands.entity(ce).insert(MeshMaterial3d(mat));
+                if r.form != Form::Herb {
+                    commands.entity(te).insert(MeshMaterial3d(bark_for(r, rf, &assets)));
+                }
                 // A young dipterocarp grown into the canopy, or the look switched: new shapes.
                 if had != want {
                     let (kind, var) = (want / VARIANTS, want % VARIANTS);
@@ -369,8 +435,9 @@ fn sync_rivals(
             }
             None => {
                 let (kind, var) = (want / VARIANTS, want % VARIANTS);
-                let ce = commands.spawn((Mesh3d(assets.crowns[want].clone()), MeshMaterial3d(mat), ct, RivalVisual(r.id))).id();
-                let tm = if r.form == Form::Herb { assets.herb_stem.clone() } else { assets.bark.clone() };
+                let crown = Crown { yaw: hash01(r.id, 33) * std::f32::consts::TAU, phase: hash01(r.id, 35) * std::f32::consts::TAU };
+                let ce = commands.spawn((Mesh3d(assets.crowns[want].clone()), MeshMaterial3d(mat), ct, RivalVisual(r.id), crown)).id();
+                let tm = bark_for(r, rf, &assets);
                 let tmesh = if kind < 3 { assets.trunks[kind * VARIANTS + var].clone() } else { assets.trunk.clone() };
                 let te = commands.spawn((Mesh3d(tmesh), MeshMaterial3d(tm), tt, RivalVisual(r.id))).id();
                 assets.shown.insert(r.id, (ce, te, want));
@@ -438,6 +505,7 @@ mod tests {
         for s in 0..600 {
             let mut r = Rival::new(s, s, 0.0, 0.0, dna.clone(), 0.0);
             r.form = Form::Tree;
+            r.height = 5.0; // not a seedling
             trees += 1;
             match crown_kind(&r, true) {
                 1 => palms += 1,
@@ -473,5 +541,25 @@ mod tests {
         assert!(deciduous_crown_width(0.1) > 0.0);
         assert!(deciduous_crown_width(0.5) < deciduous_crown_width(1.0));
         assert_eq!(deciduous_crown_width(1.0), 1.0);
+    }
+
+    #[test]
+    fn small_plants_are_seedlings_and_old_trees_mossy() {
+        use rand::SeedableRng;
+        let dna = crate::sim::dna::Dna::random(&mut rand_chacha::ChaCha8Rng::seed_from_u64(9));
+        let mut r = Rival::new(5, 3, 0.0, 0.0, dna, 0.0);
+        r.form = Form::Shrub;
+        r.height = 0.1;
+        assert!(seedling(&r));
+        assert_eq!(crown_kind(&r, false), SEEDLING_KIND);
+        assert_eq!(crown_kind(&r, true), SEEDLING_KIND);
+        assert!(slot(&r, false) / VARIANTS == SEEDLING_KIND && slot(&r, false) < (SEEDLING_KIND + 1) * VARIANTS);
+        r.height = 1.0;
+        assert!(!seedling(&r));
+        r.form = Form::Herb;
+        r.height = 0.1;
+        assert!(seedling(&r));
+        r.height = 0.5;
+        assert!(!seedling(&r));
     }
 }

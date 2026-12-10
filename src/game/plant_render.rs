@@ -375,6 +375,12 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
             }
         }
     }
+    // Toxin on: a faint violet ring on the ground over the roots that poison the neighbours.
+    if p.toxin > 0.05 {
+        let o = p.origin;
+        let ground = sim.0.soil.ground_height(o.x, o.z) + 0.01;
+        gizmos.circle(Isometry3d::new(Vec3::new(o.x, ground, o.z), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), p.root_radius(), pal::TOXIN.with_alpha(0.2 + 0.5 * p.toxin));
+    }
     for (i, ph) in p.living() {
         let pos = ph.top();
         let s = 0.006;
