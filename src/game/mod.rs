@@ -20,6 +20,7 @@ mod saves;
 mod scene;
 mod settings;
 mod smoke;
+mod textures;
 mod ui;
 mod widgets;
 

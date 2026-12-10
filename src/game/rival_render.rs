@@ -64,17 +64,19 @@ fn regen_rivals(mut commands: Commands, world_gen: Res<super::saves::WorldGen>, 
     assets.first = true;
 }
 
-fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    let bark_tex = super::textures::load(&mut images, "bark", super::textures::BARK);
+    let crown_tex = super::textures::load(&mut images, "crown", super::textures::CROWN);
     let crowns = temperate_crowns().into_iter().map(|m| meshes.add(m)).collect();
     let trunks = temperate_trunks().into_iter().map(|m| meshes.add(m)).collect();
     let trunk = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(6));
     let crown_mats = (0..2 * HUES * HEALTH)
         // Both faces drawn: palm and fern fronds, lianas and herb leaves are single sheets that
         // would vanish when seen from their back.
-        .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
+        .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: crown_tex.clone(), perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
-    let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, perceptual_roughness: 1.0, ..default() });
-    let mut mossy = |c: Color| materials.add(StandardMaterial { base_color: c, perceptual_roughness: 1.0, ..default() });
+    let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, base_color_texture: bark_tex.clone(), perceptual_roughness: 1.0, ..default() });
+    let mut mossy = |c: Color| materials.add(StandardMaterial { base_color: c, base_color_texture: bark_tex.clone(), perceptual_roughness: 1.0, ..default() });
     let barks = vec![bark.clone(), mossy(pal::BARK_MOSSY), mossy(pal::BARK_MOSSY_THICK), mossy(pal::BARK_LICHEN)];
     let herb_stem = materials.add(StandardMaterial { base_color: pal::STEM_GREEN, perceptual_roughness: 1.0, ..default() });
     let snag = materials.add(StandardMaterial { base_color: pal::SNAG, perceptual_roughness: 1.0, ..default() });
@@ -230,11 +232,19 @@ fn slot(r: &Rival, rf: bool) -> usize {
     crown_kind(r, rf) * VARIANTS + variant(r, rf)
 }
 
+/// Texture repeats per mesh unit: the paper-leaf collage on leafy crowns, bark on trunks.
+const CROWN_UV: f32 = 0.7;
+const BARK_UV: f32 = 6.0;
+
+/// Leafy blob crowns (broadleaf, shrub, dipterocarp) wear the paper-leaf collage; conifers, palms,
+/// ferns, herbs and seedlings have no texture coordinates and keep their plain colours.
 fn temperate_crowns() -> Vec<Mesh> {
     let mut v = Vec::new();
-    for f in [shapes::broadleaf_crown as fn(usize) -> Mesh, shapes::conifer_crown, shapes::shrub_crown, shapes::herb_crown] {
-        v.extend((0..VARIANTS).map(f));
-    }
+    let leafy = |m: Mesh| super::textures::planar_uvs(m, CROWN_UV);
+    v.extend((0..VARIANTS).map(|i| leafy(shapes::broadleaf_crown(i))));
+    v.extend((0..VARIANTS).map(shapes::conifer_crown));
+    v.extend((0..VARIANTS).map(|i| leafy(shapes::shrub_crown(i))));
+    v.extend((0..VARIANTS).map(shapes::herb_crown));
     v.extend((0..VARIANTS).map(shapes::seedling_crown));
     v
 }
@@ -242,14 +252,14 @@ fn temperate_crowns() -> Vec<Mesh> {
 fn temperate_trunks() -> Vec<Mesh> {
     let mut v = Vec::new();
     for f in [shapes::broadleaf_trunk as fn(usize) -> Mesh, shapes::conifer_trunk, shapes::shrub_stems] {
-        v.extend((0..VARIANTS).map(f));
+        v.extend((0..VARIANTS).map(|i| super::textures::planar_uvs(f(i), BARK_UV)));
     }
     v
 }
 
 /// The rainforest look: dipterocarps (four styles), palms, tree ferns and big-leaved herbs.
 fn rainforest_crowns() -> Vec<Mesh> {
-    let mut v: Vec<Mesh> = (0..VARIANTS).map(super::rainforest::dipterocarp_mesh).collect();
+    let mut v: Vec<Mesh> = (0..VARIANTS).map(|i| super::textures::planar_uvs(super::rainforest::dipterocarp_mesh(i), CROWN_UV)).collect();
     for f in [super::rainforest::palm_mesh as fn(usize) -> Mesh, super::rainforest::tree_fern_mesh, super::rainforest::big_leaf_mesh] {
         v.extend((0..VARIANTS).map(f));
     }
@@ -260,7 +270,7 @@ fn rainforest_crowns() -> Vec<Mesh> {
 fn rainforest_trunks() -> Vec<Mesh> {
     let mut v = Vec::new();
     for f in [shapes::buttress_trunk as fn(usize) -> Mesh, shapes::palm_trunk, shapes::fern_trunk] {
-        v.extend((0..VARIANTS).map(f));
+        v.extend((0..VARIANTS).map(|i| super::textures::planar_uvs(f(i), BARK_UV)));
     }
     v
 }

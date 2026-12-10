@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): painted textures trial (bark, paper-leaf crowns)
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go ahead with painted textures, sticking to the art style of his new botanical cards as much as possible. Cards: `workspace\\Phloem Art Asset generation.zip` (504 files), unpacked to `workspace\\flow-cards` (git-ignored); the zip is untouched.
+- **tools/make_textures.py** (Python 3 with Pillow and numpy; run `python -I tools/make_textures.py`): bark from the Parkia card's bark panel, made seamless by crossfading each edge into the opposite one; a crown texture built like the cards: paper leaves cut by colour out of the Anisoptera and mahogany crowns and laid in 900 overlapping, randomly turned layers with soft drop shadows, wrapping at the edges. Both grey (tinted by the game's colours). Output: `assets/textures/bark.png` (512 x 672), `crown.png` (512 x 512), committed.
+- **src/game/textures.rs**: the PNGs are embedded (include_bytes!, so install and staging still copy only the exe), read into repeating, mipmapped, anisotropic textures (mips built in code: Bevy does not make them for PNGs); a PNG that cannot be read is logged as an error and the game draws plain colours. `planar_uvs` gives a flat-shaded mesh texture coordinates per facet (each facet its own patch of the texture, like collage pieces).
+- **rival_render.rs**: all bark materials (plain and mossy) take the bark texture; all crown materials the crown texture. Only meshes with UVs show it: every trunk (6 repeats per unit), and the leafy crowns (broadleaf, shrub, dipterocarp; 0.7 repeats per unit). Conifers, palms, tree ferns, herbs, seedlings and props keep plain colours.
+- VISION.md section 7 and ART_HANDOFF.md: art direction recorded (follow the cards as closely as possible), textures described. Guide: What's new 0.0.20.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed (new: the embedded textures read and get 9+ mip levels; every vertex gets a UV).
+- Woodland and rainforest smoke `--shots`: SMOKE OK. Before/after pictures (textures switched off by a temporary probe line, reverted): `workspace\\texture-trial\\*_before_after.png`. Rainforest crowns read as dense paper-leaf collages, trunks show bark; first version was darker than the palette, brightened (texture mean 0.86 to 0.87).
+- The woodland before/after pairs show different scenes (the smoke run is not frame-exact between runs), so they compare style, not the same trees.
+- Not checked: the textures in motion (shimmer at a distance should be held off by the mips), frame time on a GTX 1080, mouse play.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): sharper sun shadows
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go ahead with the render upgrades the GTX 1080 floor allows.
 - `scene.rs`: the sun's shadow map is 4096 px (Bevy default 2048) and its single cascade ends at 100 m instead of 130 m (the camera sits 60 m from its focus, so nothing visible is farther), so each shadow texel is about a third the size. MSAA is already 4x (Bevy's default); unchanged.
