@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): veined herb straps and seedling leaves
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
+- tree_shapes.rs: `Parts::face_uv` (texture coordinates that follow their corners when the winding flips). Herb strap leaves and seedling leaves carry the veined leaf (`vein_uv`), like your plant's.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at 13_props_close.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): veined leaves on props, white atlas corner
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
 - props.rs: prop meshes gain texture coordinates where they have leaves (`blade`: bromeliads, pitcher plant leaves, orchids, seed grass and the rest; `aroid_leaf`: Alocasia, Caladium, elephant ear, Calathea). The prop material takes the atlas; props without leaves get no texture coordinates and keep plain colours.

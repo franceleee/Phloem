@@ -34,6 +34,21 @@ impl Parts {
         }
     }
 
+    /// Like `face`, with texture coordinates for the three corners (kept with their corners when
+    /// the winding is flipped).
+    #[allow(clippy::too_many_arguments)]
+    fn face_uv(&mut self, a: Vec3, b: Vec3, c: Vec3, inside: Vec3, ca: [f32; 4], cb: [f32; 4], cc: [f32; 4], ua: [f32; 2], ub: [f32; 2], uc: [f32; 2]) {
+        self.uv.resize(self.pos.len(), LEAF_ATLAS_SOLID);
+        let n = (b - a).cross(c - a);
+        if n.dot((a + b + c) / 3.0 - inside) >= 0.0 {
+            tri(&mut self.pos, &mut self.nor, &mut self.col, a, b, c, ca, cb, cc);
+            self.uv.extend([ua, ub, uc]);
+        } else {
+            tri(&mut self.pos, &mut self.nor, &mut self.col, a, c, b, ca, cc, cb);
+            self.uv.extend([ua, uc, ub]);
+        }
+    }
+
     /// A tapered tube from a (radius ra) to b (radius rb), in bark tones with a few dark furrows.
     fn tube(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize, c: Color, seed: u32) {
         // Twice the sides asked for, and smoothed later (see rival_render): round limbs, not prisms.
@@ -324,10 +339,11 @@ pub fn herb_crown(v: usize) -> Mesh {
             let (p0, p1) = (at(t0), at(t1));
             let (c0, c1) = (crown_light(-0.6 + 1.2 * t0, b as u32), crown_light(-0.6 + 1.2 * t1, b as u32 + 50));
             // Two-sided: both windings, so the leaf shows from either side.
+            let uv = vein_uv;
             for sg in [1.0f32, -1.0] {
                 let inside = (p0 + p1) * 0.5 - side.cross(out).normalize_or_zero() * sg;
-                m.face(p0 - side * width(t0), p1 - side * width(t1), p1 + side * width(t1), inside, c0, c1, c1);
-                m.face(p0 - side * width(t0), p1 + side * width(t1), p0 + side * width(t0), inside, c0, c1, c0);
+                m.face_uv(p0 - side * width(t0), p1 - side * width(t1), p1 + side * width(t1), inside, c0, c1, c1, uv(t0, -1.0), uv(t1, -1.0), uv(t1, 1.0));
+                m.face_uv(p0 - side * width(t0), p1 + side * width(t1), p0 + side * width(t0), inside, c0, c1, c0, uv(t0, -1.0), uv(t1, 1.0), uv(t0, 1.0));
             }
         }
     }
@@ -349,11 +365,16 @@ fn sheet(m: &mut Parts, base: Vec3, out: Vec3, len: f32, w: f32, c0: [f32; 4], c
         let half = w * (t * TAU).sin().abs().powf(0.7);
         base + out * len * along + side * half * s + normal * half * 0.25 + Vec3::Y * len * 0.12 * (along * PI).sin()
     };
+    // Texture: the veined leaf, base to tip along the midrib.
+    let euv = |i: usize| {
+        let t = i as f32 / n as f32;
+        vein_uv((t * PI).sin(), if t <= 0.5 { -1.0 } else { 1.0 })
+    };
     for i in 0..n {
         let (a, b) = (edge(i), edge(i + 1));
         let ca = if (i as f32 / n as f32 - 0.5).abs() < 0.2 { c2 } else { c1 };
         for s in [1.0f32, -1.0] {
-            m.face(mid, a, b, mid - normal * s, c0, ca, ca);
+            m.face_uv(mid, a, b, mid - normal * s, c0, ca, ca, vein_uv(0.5, 0.0), euv(i), euv(i + 1));
         }
     }
 }
