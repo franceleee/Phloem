@@ -73,6 +73,11 @@ fn spawn_camera(mut commands: Commands, sim: Res<Sim>) {
         }),
         t,
         rig,
+        // Soft contact shadows where plants meet the ground and each other, like the cut paper on
+        // Franz's cards (screen-space ambient occlusion; it needs MSAA off, so SMAA smooths edges).
+        Msaa::Off,
+        bevy::pbr::ScreenSpaceAmbientOcclusion { quality_level: bevy::pbr::ScreenSpaceAmbientOcclusionQualityLevel::High, ..default() },
+        bevy::anti_alias::smaa::Smaa::default(),
     ));
 }
 

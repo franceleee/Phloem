@@ -990,7 +990,8 @@ fn update_sun(
                 clear.0 = mix(clear.0, pal::SKY_HAZE, heat * 0.7);
                 light.color = mix(light.color, Color::srgb(1.0, 0.92, 0.72), heat * 0.6);
             }
-            ambient.brightness = 450.0 + 650.0 * d.y.max(0.0);
+            // A little less flat fill than before: with the occlusion it gives the scene depth.
+            ambient.brightness = 380.0 + 560.0 * d.y.max(0.0);
             ambient.color = mix(Color::srgb(0.85, 0.9, 1.0), Color::srgb(1.0, 0.85, 0.75), low);
         }
         None => {

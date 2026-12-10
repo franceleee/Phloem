@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): soft contact shadows (ambient occlusion)
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: too many triangles; lighting part of the agreed plan.
+- camera.rs: the camera has screen-space ambient occlusion (quality High), so plants, rocks and props sit into the ground and each other with soft contact shade, like the paper collages' drop shadows. SSAO needs MSAA off, so SMAA (Bevy default preset) smooths the edges instead.
+- scene.rs: daytime ambient light a little lower (380 + 560 x sun height, was 450 + 650), so the occlusion and shadows give depth.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK (frame time 48 and 54 ms, includes simulation). Saves twice: SMOKE OK. Looked at 13_props_close and rf2_wet_season.
+- Not checked: frame time on a GTX 1080 (SSAO High costs GPU time; drop to Medium if it stutters), night scenes.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): cut-out grass, ferns and conifer needles
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: the art still looks blocky, too many triangles; go ahead with cut-outs. Franz: the Boston fern is too common, so the fern is the sword brake fern (Pteris ensiformis) instead.
 - leaves.png is now 1024 x 2048, four rows: sprays (rows 1 and 2), the veined coffee leaf and a feathery moss spray (Thuidium, the conifers' needles) (row 3), ground cover (row 4: Pteris ensiformis whole plant with its silver bands, a grassy clump of pleated straps from the Spathoglottis ground orchid). make_textures.py: `cutout(pale=True)` keeps silver-banded leaves; `blank()` paints over a card title inside a crop.
