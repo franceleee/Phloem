@@ -144,8 +144,11 @@ fn frond(b: &mut Buf, root: Vec3, dir: Vec3, rise: f32, reach: f32, droop: f32, 
             let mid = p + out * len * 0.35 + across * sgn;
             let mid2 = p + out * len * 0.35 - across * sgn;
             let tip = p + out * len - Vec3::Y * len * 0.15;
+            b.3.resize(b.0.len(), super::tree_shapes::LEAF_ATLAS_SOLID);
+            let uv = super::tree_shapes::vein_uv;
             tri(&mut b.0, &mut b.1, &mut b.2, p, mid, tip, base_c, base_c, tip_c);
             tri(&mut b.0, &mut b.1, &mut b.2, p, tip, mid2, base_c, tip_c, base_c);
+            b.3.extend([uv(0.0, 0.0), uv(0.35, sgn), uv(1.0, 0.0), uv(0.0, 0.0), uv(1.0, 0.0), uv(0.35, -sgn)]);
         }
     }
 }
@@ -208,10 +211,14 @@ fn paddle(b: &mut Buf, base: Vec3, dir: Vec3, len: f32, width: f32, lift: f32, s
         let (r0, r1) = (m0 + side * half(t0) + drop(t0), m1 + side * half(t1) + drop(t1));
         let cm = light(0.6, seed * 20 + k as u32);
         let ce = light(0.1, seed * 20 + k as u32);
+        // The veined leaf from the atlas, midrib down the middle.
+        b.3.resize(b.0.len(), super::tree_shapes::LEAF_ATLAS_SOLID);
+        let uv = super::tree_shapes::vein_uv;
         tri(&mut b.0, &mut b.1, &mut b.2, m0, l0, l1, cm, ce, ce);
         tri(&mut b.0, &mut b.1, &mut b.2, m0, l1, m1, cm, ce, cm);
         tri(&mut b.0, &mut b.1, &mut b.2, m0, r1, r0, cm, ce, ce);
         tri(&mut b.0, &mut b.1, &mut b.2, m0, m1, r1, cm, cm, ce);
+        b.3.extend([uv(t0, 0.0), uv(t0, -1.0), uv(t1, -1.0), uv(t0, 0.0), uv(t1, -1.0), uv(t1, 0.0), uv(t0, 0.0), uv(t1, 1.0), uv(t0, 1.0), uv(t0, 0.0), uv(t1, 0.0), uv(t1, 1.0)]);
     }
 }
 

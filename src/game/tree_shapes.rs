@@ -91,7 +91,13 @@ pub(crate) fn with_uvs(mut mesh: Mesh, mut uv: Vec<[f32; 2]>) -> Mesh {
 }
 
 /// Where in the leaf atlas the opaque grey corner is (for geometry that is not a leaf card).
-const LEAF_ATLAS_SOLID: [f32; 2] = [0.01, 0.01];
+pub(crate) const LEAF_ATLAS_SOLID: [f32; 2] = [0.01, 0.01];
+
+/// The veined leaf in the atlas's bottom third, unrolled: (u, v) for a point on a leaf blade at
+/// `t` along it (0 base, 1 tip) and `across` it (-1 left edge, 0 midrib, 1 right edge).
+pub(crate) fn vein_uv(t: f32, across: f32) -> [f32; 2] {
+    [0.25 + 0.25 * across.clamp(-1.0, 1.0), 1.0 - t.clamp(0.0, 1.0) / 3.0 * 0.98]
+}
 
 /// Half the width of a leaf card, in crown units (a crown spans about -1..1).
 const LEAF_CARD: f32 = 0.17;
@@ -128,10 +134,11 @@ pub(crate) fn leaf_cards(pos: &mut Vec<[f32; 3]>, nor: &mut Vec<[f32; 3]>, col: 
         let s = LEAF_CARD * (0.8 + 0.4 * h(k, 8));
         let corners = [p - t * s - b * s, p + t * s - b * s, p + t * s + b * s, p - t * s + b * s];
         let cell = ((h(k, 9) * 4.0) as usize).min(3);
-        let (u0, v0) = ((cell % 2) as f32 * 0.5, (cell / 2) as f32 * 0.5);
+        // The sprays fill the atlas's top two thirds, 2 x 2.
+        let (u0, v0) = ((cell % 2) as f32 * 0.5, (cell / 2) as f32 / 3.0);
         let flip = h(k, 10) < 0.5;
         let (ul, ur) = if flip { (u0 + 0.5, u0) } else { (u0, u0 + 0.5) };
-        let uvs = [[ul, v0 + 0.5], [ur, v0 + 0.5], [ur, v0], [ul, v0]];
+        let uvs = [[ul, v0 + 1.0 / 3.0], [ur, v0 + 1.0 / 3.0], [ur, v0], [ul, v0]];
         // Light: the crown's height shading, darker deep in the clump and underneath.
         let base = crown_light(p.y.clamp(-1.0, 1.0), seed * 131 + k);
         let dim = (0.72 + 0.28 * (depth - 0.72) / 0.3) * if d.y < 0.0 { 0.85 } else { 1.0 };

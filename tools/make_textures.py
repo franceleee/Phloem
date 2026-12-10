@@ -149,10 +149,43 @@ def cutout(im):
     return rgba
 
 
+def rectified_leaf(prefix, box, size=512):
+    """One whole leaf from a card, unrolled: each row of the leaf (tip at the top) is stretched to
+    the full width, so midrib, veins and the darker rim reach the edges of any leaf outline the
+    game draws. Grey, opaque."""
+    im = crop_display(card(prefix, "", CARDS_2K), box)
+    a = np.asarray(im, dtype=np.float32) / 255
+    mx, mn = a.max(axis=2), a.min(axis=2)
+    leaf = ((mx - mn) / (mx + 1e-6)) > 0.3
+    # The midrib runs straight down the card: the column where the leaf is brightest on average
+    # (the pale rib), searched near the middle of the leaf.
+    lum = a.mean(axis=2) * leaf
+    cols = lum.sum(axis=0)
+    w = a.shape[1]
+    xm = int(w * 0.3) + int(np.argmax(cols[int(w * 0.3) : int(w * 0.7)]))
+    rows = []
+    half = size // 2
+    for y in range(a.shape[0]):
+        xs = np.nonzero(leaf[y])[0]
+        if len(xs) < 12 or xs.min() >= xm - 4 or xs.max() <= xm + 4:
+            continue
+        x0, x1 = xs.min() + 1, xs.max() - 1
+        # Each half stretched on its own, so the midrib stays in the middle.
+        left = Image.fromarray((a[y : y + 1, x0:xm] * 255).astype(np.uint8)).resize((half, 1), Image.LANCZOS)
+        right = Image.fromarray((a[y : y + 1, xm:x1] * 255).astype(np.uint8)).resize((size - half, 1), Image.LANCZOS)
+        rows.append(np.concatenate([np.asarray(left, dtype=np.float32), np.asarray(right, dtype=np.float32)], axis=1) / 255)
+    sheet = np.concatenate(rows, axis=0)
+    sheet = np.asarray(Image.fromarray((sheet * 255).astype(np.uint8)).resize((size, size), Image.LANCZOS), dtype=np.float32) / 255
+    g = to_grey(sheet, 0.88, 0.13)
+    return np.dstack([g, np.ones(g.shape[:2], dtype=np.float32)])
+
+
 def leaf_atlas():
-    """Four leaf sprays cut from the 2K specimen cards, grey with alpha, in a 2 x 2 atlas for the
-    crowns' paper-leaf cards. The top-left 32 px stay opaque grey: geometry without its own texture
-    coordinates (lianas) samples there."""
+    """Four leaf sprays cut from the 2K specimen cards, grey with alpha, in a 2 x 2 block for the
+    crowns' paper-leaf cards (top two thirds of the atlas); below them a single veined leaf (the
+    coffee card's), unrolled, and its mirror image, for every drawn leaf blade (your plant's, big
+    rainforest leaves, palm and fern leaflets). The top-left 32 px stay opaque grey: geometry
+    without its own texture coordinates (lianas) samples there."""
     sprays = [
         ("Cariniana_legalis_specimen_card", (1120, 340, 1530, 750)),
         ("Cashew_specimen_card", (800, 535, 1210, 1100)),
@@ -160,7 +193,7 @@ def leaf_atlas():
         ("Annona_reticulata_specimen_card", (95, 265, 545, 960)),
     ]
     cell = 512
-    atlas = Image.new("RGBA", (cell * 2, cell * 2), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (cell * 2, cell * 3), (0, 0, 0, 0))
     for k, (prefix, box) in enumerate(sprays):
         src = cutout(crop_display(card(prefix, "", CARDS_2K), box))
         bb = src.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
@@ -179,6 +212,9 @@ def leaf_atlas():
         y0 = (k // 2) * cell + (cell - tile.size[1]) // 2
         atlas.alpha_composite(tile, (x0, y0))
     a = np.asarray(atlas).copy()
+    vein = (rectified_leaf("Coffea_arabica_specimen_card", (160, 262, 530, 950), cell) * 255).astype(np.uint8)
+    a[cell * 2 :, :cell] = vein
+    a[cell * 2 :, cell:] = vein[:, ::-1]
     a[:32, :32] = (217, 217, 217, 255)
     os.makedirs(OUT, exist_ok=True)
     Image.fromarray(a, "RGBA").save(os.path.join(OUT, "leaves.png"), optimize=True)

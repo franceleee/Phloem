@@ -43,13 +43,16 @@ pub struct LeafSway {
 /// Leaves move at most this often (seconds): smooth enough, and keeps the upload small.
 const SWAY_STEP: f32 = 1.0 / 30.0;
 
-fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    let veins = super::textures::load(&mut images, "leaves", super::textures::LEAVES);
     let (s, l, sway) = plant_meshes_swaying(&sim.0.player);
     let stems = meshes.add(s);
     let leaves = meshes.add(l);
     let stem_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.85, ..default() });
     let leaf_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
+        // The veined leaf from Franz's coffee card; the vertex colours still carry health and season.
+        base_color_texture: veins,
         perceptual_roughness: 0.7,
         double_sided: true,
         cull_mode: None,
@@ -177,7 +180,7 @@ const LEAF_STEPS: [f32; 7] = [0.0, 0.12, 0.28, 0.45, 0.62, 0.80, 1.0];
 
 /// One leaf blade: a curved midrib with a slight V-fold, outline from the species' shape.
 #[allow(clippy::too_many_arguments)]
-fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, phase: f32, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color) {
+fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, phase: f32, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color) {
     let edge = lin(shade(col, 0.9));
     let rib = lin(pal::mix(col, pal::VEIN, 0.22));
     let tipc = lin(pal::mix(col, pal::VEIN, 0.08));
@@ -203,6 +206,10 @@ fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32;
         // Right half
         tri(lp, ln, lc, prev.0, cur.2, prev.2, rib, edge, edge);
         tri(lp, ln, lc, prev.0, cur.0, cur.2, rib, rc, edge);
+        // The veined leaf from the atlas: midrib along the middle, edges at its rims.
+        let t0 = LEAF_STEPS[k - 1];
+        let uv = super::tree_shapes::vein_uv;
+        lu.extend([uv(t0, 0.0), uv(t0, -1.0), uv(t, -1.0), uv(t0, 0.0), uv(t, -1.0), uv(t, 0.0), uv(t0, 0.0), uv(t, 1.0), uv(t0, 1.0), uv(t0, 0.0), uv(t, 0.0), uv(t, 1.0)]);
         // How far each point swings: grows toward the tip; the edges flutter a little more.
         let t0 = LEAF_STEPS[k - 1];
         let (m0, e0, m1, e1) = (t0 * len, t0 * len * 1.2, t * len, t * len * 1.2);
@@ -217,6 +224,7 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
     let (mut sp, mut sn, mut sc) = (Vec::new(), Vec::new(), Vec::new());
     let (mut lp, mut ln, mut lc) = (Vec::new(), Vec::new(), Vec::new());
     let mut lr: Vec<[f32; 2]> = Vec::new();
+    let mut lu: Vec<[f32; 2]> = Vec::new();
     let green = species_green(p.traits.hue);
     let shape = leaf_shape(p.traits.hue);
 
@@ -308,16 +316,17 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
             col = pal::mix(col, pal::LEAF_PALE, (1.0 - l.light).clamp(0.0, 1.0) * 0.35);
             col = pal::mix(col, pal::LEAF_DRY, (1.0 - l.water).clamp(0.0, 1.0) * 0.4);
             let phase = hash01(i as u32, 7) * std::f32::consts::TAU;
-            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, phase, shape, base, dir, side, normal, len, droop, col);
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base, dir, side, normal, len, droop, col);
             // Petiole: a thin sliver from the node to the blade (held still at the node).
             let pc = lin(pal::STEM_GREEN);
             tri(&mut lp, &mut ln, &mut lc, ph.top(), base + side * 0.001, base - side * 0.001, pc, pc, pc);
             lr.extend([[0.0, phase]; 3]);
+            lu.extend([super::tree_shapes::LEAF_ATLAS_SOLID; 3]);
         }
     }
     debug_assert_eq!(lp.len(), lr.len());
     let sway = if lp.is_empty() { LeafSway::default() } else { LeafSway { rest: lp.clone(), reach: lr } };
-    (build_mesh(sp, sn, sc), build_mesh(lp, ln, lc), sway)
+    (build_mesh(sp, sn, sc), super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu), sway)
 }
 
 /// Colour, length and width (in stem radii) of a shoot tip.

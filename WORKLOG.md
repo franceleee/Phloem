@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): veined leaves (your plant, big rainforest leaves, palm and fern leaflets)
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
+- tools/make_textures.py `rectified_leaf`: the coffee card's glossy leaf (2K) unrolled into a rectangle, each half of every row stretched on its own so the midrib runs down the middle and the veins reach both rims; grey, opaque. leaves.png is now 1024 x 1536: the four sprays in the top two thirds, the veined leaf and its mirror in the bottom third.
+- `tree_shapes::vein_uv`: atlas coordinates for a point on a leaf blade (along, across). Your plant's leaf blades (`plant_render::leaf_blade`), the rainforest paddle leaves (big-leaf herbs, ground tufts) and every palm and tree-fern leaflet carry them; your plant's leaf material takes the atlas. Health, season and shade still colour the leaves through the vertex colours. leaf_cards uses the new top-two-thirds layout.
+- Guide: What's new 0.0.20.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at 1_seedling_close (midrib and veins on your plant's leaves), rf9c_new_plants.
+- Not checked: the seed screen previews (they build the same leaf mesh; their material has no texture, so they stay plain), aroid props (their own material, still plain).
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): pinnate fronds, plank buttresses, curved straps, oval seedling leaves (low-poly removal, last pass)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: yes, do the remaining angular shapes.
 - Palm and tree-fern fronds (`rainforest::frond`): a thin rachis with three pairs of narrow, tapered, drooping leaflets per segment (longest mid-frond), like the cards' palms and ferns, instead of two wide wedges per segment.
