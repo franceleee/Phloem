@@ -643,6 +643,8 @@ fn ridge_mesh() -> Mesh {
 
 /// A tapered tube from a to b (n sides), one colour shaded a little per side.
 fn tube(b: &mut B, a: Vec3, e: Vec3, ra: f32, re: f32, n: usize, c: Color, seed: u32) {
+    // Round, not square: at least eight sides (smoothed in `B::mesh`).
+    let n = (n * 2).max(8);
     let axis = (e - a).normalize_or_zero();
     if axis == Vec3::ZERO {
         return;

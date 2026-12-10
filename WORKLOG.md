@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): ferns, grass, conifers, fruit, rocks, logs rounded (low-poly removal, stage 3)
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: get rid of the low-poly blocky models.
+- Ground tufts (`scene::tuft_mesh`): ferns are pinnate fronds (a spine arching up and out, paired leaflets shortening to the tip, like the cards' ferns) instead of three triangles; grass blades taper and curve over in four segments. Both smoothed.
+- Conifers: three times the sides, a softly scalloped hem instead of a saw edge, colours by vertex (faces blend), smoothed (50 degrees).
+- Fruit: round berries (icosphere, smoothed) instead of octahedra.
+- Rocks: softer bumps, colour by vertex, smoothed at 85 degrees. Fallen logs: 16 sides, smoothed (ends crisp). Prop tubes (fallen branch, stems): at least 8 sides.
+- Guide: What's new 0.0.20 names the smooth shapes (0.0.9 line dropped to stay under 400 words).
+- Still angular: palm and tree-fern fronds, rainforest buttress roots, herb strap leaves and seedlings, pebble clusters. Worth a later pass.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Saves twice: SMOKE OK both, second continued the saved game. Looked at 13_props_close, 2_plant_summer (fern fronds, round rocks and branch), 3c_fruit_a (berries), rf9c_new_plants.
+- Not checked: frame time on a GTX 1080; mouse play.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): smooth ground, rocks, trunks and props (low-poly removal, stage 2)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: get rid of the low-poly blocky models.
 - `scene::smooth(mesh, crease)`: smooth shading for the flat-shaded meshes: each vertex takes the area-weighted normal of the faces meeting at its position, creases sharper than the given angle stay sharp.

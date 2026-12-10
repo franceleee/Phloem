@@ -418,7 +418,7 @@ fn rock_mesh() -> Mesh {
     let bump = |p: Vec3| -> Vec3 {
         // Same corner, same bump: faces stay joined.
         let k = ((p.x * 7.0).round() as i32 * 73856093 ^ (p.y * 7.0).round() as i32 * 19349663 ^ (p.z * 7.0).round() as i32 * 83492791) as u32;
-        p * (0.82 + hash01(k, 7) * 0.3)
+        p * (0.88 + hash01(k, 7) * 0.18)
     };
     let pts: Vec<Vec3> = ps.iter().map(|p| bump(Vec3::from_array(*p))).collect();
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
@@ -428,14 +428,16 @@ fn rock_mesh() -> Mesh {
     };
     for (f, t) in tris.iter().enumerate() {
         let (a, b, c) = (pts[t[0]], pts[t[1]], pts[t[2]]);
-        let n = (b - a).cross(c - a).normalize_or_zero();
-        let up = n.y.max(0.0);
-        let base = mix(pal::ROCK_DARK, pal::ROCK, 0.3 + up * 0.7);
-        let cl = lin(shade(base, 0.92 + hash01(f as u32, 3) * 0.14));
-        tri(&mut pos, &mut nor, &mut col, a, b, c, cl, cl, cl);
+        // Colour by vertex (lighter where the stone faces up), so faces blend instead of showing.
+        let tone = |p: Vec3, k: usize| {
+            let up = p.normalize_or_zero().y.max(0.0);
+            lin(shade(mix(pal::ROCK_DARK, pal::ROCK, 0.3 + up * 0.7), 0.94 + hash01(k as u32, 3) * 0.1))
+        };
+        let _ = f;
+        tri(&mut pos, &mut nor, &mut col, a, b, c, tone(a, t[0]), tone(b, t[1]), tone(c, t[2]));
     }
     // A worn, rounded stone rather than a cut gem.
-    smooth(build_mesh(pos, nor, col), 70.0)
+    smooth(build_mesh(pos, nor, col), 85.0)
 }
 
 fn season_grass(sim: &Sim) -> Color {
@@ -735,7 +737,7 @@ fn walls_mesh(sim: &Sim, cut: &GroundCut) -> Mesh {
 /// A fallen log along x (length 1, radius 1 before scaling): bark sides, a mossy top, pale cut ends with rings.
 fn log_mesh() -> Mesh {
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
-    let sides = 7;
+    let sides = 16;
     let ring = |x: f32, k: usize, r: f32| {
         let a = k as f32 / sides as f32 * std::f32::consts::TAU;
         Vec3::new(x, a.sin() * r, a.cos() * r)
@@ -757,7 +759,8 @@ fn log_mesh() -> Mesh {
         tri(&mut pos, &mut nor, &mut col, Vec3::new(-0.5, 0.0, 0.0), a1, a0, wood, rim, rim);
         tri(&mut pos, &mut nor, &mut col, Vec3::new(0.5, 0.0, 0.0), b0, b1, wood, rim, rim);
     }
-    build_mesh(pos, nor, col)
+    // A round log; the cut ends stay crisp.
+    smooth(build_mesh(pos, nor, col), 50.0)
 }
 
 /// A flat, irregular puddle (radius about 1 before scaling).
@@ -855,28 +858,54 @@ fn tuft_mesh(fern: bool) -> Mesh {
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
     let base = [0.55, 0.55, 0.55, 1.0];
     let tip = [1.0, 1.0, 1.0, 1.0];
+    let shade_at = |t: f32| {
+        let v = 0.55 + 0.45 * t;
+        [v, v, v, 1.0]
+    };
     let blades = if fern { 5 } else { 7 };
     for k in 0..blades {
         let a = k as f32 / blades as f32 * std::f32::consts::TAU + (k as f32 * 1.7).sin() * 0.3;
         let dir = Vec3::new(a.cos(), 0.0, a.sin());
         let side = Vec3::new(-a.sin(), 0.0, a.cos());
         if fern {
-            // Arching frond: two segments bending outward.
-            let w = 0.18;
-            let p0 = Vec3::ZERO;
-            let p1 = dir * 0.45 + Vec3::Y * 0.75;
-            let p2 = dir * 1.0 + Vec3::Y * 0.55;
-            tri(&mut pos, &mut nor, &mut col, p0 - side * w * 0.3, p1 - side * w, p1 + side * w, base, tip, tip);
-            tri(&mut pos, &mut nor, &mut col, p0 - side * w * 0.3, p1 + side * w, p0 + side * w * 0.3, base, tip, base);
-            tri(&mut pos, &mut nor, &mut col, p1 - side * w, p2, p1 + side * w, tip, tip, tip);
+            // A pinnate frond, like the cards' ferns: a spine arching up and out, with paired
+            // leaflets that shorten toward the tip.
+            let spine = |t: f32| dir * (t * 1.0) + Vec3::Y * (1.2 * t - 0.75 * t * t);
+            let segs = 7;
+            for s in 0..segs {
+                let (t0, t1) = (s as f32 / segs as f32, (s + 1) as f32 / segs as f32);
+                let (p0, p1) = (spine(t0), spine(t1));
+                let w = 0.02 * (1.0 - t0);
+                tri(&mut pos, &mut nor, &mut col, p0 - side * w, p1, p0 + side * w, shade_at(t0), shade_at(t1), shade_at(t0));
+                let len = 0.32 * (1.0 - t0 * 0.8);
+                for sgn in [-1.0f32, 1.0] {
+                    let out = (side * sgn + dir * 0.35 - Vec3::Y * 0.15).normalize() * len;
+                    let mid = (p0 + p1) * 0.5;
+                    tri(&mut pos, &mut nor, &mut col, p0, mid + out, p1, shade_at(t0), tip, shade_at(t1));
+                }
+            }
         } else {
+            // A grass blade: tapered and curving over, in a few segments.
             let lean = 0.25 + (k as f32 * 2.3).sin().abs() * 0.3;
-            let w = 0.05;
-            let top = dir * lean + Vec3::Y * (0.7 + (k as f32 * 3.1).cos().abs() * 0.3);
-            tri(&mut pos, &mut nor, &mut col, -side * w, top, side * w, base, tip, base);
+            let h = 0.7 + (k as f32 * 3.1).cos().abs() * 0.3;
+            let at = |t: f32| dir * (lean * t * t) + Vec3::Y * (h * t);
+            let segs = 4;
+            for s in 0..segs {
+                let (t0, t1) = (s as f32 / segs as f32, (s + 1) as f32 / segs as f32);
+                let (w0, w1) = (0.05 * (1.0 - t0), 0.05 * (1.0 - t1));
+                let (a0, a1) = (at(t0), at(t1));
+                let (c0, c1) = (shade_at(t0), shade_at(t1));
+                if s + 1 == segs {
+                    tri(&mut pos, &mut nor, &mut col, a0 - side * w0, a1, a0 + side * w0, c0, tip, c0);
+                } else {
+                    tri(&mut pos, &mut nor, &mut col, a0 - side * w0, a1 - side * w1, a1 + side * w1, c0, c1, c1);
+                    tri(&mut pos, &mut nor, &mut col, a0 - side * w0, a1 + side * w1, a0 + side * w0, c0, c1, c0);
+                }
+            }
         }
     }
-    build_mesh(pos, nor, col)
+    let _ = base;
+    smooth(build_mesh(pos, nor, col), 60.0)
 }
 
 #[allow(clippy::too_many_arguments)]

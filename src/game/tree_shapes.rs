@@ -231,10 +231,10 @@ pub fn broadleaf_crown(v: usize) -> Mesh {
 /// tiers with gaps), 3 fir (many tidy tiers).
 pub fn conifer_crown(v: usize) -> Mesh {
     let (tiers, base_r, narrow, droop, sides) = match v % VARIANTS {
-        0 => (4, 1.0, 0.68, 0.15, 9),
-        1 => (7, 0.55, 0.45, 0.04, 7),
-        2 => (3, 1.0, 0.55, 0.32, 11),
-        _ => (6, 0.9, 0.78, 0.18, 9),
+        0 => (4, 1.0, 0.68, 0.15, 27),
+        1 => (7, 0.55, 0.45, 0.04, 21),
+        2 => (3, 1.0, 0.55, 0.32, 33),
+        _ => (6, 0.9, 0.78, 0.18, 27),
     };
     let mut m = Parts::default();
     let step = 1.75 / tiers as f32;
@@ -247,19 +247,23 @@ pub fn conifer_crown(v: usize) -> Mesh {
         let centre = Vec3::new(0.0, base_y + 0.12, 0.0);
         let rim = |s: usize| {
             let a = s as f32 / sides as f32 * TAU + k as f32 * 0.5;
-            let rr = rad * if s % 2 == 0 { 1.0 } else { 0.8 };
-            Vec3::new(a.cos() * rr, base_y - if s % 2 == 0 { droop } else { droop * 0.4 }, a.sin() * rr)
+            // A gently scalloped hem (a few soft lobes of hanging branches), not a saw edge.
+            let lobe = (a * 7.0 + k as f32).sin() * 0.5 + 0.5;
+            let rr = rad * (0.86 + 0.14 * lobe);
+            Vec3::new(a.cos() * rr, base_y - droop * (0.4 + 0.6 * lobe), a.sin() * rr)
         };
+        // Colours by vertex, so neighbouring faces blend instead of showing as facets.
+        let top = crown_light(apex_y, (k * 31) as u32);
+        let edge = |s: usize| crown_light(base_y - 0.3, (k * 31 + s % sides) as u32 + 7);
         for s in 0..sides {
             let (r0, r1) = (rim(s), rim(s + 1));
-            let top = crown_light(apex_y, (k * 31 + s) as u32);
-            let edge = crown_light(base_y - 0.3, (k * 31 + s) as u32 + 7);
-            m.face(apex, r0, r1, Vec3::new(0.0, (apex_y + base_y) * 0.5 - 0.2, 0.0), top, edge, edge);
+            m.face(apex, r0, r1, Vec3::new(0.0, (apex_y + base_y) * 0.5 - 0.2, 0.0), top, edge(s), edge(s + 1));
             let under = crown_light(-1.0, 5);
             m.face(r0, r1, centre, Vec3::new(0.0, base_y + 1.0, 0.0), under, under, under);
         }
     }
-    m.mesh()
+    // Smooth tiers, so a conifer reads as soft needles rather than stacked cones.
+    super::scene::smooth(m.mesh(), 50.0)
 }
 
 /// Shrub crowns: a low mound of blobs, varied in spread and height.
@@ -362,6 +366,7 @@ pub fn seedling_crown(v: usize) -> Mesh {
 /// scale by the crown's radius (the shell is a little flattened); the fruit material gives the colour.
 pub fn fruit_cluster() -> Mesh {
     let mut m = Parts::default();
+    let sphere = ico(1);
     let beads = 22;
     for k in 0..beads {
         // Golden-angle spiral over the upper and outer shell.
@@ -372,12 +377,12 @@ pub fn fruit_cluster() -> Mesh {
         let c = Vec3::new(a.cos() * rr, y * 0.6, a.sin() * rr);
         let s = 0.05 + hash01(k as u32, 61) * 0.025;
         let col = lin(shade(Color::WHITE, 0.85 + hash01(k as u32, 63) * 0.15));
-        let p = [c + Vec3::X * s, c - Vec3::X * s, c + Vec3::Y * s, c - Vec3::Y * s, c + Vec3::Z * s, c - Vec3::Z * s];
-        for (i, j, l) in [(0, 2, 4), (4, 2, 1), (1, 2, 5), (5, 2, 0), (4, 3, 0), (1, 3, 4), (5, 3, 1), (0, 3, 5)] {
-            m.face(p[i], p[j], p[l], c, col, col, col);
+        // A round berry (smoothed below), not a cut gem.
+        for t in &sphere.1 {
+            m.face(c + sphere.0[t[0]] * s, c + sphere.0[t[1]] * s, c + sphere.0[t[2]] * s, c, col, col, col);
         }
     }
-    m.mesh()
+    super::scene::smooth(m.mesh(), 80.0)
 }
 
 // ---------------------------------------------------------------- trunks
