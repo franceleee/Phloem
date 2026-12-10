@@ -134,6 +134,11 @@ pub const TOXIN: Color = Color::srgb(0.62, 0.36, 0.74);
 /// Old bark furred with moss (a little, a lot) and a nitrogen-starved, pale crown.
 pub const BARK_MOSSY: Color = Color::srgb(0.38, 0.40, 0.28);
 pub const BARK_MOSSY_THICK: Color = Color::srgb(0.30, 0.42, 0.24);
+/// Fruit and seeds on a crown: green while unripe, red when ripe.
+pub const FRUIT_UNRIPE: Color = Color::srgb(0.58, 0.64, 0.26);
+pub const FRUIT_RIPE: Color = Color::srgb(0.80, 0.24, 0.16);
+/// Old woodland bark crusted with pale grey-green lichen.
+pub const BARK_LICHEN: Color = Color::srgb(0.52, 0.54, 0.46);
 pub const LEAF_STARVED: Color = Color::srgb(0.70, 0.76, 0.46);
 
 // Interface signals (HUD numbers and edges)

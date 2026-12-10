@@ -293,6 +293,28 @@ pub fn seedling_crown(v: usize) -> Mesh {
     m.mesh()
 }
 
+/// Fruit and seed clusters: small faceted beads sprinkled over the outer shell of a crown. Uniform
+/// scale by the crown's radius (the shell is a little flattened); the fruit material gives the colour.
+pub fn fruit_cluster() -> Mesh {
+    let mut m = Parts::default();
+    let beads = 22;
+    for k in 0..beads {
+        // Golden-angle spiral over the upper and outer shell.
+        let f = (k as f32 + 0.5) / beads as f32;
+        let a = k as f32 * 2.399_963;
+        let y = -0.35 + f * 0.95;
+        let rr = (1.0 - y * y).max(0.0).sqrt() * 0.82;
+        let c = Vec3::new(a.cos() * rr, y * 0.6, a.sin() * rr);
+        let s = 0.05 + hash01(k as u32, 61) * 0.025;
+        let col = lin(shade(Color::WHITE, 0.85 + hash01(k as u32, 63) * 0.15));
+        let p = [c + Vec3::X * s, c - Vec3::X * s, c + Vec3::Y * s, c - Vec3::Y * s, c + Vec3::Z * s, c - Vec3::Z * s];
+        for (i, j, l) in [(0, 2, 4), (4, 2, 1), (1, 2, 5), (5, 2, 0), (4, 3, 0), (1, 3, 4), (5, 3, 1), (0, 3, 5)] {
+            m.face(p[i], p[j], p[l], c, col, col, col);
+        }
+    }
+    m.mesh()
+}
+
 // ---------------------------------------------------------------- trunks
 
 /// Bark colour multiplier: the bark material brings the colour; vertices only shade it.

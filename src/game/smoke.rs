@@ -216,7 +216,9 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let woodland: [(u32, f32, MapMode, &str, f32); 16] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 18] = [
+            (176, 7.0, MapMode::Normal, "3c_fruit_a", 0.54),
+            (184, 7.0, MapMode::Normal, "3c_fruit_b", 0.54),
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
             (124, 1.6, MapMode::Normal, "1b_snails_close", 0.54),
             (135, 22.0, MapMode::Moisture, "5b_water_map_early", 0.54),

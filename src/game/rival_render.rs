@@ -31,6 +31,10 @@ struct RivalAssets {
     /// Bark furred with a little moss, and with a lot (old trees): see `bark_for`.
     barks: Vec<Handle<StandardMaterial>>,
     herb_stem: Handle<StandardMaterial>,
+    /// Fruit clusters on crowns of plants that seeded this year (one shared mesh and material).
+    fruit_mesh: Handle<Mesh>,
+    fruit_mat: Handle<StandardMaterial>,
+    fruit: HashMap<u32, Entity>,
     /// Crown entity, trunk entity and the mesh slot (kind * VARIANTS + style) they show.
     shown: HashMap<u32, (Entity, Entity, usize)>,
     /// Dead trees left standing as bare grey snags for a while: trunk entity and the day it died.
@@ -71,11 +75,13 @@ fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
         .collect();
     let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, perceptual_roughness: 1.0, ..default() });
     let mut mossy = |c: Color| materials.add(StandardMaterial { base_color: c, perceptual_roughness: 1.0, ..default() });
-    let barks = vec![bark.clone(), mossy(pal::BARK_MOSSY), mossy(pal::BARK_MOSSY_THICK)];
+    let barks = vec![bark.clone(), mossy(pal::BARK_MOSSY), mossy(pal::BARK_MOSSY_THICK), mossy(pal::BARK_LICHEN)];
     let herb_stem = materials.add(StandardMaterial { base_color: pal::STEM_GREEN, perceptual_roughness: 1.0, ..default() });
     let snag = materials.add(StandardMaterial { base_color: pal::SNAG, perceptual_roughness: 1.0, ..default() });
     let rf_snag = materials.add(StandardMaterial { base_color: pal::RF_SNAG, perceptual_roughness: 1.0, ..default() });
-    commands.insert_resource(RivalAssets { crowns, trunks, trunk, crown_mats, barks, herb_stem, shown: HashMap::new(), snags: HashMap::new(), snag, rf_snag, first: true });
+    let fruit_mesh = meshes.add(shapes::fruit_cluster());
+    let fruit_mat = materials.add(StandardMaterial { base_color: pal::FRUIT_RIPE, perceptual_roughness: 0.6, ..default() });
+    commands.insert_resource(RivalAssets { crowns, trunks, trunk, crown_mats, barks, herb_stem, fruit_mesh, fruit_mat, fruit: HashMap::new(), shown: HashMap::new(), snags: HashMap::new(), snag, rf_snag, first: true });
 }
 
 /// Cut-away: rivals standing between the camera and the camera's focus are hidden,
@@ -102,7 +108,7 @@ fn cutaway(
         // In the Below layer, plants on the cut-away side are hidden with the ground they stand on.
         let blocking = (along > 0.0 && perp < r.crown_r + rig.view_height * 0.18) || cut.removes(Vec3::new(r.x, 0.0, r.z));
         let v = if blocking { Visibility::Hidden } else { Visibility::Inherited };
-        for e in [ce, te] {
+        for e in [ce, te].into_iter().chain(assets.fruit.get(&r.id).copied()) {
             if let Ok(mut cur) = vis.get_mut(e) {
                 if *cur != v {
                     *cur = v;
@@ -137,6 +143,11 @@ fn mat_index(r: &Rival) -> usize {
         2
     };
     (deciduous(r) as usize * HUES + h) * HEALTH + hl
+}
+
+/// Woodland plants set seed from day 230 of the year; before that, last year's flag is stale.
+fn day_of_year_before_seed(c: &crate::sim::climate::Climate) -> bool {
+    c.day_of_year() < 235
 }
 
 /// Below this nitrogen status (0..1) a crown is drawn pale.
@@ -309,13 +320,17 @@ fn sway_crowns(time: Res<Time<Real>>, sim: Res<Sim>, mut q: Query<(&mut Transfor
 }
 
 /// Bark: old trees (3 and 8 years) grow moss, more of it in the rainforest; a fixed share of
-/// each species stays clean. Herbs have green stems.
+/// each species stays clean, and old woodland ones may wear lichen instead. Herbs have green stems.
 fn bark_for(r: &Rival, rf: bool, a: &RivalAssets) -> Handle<StandardMaterial> {
     if r.form == Form::Herb {
         return a.herb_stem.clone();
     }
     let years = r.age / 365.0;
     let mossy = hash01(r.id, 51) < if rf { 0.9 } else { 0.5 };
+    // Woodland trunks without moss that reach five years grow pale lichen instead (about half).
+    if !mossy && !rf && years >= 5.0 && hash01(r.id, 53) < 0.5 {
+        return a.barks[3].clone();
+    }
     let i = if !mossy || years < 3.0 { 0 } else if years < 8.0 { 1 } else { 2 };
     a.barks[i].clone()
 }
@@ -444,6 +459,47 @@ fn sync_rivals(
                 let te = commands.spawn((Mesh3d(tmesh), MeshMaterial3d(tm), tt, RivalVisual(r.id))).id();
                 assets.shown.insert(r.id, (ce, te, want));
             }
+        }
+    }
+    // Fruit: plants that seeded this year carry it from late summer on (autumn in the woodland, the
+    // wet season in the rainforest); it ripens green to red. Gone in winter and next spring.
+    let ripe = match c.season() {
+        Season::Summer => Some(t),
+        Season::Autumn | Season::Wet | Season::Dry => Some(1.0),
+        _ => None,
+    };
+    if let (Some(m), Some(rp)) = (materials.get_mut(&assets.fruit_mat), ripe) {
+        m.into_inner().base_color = mix(pal::FRUIT_UNRIPE, pal::FRUIT_RIPE, rp);
+    }
+    let year = c.year();
+    let mut fruiting = std::collections::HashSet::new();
+    for r in w.rivals.iter().filter(|r| r.alive) {
+        let (Some(_), Some(&(ce, _, _))) = (ripe, assets.shown.get(&r.id)) else { continue };
+        let leafy = if deciduous(r) { r.foliage() } else { 1.0 };
+        if r.seeded_year != year || r.form == Form::Herb || seedling(r) || leafy < 0.5 || (!rf && day_of_year_before_seed(c)) {
+            continue;
+        }
+        fruiting.insert(r.id);
+        let Ok(crown) = q.get(ce).copied() else { continue };
+        let tf = Transform::from_translation(crown.translation).with_scale(Vec3::splat(crown.scale.x)).with_rotation(crown.rotation);
+        match assets.fruit.get(&r.id) {
+            Some(&fe) => {
+                if let Ok(mut t) = q.get_mut(fe) {
+                    t.translation = tf.translation;
+                    t.scale = tf.scale;
+                }
+            }
+            None => {
+                let cr = Crown { yaw: hash01(r.id, 33) * std::f32::consts::TAU, phase: hash01(r.id, 35) * std::f32::consts::TAU };
+                let fe = commands.spawn((Mesh3d(assets.fruit_mesh.clone()), MeshMaterial3d(assets.fruit_mat.clone()), tf, RivalVisual(r.id), cr)).id();
+                assets.fruit.insert(r.id, fe);
+            }
+        }
+    }
+    let stale: Vec<u32> = assets.fruit.keys().filter(|id| !fruiting.contains(id)).copied().collect();
+    for id in stale {
+        if let Some(fe) = assets.fruit.remove(&id) {
+            commands.entity(fe).despawn();
         }
     }
     let gone: Vec<u32> = assets.shown.keys().filter(|id| !alive_ids.contains(id)).copied().collect();

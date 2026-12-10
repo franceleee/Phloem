@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): lichen and fruit
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: keep going with the art assets.
+- **Lichen** (`rival_render.rs`, palette.rs): woodland trunks without moss that reach 5 years wear pale grey-green lichen (about half of those). Backlog 6.
+- **Fruit** (`tree_shapes.rs::fruit_cluster`, `rival_render.rs`): a plant that has seeded this year (`Rival::seeded_year`, read only) carries a cluster of 22 small beads from day 235 until winter (rainforest: through the wet and dry season), green then red by the season's progress. One shared mesh and material, one extra entity per fruiting plant, swaying with its crown, hidden by the cut-away with it. Not on herbs, seedlings or crowns under half leaf. Guide: ground_life, What's new (two oldest lines dropped to stay under 400 words).
+- Smoke: new shots 3c_fruit_a and 3c_fruit_b.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 81 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at 3c_fruit_a (red fruit on broadleaf crowns) and rf2_wet_season (fruit on dipterocarps and tree ferns).
+- Not checked: lichen up close (trunks are mostly younger than 5 years in a 2-year smoke run), the saves double run, hands-off runs (no simulation change), frame cost of the fruit entities on a full plot.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): soil walls show water
 Shell: Git Bash through Claude Code on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, 4 jobs). Franz: keep going with the art assets.
 - **Soil strata wetness** (`scene.rs`, backlog 7): each layer on the cut-away walls is darkened by its real water share (`Soil.water / capacity` of the edge cell). Walls are rebuilt with the ground once per simulated day. Guide: Below entry and What's new 0.0.20.
