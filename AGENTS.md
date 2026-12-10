@@ -11,6 +11,7 @@ The in-game Guide (src/game/guide_text.rs) explains every control, number and id
 
 ## UI
 Follow the design language of Franz's other apps (Lalim's DESIGN_GUIDE.md): real buttons, a tooltip on every control, no hint text on panels, square corners. See VISION.md section 11.
+Colours: different colours from the shared ones are allowed where it makes sense (Franz, 2026-12-10). Phloem may use its own panel, button and text colours to match its paper-diorama look, as long as they are named constants used consistently across Phloem's whole UI (never a one-off colour for the same job) and text stays easy to read.
 
 ## Saves
 Saved games (saves\ next to Phloem.exe) must keep loading. When a saved struct changes, give new fields a `#[serde(default)]` or raise `FORMAT` in src/game/saves.rs and convert old files. Never change or delete a save file the game cannot read; report it instead.

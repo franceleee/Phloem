@@ -74,6 +74,7 @@ This file is the yardstick. Every feature is checked against it.
 
 ## 11. Interface (Franz, 2026-12-05)
 - Same design language as Franz's other apps (Lalim's DESIGN_GUIDE.md): real buttons, a tooltip on every control (its name, what it does, its key), short plain labels, square corners, no hint text or key characters printed on panels. Explanations live in tooltips.
+- Colours may differ from the shared ones where it makes sense (Franz, 2026-12-10): Phloem's UI may take warm botanical field-notebook tones to match the diorama, as named constants used the same way everywhere in the game.
 - The game opens on the seed choice, then starts paused at the slowest speed. A fast start is the fastest way to lose a new player.
 - The player always knows where their plant is: a ring and its name mark it, Home brings the view back.
 - Two layers: Above (shoot, leaves, the plot) and Below (a cut-away of the soil with the roots). Roots are half of the plant's life.
