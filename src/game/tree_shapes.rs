@@ -83,6 +83,64 @@ impl Parts {
         }
     }
 
+    /// A curved, uneven limb along a spine of points: one continuous skin (no seams between
+    /// segments), each ring turned with the spine, its radius from `radius(t)` (t 0..1 along the
+    /// spine) and roughened like real wood: a few shallow flutes running along it, slow bulges, and
+    /// here and there a knot. Bark tones with dark furrows, as `tube`. Smoothed later.
+    fn limb(&mut self, pts: &[Vec3], radius: impl Fn(f32) -> f32, sides: usize, c: Color, seed: u32) {
+        if pts.len() < 2 {
+            return;
+        }
+        let n = pts.len();
+        let tangent = |i: usize| (pts[(i + 1).min(n - 1)] - pts[i.saturating_sub(1)]).normalize_or(Vec3::Y);
+        // Ring frames by parallel transport, so the skin does not twist.
+        let t0 = tangent(0);
+        let mut side = if t0.y.abs() < 0.95 { t0.cross(Vec3::Y).normalize() } else { t0.cross(Vec3::X).normalize() };
+        let flutes = 3.0 + (seed % 3) as f32;
+        let fphase = hash01(seed, 81) * TAU;
+        let mut rings: Vec<Vec<Vec3>> = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = tangent(i);
+            side = (side - t * side.dot(t)).normalize_or(side);
+            let up2 = t.cross(side);
+            let along = i as f32 / (n - 1) as f32;
+            let base_r = radius(along);
+            let bulge = 1.0 + 0.07 * (hash01(seed * 31 + i as u32, 82) - 0.5);
+            let knot_at = if hash01(seed * 17 + i as u32, 83) < 0.15 { Some(hash01(seed * 13 + i as u32, 84) * TAU) } else { None };
+            rings.push(
+                (0..sides)
+                    .map(|k| {
+                        let a = k as f32 / sides as f32 * TAU;
+                        let flute = 1.0 + 0.06 * (a * flutes + fphase + along * 1.5).cos();
+                        let knot = knot_at.map_or(1.0, |ka| 1.0 + 0.18 * ((a - ka).cos().max(0.0)).powi(6));
+                        pts[i] + (side * a.cos() + up2 * a.sin()) * base_r * bulge * flute * knot
+                    })
+                    .collect(),
+            );
+        }
+        for k in 0..sides {
+            let mut tone = shade(c, 0.86 + hash01(seed, k as u32) * 0.24);
+            if (k as u32 + seed) % 3 == 0 {
+                tone = pal::mix(tone, pal::BARK_FURROW, 0.3);
+            }
+            let (hi, lo) = (lin(tone), lin(shade(tone, 0.82)));
+            for i in 0..n - 1 {
+                let (a0, a1) = (rings[i][k], rings[i][(k + 1) % sides]);
+                let (b0, b1) = (rings[i + 1][k], rings[i + 1][(k + 1) % sides]);
+                let axis = |p: Vec3| axis_point(pts[i], pts[i + 1], p);
+                self.face(a0, b0, b1, axis((a0 + b0 + b1) / 3.0), lo, hi, hi);
+                self.face(a0, b1, a1, axis((a0 + b1 + a1) / 3.0), lo, hi, lo);
+            }
+        }
+        if radius(1.0) > 0.0 {
+            let tip = lin(shade(c, 0.8));
+            let e = pts[n - 1];
+            for k in 0..sides {
+                self.face(e, rings[n - 1][k], rings[n - 1][(k + 1) % sides], e - tangent(n - 1), tip, tip, tip);
+            }
+        }
+    }
+
     /// A clump of foliage (an ellipsoid with radii r), covered in paper-leaf cards.
     fn blob(&mut self, _ico: &(Vec<Vec3>, Vec<[usize; 3]>), centre: Vec3, r: Vec3, seed: u32) {
         leaf_cards(&mut self.pos, &mut self.nor, &mut self.col, &mut self.uv, centre, r, seed);
@@ -165,6 +223,21 @@ pub(crate) fn leaf_cards(pos: &mut Vec<[f32; 3]>, nor: &mut Vec<[f32; 3]>, col: 
             uv.push(uvs[i]);
         }
     }
+}
+
+/// A gently curved spine from a to b: a quadratic curve pulled toward `pull` at its middle, with a
+/// little stable wander so no two limbs are alike. `n` points, ends exact.
+fn bend(a: Vec3, b: Vec3, pull: Vec3, n: usize, seed: u32) -> Vec<Vec3> {
+    let ctrl = (a + b) * 0.5 + pull;
+    let len = (b - a).length();
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / (n - 1) as f32;
+            let p = a.lerp(ctrl, t).lerp(ctrl.lerp(b, t), t);
+            let w = (t * PI).sin() * len * 0.035;
+            p + Vec3::new(hash01(seed * 7 + i as u32, 91) - 0.5, (hash01(seed * 7 + i as u32, 92) - 0.5) * 0.4, hash01(seed * 7 + i as u32, 93) - 0.5) * w
+        })
+        .collect()
 }
 
 /// The point on segment a-b nearest p (to orient tube faces outward).
@@ -461,26 +534,35 @@ const BARK: Color = Color::WHITE;
 /// Trunk radius at the foot, as a share of the bole height.
 pub(crate) const BOLE_R: f32 = 0.04;
 
-/// A broadleaf trunk: a flared foot, a bole that forks into 2-4 limbs reaching up into the crown,
-/// each limb with a side branch or two. Bare in winter, these are what you see.
+/// A broadleaf trunk: a leaning, curved bole that flares into surface roots at its foot and forks
+/// into 2-4 limbs arching up and out into the crown, each with a side branch or two. Bare in winter,
+/// these are what you see.
 pub fn broadleaf_trunk(v: usize) -> Mesh {
     let mut r = rng(0x7B0E + v as u64);
     let mut m = Parts::default();
     let foot = Vec3::new(0.0, -0.5, 0.0);
-    // Root flare: four short buttresses.
-    for k in 0..4 {
-        let a = k as f32 / 4.0 * TAU + 0.4;
-        let out = Vec3::new(a.cos(), 0.0, a.sin());
-        m.tube(foot + out * BOLE_R * 2.4 - Vec3::Y * 0.01, foot + Vec3::Y * 0.12, BOLE_R * 0.5, BOLE_R * 0.5, 4, BARK, 70 + k);
-    }
     let fork_y = match v % VARIANTS {
         0 => 0.15,
         1 => 0.35,
         2 => -0.05,
         _ => 0.2,
     };
-    let fork = Vec3::new(r.random_range(-0.02..0.02), fork_y, r.random_range(-0.02..0.02));
-    m.tube(foot, fork, BOLE_R, BOLE_R * 0.75, 7, BARK, 1);
+    let lean_a = r.random_range(0.0..TAU);
+    let lean = Vec3::new(lean_a.cos(), 0.0, lean_a.sin()) * r.random_range(0.03..0.07);
+    let fork = Vec3::new(0.0, fork_y, 0.0) + lean;
+    let bole = bend(foot, fork, -lean * 0.6 + Vec3::new(lean.z, 0.0, -lean.x) * 0.5, 9, 1);
+    // Thick at the foot (a flare into the roots), tapering to the fork.
+    m.limb(&bole, |t| BOLE_R * (1.0 - 0.25 * t) * (1.0 + 0.7 * (1.0 - t).powi(5)), 14, BARK, 1);
+    // Surface roots: arching from the flare out into the ground.
+    let roots = 3 + v % 3;
+    for k in 0..roots {
+        let a = k as f32 / roots as f32 * TAU + 0.4 + r.random_range(-0.3..0.3);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let from = foot + out * BOLE_R * 0.5 + Vec3::Y * 0.07;
+        let to = foot + out * r.random_range(0.12..0.2) - Vec3::Y * 0.015;
+        let path = bend(from, to, Vec3::Y * 0.015 + out * 0.01, 6, 70 + k as u32);
+        m.limb(&path, |t| BOLE_R * (0.5 - 0.38 * t), 8, BARK, 70 + k as u32);
+    }
     let limbs = match v % VARIANTS {
         0 => 3,
         1 => 2,
@@ -492,43 +574,48 @@ pub fn broadleaf_trunk(v: usize) -> Mesh {
         1 => 0.12, // tall and narrow
         _ => 0.24,
     };
+    let up = (fork - bole[bole.len() - 2]).normalize_or(Vec3::Y);
     for k in 0..limbs {
         let a = k as f32 / limbs as f32 * TAU + r.random_range(-0.4..0.4);
         let out = Vec3::new(a.cos(), 0.0, a.sin());
         let end = fork + out * reach * r.random_range(0.8..1.2) + Vec3::Y * r.random_range(0.6..0.8) - Vec3::Y * fork_y.max(0.0) * 0.6;
-        let mid = fork.lerp(end, 0.5) + out * 0.03;
-        m.tube(fork, mid, BOLE_R * 0.6, BOLE_R * 0.42, 6, BARK, 10 + k);
-        m.tube(mid, end, BOLE_R * 0.42, BOLE_R * 0.15, 5, BARK, 20 + k);
-        // Side branches.
+        // Leaves the fork along the bole, then arches out.
+        let pull = up * 0.12 - out * 0.04 + Vec3::Y * 0.02;
+        let path = bend(fork, end, pull, 8, 10 + k);
+        m.limb(&path, |t| BOLE_R * (0.62 - 0.48 * t), 10, BARK, 10 + k);
         for j in 0..2u32 {
-            let from = mid.lerp(end, 0.2 + j as f32 * 0.4);
+            let from = path[3 + j as usize * 2];
             let sa = a + if j == 0 { 0.9 } else { -0.9 };
             let sdir = Vec3::new(sa.cos(), 0.0, sa.sin());
             let to = from + sdir * reach * 0.45 + Vec3::Y * 0.18;
-            m.tube(from, to, BOLE_R * 0.2, BOLE_R * 0.07, 4, BARK, 30 + k * 4 + j);
+            let sp = bend(from, to, Vec3::Y * 0.04, 5, 30 + k * 4 + j);
+            m.limb(&sp, |t| BOLE_R * (0.22 - 0.16 * t), 6, BARK, 30 + k * 4 + j);
         }
     }
     m.mesh()
 }
 
-/// A conifer trunk: one straight, tapering stem running up through the crown, with a few short
-/// dead stubs low down.
+/// A conifer trunk: one tapering stem running up through the crown, leaning and wavering a
+/// little, with a few short dead stubs low down.
 pub fn conifer_trunk(v: usize) -> Mesh {
     let mut r = rng(0xC0F + v as u64);
     let mut m = Parts::default();
-    let top = Vec3::new(0.0, 0.7, 0.0);
-    m.tube(Vec3::new(0.0, -0.5, 0.0), top, BOLE_R * 0.9, BOLE_R * 0.15, 7, BARK, 3);
+    let la = r.random_range(0.0..TAU);
+    let top = Vec3::new(la.cos() * 0.03, 0.7, la.sin() * 0.03);
+    let stem = bend(Vec3::new(0.0, -0.5, 0.0), top, Vec3::new(-la.sin(), 0.0, la.cos()) * 0.02, 10, 3);
+    m.limb(&stem, |t| BOLE_R * (0.9 - 0.75 * t) * (1.0 + 0.5 * (1.0 - t).powi(6)), 12, BARK, 3);
     for k in 0..4u32 {
         let y = r.random_range(-0.2..0.4);
         let a = r.random_range(0.0..TAU);
-        let from = Vec3::new(0.0, y, 0.0);
+        let from = stem[((y + 0.5) / 1.2 * 9.0) as usize];
         let to = from + Vec3::new(a.cos(), -0.15, a.sin()) * 0.12;
-        m.tube(from, to, BOLE_R * 0.18, BOLE_R * 0.05, 4, BARK, 40 + k);
+        let path = bend(from, to, Vec3::Y * 0.01, 4, 40 + k);
+        m.limb(&path, |t| BOLE_R * (0.18 - 0.13 * t), 6, BARK, 40 + k);
     }
     m.mesh()
 }
 
-/// A shrub's stems: several thin stems fanning out from one root crown.
+/// A shrub's stems: several thin stems rising from one root crown and bowing outward.
 pub fn shrub_stems(v: usize) -> Mesh {
     let mut r = rng(0x5E3 + v as u64);
     let mut m = Parts::default();
@@ -538,9 +625,8 @@ pub fn shrub_stems(v: usize) -> Mesh {
         let a = k as f32 / n as f32 * TAU + r.random_range(-0.3..0.3);
         let out = Vec3::new(a.cos(), 0.0, a.sin());
         let end = foot + out * r.random_range(0.25..0.45) + Vec3::Y * r.random_range(0.9..1.15);
-        let mid = foot.lerp(end, 0.5) + out * 0.05;
-        m.tube(foot + out * 0.02, mid, BOLE_R * 0.9, BOLE_R * 0.6, 5, BARK, 50 + k as u32);
-        m.tube(mid, end, BOLE_R * 0.6, BOLE_R * 0.2, 5, BARK, 60 + k as u32);
+        let path = bend(foot + out * 0.02, end, Vec3::Y * 0.12 - out * 0.06, 8, 50 + k as u32);
+        m.limb(&path, |t| BOLE_R * (0.9 - 0.7 * t), 8, BARK, 50 + k as u32);
     }
     m.mesh()
 }
@@ -553,8 +639,29 @@ pub fn buttress_trunk(v: usize) -> Mesh {
     let mut r = rng(0xB077 + v as u64);
     let mut m = Parts::default();
     let foot = Vec3::new(0.0, -0.5, 0.0);
-    let crown_base = Vec3::new(0.0, 0.5, 0.0);
-    m.tube(foot, crown_base, BOLE_R * 0.9, BOLE_R * 0.7, 8, BARK, 2);
+    let la = r.random_range(0.0..TAU);
+    let crown_base = Vec3::new(la.cos() * 0.035, 0.5, la.sin() * 0.035);
+    let bole = bend(foot, crown_base, Vec3::new(-la.sin(), 0.0, la.cos()) * 0.03, 10, 2);
+    m.limb(&bole, |t| BOLE_R * (0.9 - 0.2 * t), 16, BARK, 2);
+    if v % VARIANTS == 2 {
+        // A strangler fig's net: thin roots spiralling down the bole from the crown, joining and
+        // flaring into the ground, as on the Ficus watkinsiana card.
+        for k in 0..7u32 {
+            let a0 = k as f32 / 7.0 * TAU;
+            let twist = if k % 2 == 0 { 1.4 } else { -1.1 };
+            let path: Vec<Vec3> = (0..14)
+                .map(|i| {
+                    let t = i as f32 / 13.0;
+                    let a = a0 + twist * t;
+                    let y = crown_base.y - t * (crown_base.y - foot.y + 0.01);
+                    let on = BOLE_R * (0.97 - 0.2 * (1.0 - t)) + BOLE_R * 1.8 * t.powi(4);
+                    let c = foot.lerp(crown_base, 1.0 - t);
+                    Vec3::new(c.x + a.cos() * on, y, c.z + a.sin() * on)
+                })
+                .collect();
+            m.limb(&path, |t| BOLE_R * (0.08 + 0.1 * t), 6, shade(BARK, 0.85), 200 + k);
+        }
+    }
     // Plank buttresses: thin walls that sweep down from the bole in a concave curve and snake a
     // little across the ground, thicker at the trunk.
     let fins = 4 + v % 2;
@@ -592,24 +699,34 @@ pub fn buttress_trunk(v: usize) -> Mesh {
         let out = Vec3::new(a.cos(), 0.0, a.sin());
         // Short and spreading, so they stay inside the broad, shallow crown.
         let end = crown_base + out * 0.12 + Vec3::Y * 0.05;
-        m.tube(crown_base - Vec3::Y * 0.05, end, BOLE_R * 0.45, BOLE_R * 0.15, 5, BARK, 80 + k);
+        let path = bend(crown_base - Vec3::Y * 0.05, end, Vec3::Y * 0.03, 6, 80 + k);
+        m.limb(&path, |t| BOLE_R * (0.45 - 0.3 * t), 10, BARK, 80 + k);
     }
     m.mesh()
 }
 
-/// A palm stem: slender, gently curved, banded with old leaf scars.
+/// A palm stem: slender, gently curved, banded with old leaf scars. Style 3 stands on a cone of
+/// stilt roots, like the walking palm (Socratea) on Franz's cards.
 pub fn palm_trunk(v: usize) -> Mesh {
     let mut m = Parts::default();
-    let bend = [0.06, 0.12, -0.08, 0.0][v % VARIANTS];
-    let segs = 9;
-    let at = |t: f32| Vec3::new((t * PI * 0.5).sin() * bend, -0.5 + t * 1.15, 0.0);
-    for k in 0..segs {
-        let (t0, t1) = (k as f32 / segs as f32, (k + 1) as f32 / segs as f32);
-        let ra = BOLE_R * (0.7 - t0 * 0.2);
-        let rb = BOLE_R * (0.7 - t1 * 0.2);
-        // Leaf scar: each segment flares a little at its base.
-        let tone = if k % 2 == 0 { BARK } else { shade(BARK, 0.86) };
-        m.tube(at(t0), at(t1), ra * 1.12, rb, 6, tone, 90 + k as u32);
+    let bend_x = [0.06, 0.12, -0.08, 0.0][v % VARIANTS];
+    let stilts = v % VARIANTS == 3;
+    let foot_y = if stilts { -0.36 } else { -0.5 };
+    let pts: Vec<Vec3> = (0..=18).map(|i| {
+        let t = i as f32 / 18.0;
+        Vec3::new((t * PI * 0.5).sin() * bend_x, foot_y + t * (0.65 - foot_y), 0.0)
+    }).collect();
+    // Leaf scars: a ring every few points, slightly proud of the stem.
+    m.limb(&pts, |t| BOLE_R * (0.7 - 0.2 * t) * (1.0 + 0.07 * (t * 9.0 * TAU).cos().max(0.0)), 12, BARK, 90);
+    if stilts {
+        for k in 0..8u32 {
+            let a = k as f32 / 8.0 * TAU + hash01(k, 95) * 0.4;
+            let out = Vec3::new(a.cos(), 0.0, a.sin());
+            let from = pts[1] + out * BOLE_R * 0.5 + Vec3::Y * hash01(k, 96) * 0.06;
+            let to = Vec3::new(0.0, -0.51, 0.0) + out * (0.09 + 0.04 * hash01(k, 97));
+            let path = bend(from, to, out * 0.015, 6, 300 + k);
+            m.limb(&path, |t| BOLE_R * (0.2 - 0.05 * t), 6, shade(BARK, 0.9), 300 + k);
+        }
     }
     m.mesh()
 }
@@ -619,7 +736,8 @@ pub fn fern_trunk(v: usize) -> Mesh {
     let mut r = rng(0xFE2 + v as u64);
     let mut m = Parts::default();
     let top = Vec3::new(0.0, 0.6, 0.0);
-    m.tube(Vec3::new(0.0, -0.5, 0.0), top, BOLE_R * 1.3, BOLE_R * 1.1, 7, shade(BARK, 0.7), 4);
+    let stem = bend(Vec3::new(0.0, -0.5, 0.0), top, Vec3::new(0.02, 0.0, 0.01), 8, 4);
+    m.limb(&stem, |t| BOLE_R * (1.3 - 0.2 * t), 12, shade(BARK, 0.7), 4);
     for k in 0..14u32 {
         let y = r.random_range(-0.3..0.55);
         let a = r.random_range(0.0..TAU);

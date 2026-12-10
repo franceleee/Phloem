@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): curved, uneven trunks with roots
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: what about the straight trunks? Go ahead (lean and bend, uneven outline, root flare, arching limbs, rainforest extras).
+- tree_shapes.rs `Parts::limb`: a tube along a curved spine of points, one continuous skin with parallel-transported rings, radius from a function along it, roughened by shallow flutes, slow bulges and occasional knots. `bend`: a quadratic spine with stable wander.
+- Broadleaf trunks: a leaning, curved bole flaring at the foot into 3 to 5 surface roots that arch into the ground; limbs leave the fork along the bole and arch out, side branches curve up. Conifer stems lean and waver; shrub stems rise and bow outward; tree-fern stems waver.
+- Rainforest: dipterocarp boles lean and waver a little (the plank buttresses stay); style 2 carries a strangler fig's net of thin roots spiralling down the bole and flaring into the ground (Ficus watkinsiana card); palm style 3 stands on a cone of eight stilt roots (walking palm, Socratea); palm stems keep their leaf-scar rings as raised bands.
+- Guide: What's new 0.0.20 (0.0.8 line shortened to stay under 400 words).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK (frame time 53 and 52 ms, includes simulation). Saves twice: SMOKE OK. Looked at 3_neighbourhood_autumn (bare curved trees, root flares), rf9_props_close, rf6_wet_season_plot.
+- Not checked: the strangler net and stilt roots up close (no shot frames them), frame time on a GTX 1080.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): soft contact shadows (ambient occlusion)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: too many triangles; lighting part of the agreed plan.
 - camera.rs: the camera has screen-space ambient occlusion (quality High), so plants, rocks and props sit into the ground and each other with soft contact shade, like the paper collages' drop shadows. SSAO needs MSAA off, so SMAA (Bevy default preset) smooths the edges instead.
