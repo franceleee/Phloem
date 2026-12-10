@@ -67,6 +67,8 @@ fn regen_rivals(mut commands: Commands, world_gen: Res<super::saves::WorldGen>, 
 fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let bark_tex = super::textures::load(&mut images, "bark", super::textures::BARK);
     let crown_tex = super::textures::load(&mut images, "crown", super::textures::CROWN);
+    let moss_tex = super::textures::load(&mut images, "moss", super::textures::MOSS);
+    let lichen_tex = super::textures::load(&mut images, "lichen", super::textures::LICHEN);
     let crowns = temperate_crowns().into_iter().map(|m| meshes.add(m)).collect();
     let trunks = temperate_trunks().into_iter().map(|m| meshes.add(m)).collect();
     let trunk = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(6));
@@ -76,8 +78,9 @@ fn setup_rival_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
         .map(|_| materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: crown_tex.clone(), perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() }))
         .collect();
     let bark = materials.add(StandardMaterial { base_color: pal::BARK_OLD, base_color_texture: bark_tex.clone(), perceptual_roughness: 1.0, ..default() });
-    let mut mossy = |c: Color| materials.add(StandardMaterial { base_color: c, base_color_texture: bark_tex.clone(), perceptual_roughness: 1.0, ..default() });
-    let barks = vec![bark.clone(), mossy(pal::BARK_MOSSY), mossy(pal::BARK_MOSSY_THICK), mossy(pal::BARK_LICHEN)];
+    // Mossy trunks wear the moss texture, lichen-crusted ones the lichen texture.
+    let mut covered = |c: Color, tex: &Option<Handle<Image>>| materials.add(StandardMaterial { base_color: c, base_color_texture: tex.clone(), perceptual_roughness: 1.0, ..default() });
+    let barks = vec![bark.clone(), covered(pal::BARK_MOSSY, &moss_tex), covered(pal::BARK_MOSSY_THICK, &moss_tex), covered(pal::BARK_LICHEN, &lichen_tex)];
     let herb_stem = materials.add(StandardMaterial { base_color: pal::STEM_GREEN, perceptual_roughness: 1.0, ..default() });
     let snag = materials.add(StandardMaterial { base_color: pal::SNAG, perceptual_roughness: 1.0, ..default() });
     let rf_snag = materials.add(StandardMaterial { base_color: pal::RF_SNAG, perceptual_roughness: 1.0, ..default() });

@@ -8,8 +8,11 @@ use bevy::image::{CompressedImageFormats, ImageAddressMode, ImageSampler, ImageS
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
-/// Bark from the Parkia card's bark panel.
+/// Bark from the Brazil nut card's furrowed bark panel (2K).
 pub const BARK: &[u8] = include_bytes!("../../assets/textures/bark.png");
+/// A feather moss mat and a script-marked crustose lichen, from the lichens and mosses cards (2K).
+pub const MOSS: &[u8] = include_bytes!("../../assets/textures/moss.png");
+pub const LICHEN: &[u8] = include_bytes!("../../assets/textures/lichen.png");
 /// A collage of paper leaves cut from the Anisoptera and mahogany cards.
 pub const CROWN: &[u8] = include_bytes!("../../assets/textures/crown.png");
 
@@ -99,7 +102,7 @@ mod tests {
 
     #[test]
     fn embedded_textures_read_and_get_mips() {
-        for (name, bytes) in [("bark", BARK), ("crown", CROWN)] {
+        for (name, bytes) in [("bark", BARK), ("moss", MOSS), ("lichen", LICHEN), ("crown", CROWN)] {
             let mut img = Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::Default, RenderAssetUsages::default()).expect(name);
             let s = img.texture_descriptor.size;
             assert!(s.width >= 256 && s.height >= 256, "{name} is {}x{}", s.width, s.height);

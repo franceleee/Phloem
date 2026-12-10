@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): 2K bark, moss and lichen textures
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: the 2K cards are in (`workspace\\flow assets 2k`, 321 cards, git-ignored); start again.
+- tools/make_textures.py: `panel()` makes a seamless grey texture from one panel of a 2K card. Bark now from the Brazil nut card's furrowed bark (2K, 480 x 1344); new moss.png (feather moss mat) and lichen.png (Graphis crustose lichen with its dark script marks) from the lichens and mosses card. The crown collage is unchanged (its source cards have no 2K version).
+- rival_render.rs: mossy trunks (3 and 8 years) take the moss texture, lichen-crusted woodland trunks the lichen texture; plain bark the new bark.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed (the texture test covers all four). Woodland smoke: SMOKE OK.
+- Not checked: moss and lichen trunks up close in a screenshot.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): painted textures trial (bark, paper-leaf crowns)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go ahead with painted textures, sticking to the art style of his new botanical cards as much as possible. Cards: `workspace\\Phloem Art Asset generation.zip` (504 files), unpacked to `workspace\\flow-cards` (git-ignored); the zip is untouched.
 - **tools/make_textures.py** (Python 3 with Pillow and numpy; run `python -I tools/make_textures.py`): bark from the Parkia card's bark panel, made seamless by crossfading each edge into the opposite one; a crown texture built like the cards: paper leaves cut by colour out of the Anisoptera and mahogany crowns and laid in 900 overlapping, randomly turned layers with soft drop shadows, wrapping at the edges. Both grey (tinted by the game's colours). Output: `assets/textures/bark.png` (512 x 672), `crown.png` (512 x 512), committed.

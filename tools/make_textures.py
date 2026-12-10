@@ -3,7 +3,8 @@ git-ignored). Writes seamless, grey (tint-ready) PNGs to assets/textures/, which
 
   python -I tools/make_textures.py
 
-Bark: a bark panel from a card, made seamless by blending with a half-shifted copy.
+Bark, moss and lichen: one panel each from the 2K cards (workspace\flow assets 2k), made seamless by
+crossfading each edge into the opposite one.
 Crown: paper leaves cut out of card crowns (by colour: green-ish, not the cream paper or brown
 twigs) and laid down in many overlapping layers with soft drop shadows, wrapping at the edges,
 like the cards' paper-cut collages. Both are turned to grey so the game's season and health
@@ -15,14 +16,22 @@ from PIL import Image, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CARDS = os.path.join(ROOT, "workspace", "flow-cards")
+CARDS_2K = os.path.join(ROOT, "workspace", "flow assets 2k")
 OUT = os.path.join(ROOT, "assets", "textures")
 
 
-def card(prefix, contains=""):
-    for n in sorted(os.listdir(CARDS)):
+def card(prefix, contains="", folder=CARDS):
+    for n in sorted(os.listdir(folder)):
         if n.startswith(prefix) and contains in n:
-            return Image.open(os.path.join(CARDS, n)).convert("RGB")
+            return Image.open(os.path.join(folder, n)).convert("RGB")
     sys.exit(f"card not found: {prefix} {contains}")
+
+
+def panel(prefix, contains, box, size, mean, spread, name):
+    """A seamless grey texture from one panel of a 2K card (box measured on a 2576-wide preview)."""
+    im = crop_display(card(prefix, contains, CARDS_2K), box).resize(size, Image.LANCZOS)
+    a = np.asarray(im, dtype=np.float32) / 255
+    save(to_grey(seamless(a), mean, spread), name)
 
 
 def crop_display(im, box, display_width=2576):
@@ -64,10 +73,14 @@ def save(a, name):
 
 
 def bark():
-    im = card("Tropical_rainforest_legume").crop((330, 910, 620, 1290))
-    im = im.resize((640, 840), Image.LANCZOS)
-    a = np.asarray(im, dtype=np.float32) / 255
-    save(to_grey(seamless(a), 0.86, 0.15), "bark.png")
+    # The Brazil nut card's deeply furrowed bark (2K).
+    panel("Brazil_nut_specimen_card_caf8", "", (735, 495, 915, 1090), (600, 1680), 0.86, 0.15, "bark.png")
+
+
+def moss_and_lichen():
+    # Feather moss mat and the script-marked crustose lichen from the lichens and mosses cards (2K).
+    panel("Rainforest_lichens_and_mosses", "c85bc44b", (2140, 580, 2330, 990), (600, 1280), 0.86, 0.15, "moss.png")
+    panel("Rainforest_lichens_and_mosses", "c85bc44b", (200, 450, 430, 950), (600, 1280), 0.86, 0.15, "lichen.png")
 
 
 def leaf_cutouts():
@@ -120,4 +133,5 @@ def crown():
 if __name__ == "__main__":
     random.seed(3)
     bark()
+    moss_and_lichen()
     crown()
