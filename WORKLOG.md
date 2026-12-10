@@ -7,6 +7,7 @@ Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs
 - tree_shapes.rs: `Parts::face_uv` (texture coordinates that follow their corners when the winding flips). Herb strap leaves and seedling leaves carry the veined leaf (`vein_uv`), like your plant's.
 ### Checked
 - `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at 13_props_close.
+- Release build (12 min 45 s) and `tools\stage.ps1 -Exe target\release\phloem.exe`: smoke test passed, staged 0.0.20 (79580bf6) for the next start of the game.
 
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): veined leaves on props, white atlas corner
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue.
