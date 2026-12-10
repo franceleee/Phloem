@@ -210,7 +210,8 @@ fn pebbles_mesh() -> Mesh {
     let mut b = B::new();
     for (i, &(ox, oz, r)) in [(0.0f32, 0.0f32, 0.35f32), (0.55, 0.2, 0.22), (-0.4, 0.45, 0.18), (0.15, -0.5, 0.25)].iter().enumerate() {
         let c = if i % 2 == 0 { pal::ROCK } else { pal::ROCK_DARK };
-        lathe(&mut b, &[(0.0, r, shade(c, 0.8)), (r * 0.5, r * 0.9, c)], 6, 0.25, i as u32 * 3 + 1, Some((r * 0.85, shade(c, 1.1))), Vec3::new(ox, 0.0, oz));
+        // A rounded stone: a domed profile, smoothed.
+        lathe(&mut b, &[(0.0, r * 0.85, shade(c, 0.8)), (r * 0.25, r, c), (r * 0.55, r * 0.82, shade(c, 1.05)), (r * 0.75, r * 0.45, shade(c, 1.1))], 6, 0.15, i as u32 * 3 + 1, Some((r * 0.82, shade(c, 1.12))), Vec3::new(ox, 0.0, oz));
     }
     b.mesh()
 }

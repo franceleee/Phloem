@@ -303,16 +303,25 @@ pub fn herb_crown(v: usize) -> Mesh {
         let len = r.random_range(0.8..1.0) * spread;
         let w = r.random_range(0.08..0.14);
         let base = Vec3::new(0.0, -1.0, 0.0);
-        let mid = base + out * len * 0.45 + Vec3::Y * 1.4;
-        let tip = base + out * len + Vec3::Y * r.random_range(0.6..1.2);
-        let c0 = crown_light(-0.6, b as u32);
-        let c1 = crown_light(0.6, b as u32 + 50);
-        // Two-sided: both windings, so the leaf shows from either side.
-        for s in [1.0f32, -1.0] {
-            let inside = mid - side.cross(out).normalize_or_zero() * s;
-            m.face(base - side * w * 0.5, base + side * w * 0.5, mid + side * w, inside, c0, c0, c1);
-            m.face(base - side * w * 0.5, mid + side * w, mid - side * w, inside, c0, c1, c1);
-            m.face(mid - side * w, mid + side * w, tip, inside, c1, c1, c1);
+        let tip_h = r.random_range(0.6..1.2);
+        // A strap that rises and arches over (a quadratic curve), tapering to a point.
+        let at = |t: f32| {
+            let peak = base + out * len * 0.45 + Vec3::Y * 1.4;
+            let tip = base + out * len + Vec3::Y * tip_h;
+            base.lerp(peak, t).lerp(peak.lerp(tip, t), t)
+        };
+        let width = |t: f32| w * (0.5 + 0.8 * (t * PI).sin()) * (1.0 - t * 0.9);
+        let segs = 6;
+        for s in 0..segs {
+            let (t0, t1) = (s as f32 / segs as f32, (s + 1) as f32 / segs as f32);
+            let (p0, p1) = (at(t0), at(t1));
+            let (c0, c1) = (crown_light(-0.6 + 1.2 * t0, b as u32), crown_light(-0.6 + 1.2 * t1, b as u32 + 50));
+            // Two-sided: both windings, so the leaf shows from either side.
+            for sg in [1.0f32, -1.0] {
+                let inside = (p0 + p1) * 0.5 - side.cross(out).normalize_or_zero() * sg;
+                m.face(p0 - side * width(t0), p1 - side * width(t1), p1 + side * width(t1), inside, c0, c1, c1);
+                m.face(p0 - side * width(t0), p1 + side * width(t1), p0 + side * width(t0), inside, c0, c1, c0);
+            }
         }
     }
     m.mesh()
@@ -323,13 +332,22 @@ pub fn herb_crown(v: usize) -> Mesh {
 fn sheet(m: &mut Parts, base: Vec3, out: Vec3, len: f32, w: f32, c0: [f32; 4], c1: [f32; 4], c2: [f32; 4]) {
     let side = if out.y.abs() < 0.95 { Vec3::Y.cross(out).normalize() } else { Vec3::X };
     let normal = side.cross(out).normalize_or_zero();
+    // An oval leaf, slightly cupped along its midrib: a fan of edge points round the midrib.
     let mid = base + out * len * 0.5 + Vec3::Y * len * 0.12;
-    let tip = base + out * len;
-    for s in [1.0f32, -1.0] {
-        let inside = mid - normal * s;
-        m.face(base - side * w * 0.3, base + side * w * 0.3, mid + side * w, inside, c0, c0, c1);
-        m.face(base - side * w * 0.3, mid + side * w, mid - side * w, inside, c0, c1, c1);
-        m.face(mid - side * w, mid + side * w, tip, inside, c1, c1, c2);
+    let n = 12;
+    let edge = |i: usize| {
+        let t = i as f32 / n as f32; // 0 base, 0.5 tip, 1 base again
+        let along = (t * PI).sin();
+        let s = if t <= 0.5 { 1.0 } else { -1.0 };
+        let half = w * (t * TAU).sin().abs().powf(0.7);
+        base + out * len * along + side * half * s + normal * half * 0.25 + Vec3::Y * len * 0.12 * (along * PI).sin()
+    };
+    for i in 0..n {
+        let (a, b) = (edge(i), edge(i + 1));
+        let ca = if (i as f32 / n as f32 - 0.5).abs() < 0.2 { c2 } else { c1 };
+        for s in [1.0f32, -1.0] {
+            m.face(mid, a, b, mid - normal * s, c0, ca, ca);
+        }
     }
 }
 
@@ -366,20 +384,25 @@ pub fn seedling_crown(v: usize) -> Mesh {
 /// scale by the crown's radius (the shell is a little flattened); the fruit material gives the colour.
 pub fn fruit_cluster() -> Mesh {
     let mut m = Parts::default();
-    let sphere = ico(1);
-    let beads = 22;
-    for k in 0..beads {
+    // Small round berries (icosahedra, smoothed below) hung in clusters of three, like the
+    // fruit on the cards: small enough to dot a crown, not crowd it.
+    let sphere = ico(0);
+    let clusters = 16;
+    for k in 0..clusters {
         // Golden-angle spiral over the upper and outer shell.
-        let f = (k as f32 + 0.5) / beads as f32;
+        let f = (k as f32 + 0.5) / clusters as f32;
         let a = k as f32 * 2.399_963;
         let y = -0.35 + f * 0.95;
-        let rr = (1.0 - y * y).max(0.0).sqrt() * 0.82;
-        let c = Vec3::new(a.cos() * rr, y * 0.6, a.sin() * rr);
-        let s = 0.05 + hash01(k as u32, 61) * 0.025;
-        let col = lin(shade(Color::WHITE, 0.85 + hash01(k as u32, 63) * 0.15));
-        // A round berry (smoothed below), not a cut gem.
-        for t in &sphere.1 {
-            m.face(c + sphere.0[t[0]] * s, c + sphere.0[t[1]] * s, c + sphere.0[t[2]] * s, c, col, col, col);
+        let rr = (1.0 - y * y).max(0.0).sqrt() * 0.86;
+        let centre = Vec3::new(a.cos() * rr, y * 0.6, a.sin() * rr);
+        for j in 0..3u32 {
+            let ja = j as f32 / 3.0 * TAU + a;
+            let c = centre + Vec3::new(ja.cos() * 0.035, -0.02 * j as f32, ja.sin() * 0.035);
+            let s = 0.026 + hash01(k * 3 + j, 61) * 0.012;
+            let col = lin(shade(Color::WHITE, 0.85 + hash01(k * 3 + j, 63) * 0.15));
+            for t in &sphere.1 {
+                m.face(c + sphere.0[t[0]] * s, c + sphere.0[t[1]] * s, c + sphere.0[t[2]] * s, c, col, col, col);
+            }
         }
     }
     super::scene::smooth(m.mesh(), 80.0)
@@ -486,22 +509,37 @@ pub fn buttress_trunk(v: usize) -> Mesh {
     let foot = Vec3::new(0.0, -0.5, 0.0);
     let crown_base = Vec3::new(0.0, 0.5, 0.0);
     m.tube(foot, crown_base, BOLE_R * 0.9, BOLE_R * 0.7, 8, BARK, 2);
-    // Plank buttresses: thin triangular fins, both faces drawn.
+    // Plank buttresses: thin walls that sweep down from the bole in a concave curve and snake a
+    // little across the ground, thicker at the trunk.
     let fins = 4 + v % 2;
     for k in 0..fins {
         let a = k as f32 / fins as f32 * TAU + r.random_range(-0.25..0.25);
         let out = Vec3::new(a.cos(), 0.0, a.sin());
-        let side = Vec3::new(-a.sin(), 0.0, a.cos()) * BOLE_R * 0.18;
-        let root = foot + out * r.random_range(0.13..0.2) - Vec3::Y * 0.01;
-        let up = foot + Vec3::Y * r.random_range(0.14..0.22);
-        let inner = foot;
-        let c = lin(shade(BARK, 0.9 + hash01(k as u32, 3) * 0.15));
-        let d = lin(shade(BARK, 0.75));
-        // Two faces of the fin and its top edge.
-        m.face(inner + side, root + side, up + side, inner + side - side * 4.0, d, c, c);
-        m.face(inner - side, up - side, root - side, inner - side + side * 4.0, d, c, c);
-        m.face(up + side, root + side, root - side, inner, c, c, c);
-        m.face(up + side, root - side, up - side, inner, c, c, c);
+        let across = Vec3::new(-a.sin(), 0.0, a.cos());
+        let reach = r.random_range(0.13..0.2);
+        let height = r.random_range(0.14..0.22);
+        let wiggle = r.random_range(-1.0..1.0f32);
+        let segs = 8;
+        let at = |t: f32| {
+            let bottom = foot + out * (BOLE_R * 0.6 + reach * t) + across * (t * PI).sin() * 0.025 * wiggle - Vec3::Y * 0.01;
+            let top = bottom + Vec3::Y * (height * (1.0 - t).powf(1.8) + 0.004);
+            let thick = BOLE_R * (0.22 * (1.0 - t) + 0.05);
+            (bottom, top, across * thick)
+        };
+        let c = |t: f32| lin(shade(BARK, (0.95 + hash01(k as u32, 3) * 0.12) * (0.85 + 0.15 * (1.0 - t))));
+        for s in 0..segs {
+            let (t0, t1) = (s as f32 / segs as f32, (s + 1) as f32 / segs as f32);
+            let ((b0, u0, w0), (b1, u1, w1)) = (at(t0), at(t1));
+            let inside = (b0 + b1) * 0.5 + Vec3::Y * 0.001;
+            for sgn in [1.0f32, -1.0] {
+                let (w0, w1) = (w0 * sgn, w1 * sgn);
+                m.face(b0 + w0, b1 + w1, u1 + w1, inside - (w0 + w1) * 2.0, c(t0), c(t1), c(t1));
+                m.face(b0 + w0, u1 + w1, u0 + w0, inside - (w0 + w1) * 2.0, c(t0), c(t1), c(t0));
+            }
+            // The rounded top edge.
+            m.face(u0 + w0, u1 + w1, u1 - w1, inside, c(t0), c(t1), c(t1));
+            m.face(u0 + w0, u1 - w1, u0 - w0, inside, c(t0), c(t1), c(t0));
+        }
     }
     for k in 0..3u32 {
         let a = k as f32 / 3.0 * TAU + r.random_range(-0.3..0.3);

@@ -120,18 +120,33 @@ pub fn dipterocarp_mesh(v: usize) -> Mesh {
 fn frond(b: &mut Buf, root: Vec3, dir: Vec3, rise: f32, reach: f32, droop: f32, width: f32, segs: usize, seed: u32) {
     let side = Vec3::new(-dir.z, 0.0, dir.x);
     let spine = |f: f32| root + dir * (reach * f) + Vec3::Y * (rise * (f * PI * 0.8).sin() - droop * f * f);
+    // A pinnate frond as on the cards: a thin rachis with many narrow, tapered leaflets in pairs,
+    // longest in the middle, hanging a little below the spine.
+    let pairs = segs * 3;
+    let rib = light(-0.2, seed * 50);
     for s in 0..segs {
-        let f0 = s as f32 / segs as f32;
-        let f1 = (s + 1) as f32 / segs as f32;
+        let (f0, f1) = (s as f32 / segs as f32, (s + 1) as f32 / segs as f32);
         let (p0, p1) = (spine(f0), spine(f1));
-        // Leaflets: widest in the middle of the frond, alternating a little in length.
-        let w = |f: f32, k: usize| width * (f * PI).sin().max(0.15) * if k % 2 == 0 { 1.0 } else { 0.75 };
-        let c_in = light(p0.y, seed * 50 + s as u32);
-        let c_out = light(p1.y - 0.3, seed * 50 + s as u32 + 7);
-        let tipl = p1 - side * w(f1, s) - Vec3::Y * w(f1, s) * 0.4;
-        let tipr = p1 + side * w(f1, s) - Vec3::Y * w(f1, s) * 0.4;
-        tri(&mut b.0, &mut b.1, &mut b.2, p0, tipl, p1, c_in, c_out, c_in);
-        tri(&mut b.0, &mut b.1, &mut b.2, p0, p1, tipr, c_in, c_in, c_out);
+        let w = Vec3::Y * 0.012 + side * 0.006;
+        tri(&mut b.0, &mut b.1, &mut b.2, p0 - w, p1, p0 + w, rib, rib, rib);
+    }
+    for k in 0..pairs {
+        let f = (k as f32 + 0.5) / pairs as f32;
+        let p = spine(f);
+        let ahead = (spine((f + 0.02).min(1.0)) - spine((f - 0.02).max(0.0))).normalize_or(dir);
+        let len = width * 1.6 * (f * PI).sin().max(0.2) * (0.9 + 0.2 * hash01(seed * 97 + k as u32, 3));
+        let base_c = light(p.y, seed * 50 + k as u32);
+        let tip_c = light(p.y - 0.4, seed * 50 + k as u32 + 7);
+        for sgn in [-1.0f32, 1.0] {
+            // Each leaflet sweeps forward and droops; two triangles, broad at a third of its length.
+            let out = (side * sgn * 0.85 + ahead * 0.45 - Vec3::Y * 0.35).normalize();
+            let across = out.cross(Vec3::Y).normalize_or(ahead) * len * 0.09;
+            let mid = p + out * len * 0.35 + across * sgn;
+            let mid2 = p + out * len * 0.35 - across * sgn;
+            let tip = p + out * len - Vec3::Y * len * 0.15;
+            tri(&mut b.0, &mut b.1, &mut b.2, p, mid, tip, base_c, base_c, tip_c);
+            tri(&mut b.0, &mut b.1, &mut b.2, p, tip, mid2, base_c, tip_c, base_c);
+        }
     }
 }
 

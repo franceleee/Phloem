@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): pinnate fronds, plank buttresses, curved straps, oval seedling leaves (low-poly removal, last pass)
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: yes, do the remaining angular shapes.
+- Palm and tree-fern fronds (`rainforest::frond`): a thin rachis with three pairs of narrow, tapered, drooping leaflets per segment (longest mid-frond), like the cards' palms and ferns, instead of two wide wedges per segment.
+- Rainforest buttresses (`tree_shapes::buttress_trunk`): plank walls that sweep down from the bole in a concave curve, snake a little across the ground and thin outward, with a rounded top edge, instead of flat triangular fins.
+- Herb strap leaves: arching, tapered six-segment blades (quadratic curve). Seedling leaves (`sheet`): oval, slightly cupped fans of 12 edge points instead of three-triangle diamonds. Pebbles: domed four-ring profile.
+- Fruit: small berries (smoothed icosahedra) in clusters of three, 16 clusters per crown; the first smooth version (big single spheres) crowded the rainforest crowns. Rainforest shrubs (tree ferns) no longer carry fruit: they make spores; before, red clusters floated round their fronds.
+- Guide: ground_life berry sentence (spores for tree ferns).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Saves twice: SMOKE OK, second continued the saved game. Looked at rf2_wet_season, rf9_props_close (fronds, buttresses, berry clusters), rf6_wet_season_plot, 1_seedling_close.
+- Not checked: frame time on a GTX 1080 (fronds now have about three times the triangles of before), mouse play.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): ferns, grass, conifers, fruit, rocks, logs rounded (low-poly removal, stage 3)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: get rid of the low-poly blocky models.
 - Ground tufts (`scene::tuft_mesh`): ferns are pinnate fronds (a spine arching up and out, paired leaflets shortening to the tip, like the cards' ferns) instead of three triangles; grass blades taper and curve over in four segments. Both smoothed.

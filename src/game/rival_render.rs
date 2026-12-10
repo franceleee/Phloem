@@ -499,7 +499,8 @@ fn sync_rivals(
     for r in w.rivals.iter().filter(|r| r.alive) {
         let (Some(_), Some(&(ce, _, _))) = (ripe, assets.shown.get(&r.id)) else { continue };
         let leafy = if deciduous(r) { r.foliage() } else { 1.0 };
-        if r.seeded_year != year || r.form == Form::Herb || seedling(r) || leafy < 0.5 || (!rf && day_of_year_before_seed(c)) {
+        // Rainforest shrubs are tree ferns: they make spores, not fruit.
+        if r.seeded_year != year || r.form == Form::Herb || (rf && r.form == Form::Shrub) || seedling(r) || leafy < 0.5 || (!rf && day_of_year_before_seed(c)) {
             continue;
         }
         fruiting.insert(r.id);
