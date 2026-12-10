@@ -130,8 +130,63 @@ def crown():
     save(to_grey(a, 0.87, 0.15), "crown.png")
 
 
+def cutout(im):
+    """Leaves and stems off the cream card: the paper and its soft shadows are pale and dull, the
+    plant is saturated (green leaves, brown stems). Returns RGBA with a soft edge."""
+    a = np.asarray(im, dtype=np.float32) / 255
+    mx, mn = a.max(axis=2), a.min(axis=2)
+    sat = (mx - mn) / (mx + 1e-6)
+    r, g = a[..., 0], a[..., 1]
+    # Leaves: green and fairly saturated. Stems: strongly saturated or dark. Shadows on the paper
+    # are warm and dull, so they fall out.
+    fg = ((g >= r * 0.95) & (sat > 0.2)) | (sat > 0.42) | (mx < 0.33)
+    m = Image.fromarray((fg * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(5))
+    # Open (drop specks), then close (fill the pale holes olive leaves leave), then soften.
+    m = m.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
+    m = m.filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.MinFilter(11)).filter(ImageFilter.GaussianBlur(1.0))
+    rgba = im.convert("RGBA")
+    rgba.putalpha(m)
+    return rgba
+
+
+def leaf_atlas():
+    """Four leaf sprays cut from the 2K specimen cards, grey with alpha, in a 2 x 2 atlas for the
+    crowns' paper-leaf cards. The top-left 32 px stay opaque grey: geometry without its own texture
+    coordinates (lianas) samples there."""
+    sprays = [
+        ("Cariniana_legalis_specimen_card", (1120, 340, 1530, 750)),
+        ("Cashew_specimen_card", (800, 535, 1210, 1100)),
+        ("Brazil_nut_specimen_card_caf8", (1010, 390, 1575, 1200)),
+        ("Annona_reticulata_specimen_card", (95, 265, 545, 960)),
+    ]
+    cell = 512
+    atlas = Image.new("RGBA", (cell * 2, cell * 2), (0, 0, 0, 0))
+    for k, (prefix, box) in enumerate(sprays):
+        src = cutout(crop_display(card(prefix, "", CARDS_2K), box))
+        bb = src.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
+        src = src.crop(bb)
+        s = (cell - 24) / max(src.size)
+        src = src.resize((max(1, int(src.size[0] * s)), max(1, int(src.size[1] * s))), Image.LANCZOS)
+        rgb = np.asarray(src.convert("RGB"), dtype=np.float32) / 255
+        alpha = np.asarray(src.getchannel("A"), dtype=np.float32) / 255
+        lum = rgb[..., 0] * 0.3 + rgb[..., 1] * 0.59 + rgb[..., 2] * 0.11
+        on = alpha > 0.5
+        lum = (lum - lum[on].mean()) / (lum[on].std() + 1e-6)
+        g = np.clip(0.85 + lum * 0.13, 0, 1)
+        out = np.dstack([g, g, g, alpha])
+        tile = Image.fromarray((out * 255).astype(np.uint8), "RGBA")
+        x0 = (k % 2) * cell + (cell - tile.size[0]) // 2
+        y0 = (k // 2) * cell + (cell - tile.size[1]) // 2
+        atlas.alpha_composite(tile, (x0, y0))
+    a = np.asarray(atlas).copy()
+    a[:32, :32] = (217, 217, 217, 255)
+    os.makedirs(OUT, exist_ok=True)
+    Image.fromarray(a, "RGBA").save(os.path.join(OUT, "leaves.png"), optimize=True)
+    print("wrote leaves.png", a.shape[1], "x", a.shape[0])
+
+
 if __name__ == "__main__":
     random.seed(3)
     bark()
     moss_and_lichen()
-    crown()
+    leaf_atlas()

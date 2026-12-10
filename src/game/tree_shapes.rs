@@ -18,6 +18,8 @@ struct Parts {
     pos: Vec<[f32; 3]>,
     nor: Vec<[f32; 3]>,
     col: Vec<[f32; 4]>,
+    /// Texture coordinates, only for meshes with leaf cards (see `leaf_cards`).
+    uv: Vec<[f32; 2]>,
 }
 
 impl Parts {
@@ -64,19 +66,80 @@ impl Parts {
         }
     }
 
-    /// A faceted blob (ellipsoid with radii r) of foliage, darker underneath.
-    fn blob(&mut self, ico: &(Vec<Vec3>, Vec<[usize; 3]>), centre: Vec3, r: Vec3, seed: u32) {
-        let (pts, tris) = ico;
-        for (f, t) in tris.iter().enumerate() {
-            let p = [pts[t[0]], pts[t[1]], pts[t[2]]].map(|v| centre + v * r);
-            let h = ((p[0].y + p[1].y + p[2].y) / 3.0).clamp(-1.0, 1.0);
-            let cl = crown_light(h, seed * 131 + f as u32);
-            self.face(p[0], p[1], p[2], centre, cl, cl, cl);
-        }
+    /// A clump of foliage (an ellipsoid with radii r), covered in paper-leaf cards.
+    fn blob(&mut self, _ico: &(Vec<Vec3>, Vec<[usize; 3]>), centre: Vec3, r: Vec3, seed: u32) {
+        leaf_cards(&mut self.pos, &mut self.nor, &mut self.col, &mut self.uv, centre, r, seed);
     }
 
     fn mesh(self) -> Mesh {
-        build_mesh(self.pos, self.nor, self.col)
+        with_uvs(build_mesh(self.pos, self.nor, self.col), self.uv)
+    }
+}
+
+/// Add texture coordinates to a mesh if it has any (padded for geometry drawn before the last leaf
+/// card: those vertices sample the atlas's opaque corner).
+pub(crate) fn with_uvs(mut mesh: Mesh, mut uv: Vec<[f32; 2]>) -> Mesh {
+    if uv.is_empty() {
+        return mesh;
+    }
+    let n = mesh.count_vertices();
+    uv.resize(n, LEAF_ATLAS_SOLID);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    mesh
+}
+
+/// Where in the leaf atlas the opaque grey corner is (for geometry that is not a leaf card).
+const LEAF_ATLAS_SOLID: [f32; 2] = [0.01, 0.01];
+
+/// Half the width of a leaf card, in crown units (a crown spans about -1..1).
+const LEAF_CARD: f32 = 0.17;
+
+/// Paper-leaf cards over a clump of foliage (an ellipsoid, centre c, radii r): sprays cut from
+/// Franz's specimen cards (`textures::LEAVES`, four in a 2 x 2 atlas), each card facing out of the
+/// clump at a slant. The normals are the clump's own, so a crown is lit round and soft rather than
+/// faceted; the vertex colour darkens toward the crown's underside and the clump's inside.
+pub(crate) fn leaf_cards(pos: &mut Vec<[f32; 3]>, nor: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, uv: &mut Vec<[f32; 2]>, c: Vec3, r: Vec3, seed: u32) {
+    uv.resize(pos.len(), LEAF_ATLAS_SOLID);
+    let area = 4.0 * PI * (r.x * r.y + r.x * r.z + r.y * r.z) / 3.0;
+    let n = ((area / (2.0 * LEAF_CARD).powi(2)) * 1.5).round().clamp(6.0, 160.0) as u32;
+    let h = |k: u32, s: u32| hash01(seed.wrapping_mul(977).wrapping_add(k), s);
+    for k in 0..n {
+        // Spread evenly over the clump (golden-angle spiral), jittered.
+        let f = (k as f32 + 0.5) / n as f32;
+        let y = 1.0 - 2.0 * f;
+        let ring = (1.0 - y * y).max(0.0).sqrt();
+        let a = k as f32 * 2.399_963 + h(k, 1) * 0.6;
+        let d = Vec3::new(a.cos() * ring, y, a.sin() * ring);
+        // Fewer cards on the shaded underside.
+        if d.y < -0.55 && h(k, 2) < 0.6 {
+            continue;
+        }
+        let depth = 0.72 + 0.3 * h(k, 3);
+        let p = c + d * r * depth;
+        let out = (d / r.max(Vec3::splat(0.05))).normalize();
+        let jitter = Vec3::new(h(k, 4) - 0.5, h(k, 5) - 0.5, h(k, 6) - 0.5);
+        let face = (out + jitter * 1.2 + Vec3::Y * 0.25).normalize();
+        let t0 = if face.y.abs() < 0.9 { face.cross(Vec3::Y) } else { face.cross(Vec3::X) }.normalize();
+        let b0 = face.cross(t0);
+        let spin = h(k, 7) * TAU;
+        let (t, b) = (t0 * spin.cos() + b0 * spin.sin(), b0 * spin.cos() - t0 * spin.sin());
+        let s = LEAF_CARD * (0.8 + 0.4 * h(k, 8));
+        let corners = [p - t * s - b * s, p + t * s - b * s, p + t * s + b * s, p - t * s + b * s];
+        let cell = ((h(k, 9) * 4.0) as usize).min(3);
+        let (u0, v0) = ((cell % 2) as f32 * 0.5, (cell / 2) as f32 * 0.5);
+        let flip = h(k, 10) < 0.5;
+        let (ul, ur) = if flip { (u0 + 0.5, u0) } else { (u0, u0 + 0.5) };
+        let uvs = [[ul, v0 + 0.5], [ur, v0 + 0.5], [ur, v0], [ul, v0]];
+        // Light: the crown's height shading, darker deep in the clump and underneath.
+        let base = crown_light(p.y.clamp(-1.0, 1.0), seed * 131 + k);
+        let dim = (0.72 + 0.28 * (depth - 0.72) / 0.3) * if d.y < 0.0 { 0.85 } else { 1.0 };
+        let cl = [base[0] * dim, base[1] * dim, base[2] * dim, 1.0];
+        for i in [0usize, 1, 2, 0, 2, 3] {
+            pos.push(corners[i].to_array());
+            nor.push(((corners[i] - c) / r.max(Vec3::splat(0.05))).normalize_or(Vec3::Y).to_array());
+            col.push(cl);
+            uv.push(uvs[i]);
+        }
     }
 }
 

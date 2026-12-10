@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): crowns of paper-leaf cards (no more faceted blobs)
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: get rid of the low-poly blocky models (stage 1 of 3: leafy crowns; next smooth trunks, rocks and ground, then conifers, palms and ferns).
+- tools/make_textures.py `leaf_atlas()`: four leaf sprays cut out of the 2K specimen cards (Cariniana serrated leaves, cashew oval leaves, Brazil nut leathery leaves, Annona lanceolate leaves) by saturation (the cream paper and its drop shadows fall out), cleaned (open, close, soft edge), grey with alpha, in a 2 x 2 atlas `assets/textures/leaves.png` (1024 x 1024). Its top-left 32 px are opaque grey for geometry without UVs in the same mesh (lianas). The crown collage (crown.png) is gone.
+- `tree_shapes::leaf_cards`: every foliage clump (the blobs of broadleaf, shrub and dipterocarp crowns) is covered with leaf cards instead of a faceted icosphere: count by clump area (about as many triangles as the old blobs), spread by golden-angle spiral, slanted outward, one of the four sprays each, normals from the clump (so a crown is lit round and soft), colour darker underneath and inside. Crown materials use the atlas with alpha mask 0.5.
+- textures.rs: mips of a cut-out keep their coverage (alpha scaled per level by bisection), so distant crowns do not thin out.
+- Guide: What's new 0.0.20 (shortened to stay under 400 words).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 83 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at rf2_wet_season (dipterocarp and shrub crowns of leaf sprays), 4_whole_plot (woodland trees leafy), 13_props_close, 3_neighbourhood_autumn (winter, bare).
+- Smoke frame time woodland 108, then 71 and 59 ms on reruns (before: 55 to 68): within run-to-run noise; rainforest 63. Includes simulation.
+- Not checked: crowns in motion, frame time on a GTX 1080, autumn colours on the cards up close.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): 2K bark, moss and lichen textures
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: the 2K cards are in (`workspace\\flow assets 2k`, 321 cards, git-ignored); start again.
 - tools/make_textures.py: `panel()` makes a seamless grey texture from one panel of a 2K card. Bark now from the Brazil nut card's furrowed bark (2K, 480 x 1344); new moss.png (feather moss mat) and lichen.png (Graphis crustose lichen with its dark script marks) from the lichens and mosses card. The crown collage is unchanged (its source cards have no 2K version).

@@ -10,7 +10,8 @@ low-poly, soft palette: a diorama or terrarium, not photorealism", "lush first")
 ## 1. How the art is made
 Shapes are built in Rust at start-up (no model files). Since 0.0.20 a few **painted textures** (assets/textures, made from
 Franz's botanical paper-collage cards by tools/make_textures.py, embedded with include_bytes!) lie over some of them:
-bark on trunks, a paper-leaf collage on leafy crowns. A mesh shows a texture only if it has UVs (`textures::planar_uvs`).
+bark, moss and lichen on trunks (`textures::planar_uvs`); leafy crowns (broadleaf, shrub, dipterocarp) are
+built of paper-leaf cards (`tree_shapes::leaf_cards`, alpha-cut sprays from leaves.png) instead of faceted blobs.
 Art direction (Franz, 2026-12-10): follow those cards as closely as possible. Every shape is built as a low-poly,
 flat-shaded mesh with colours in its vertices, and shared by many entities. "Adding an asset" means
 writing a mesh function and spawning or swapping it in.

@@ -13,8 +13,9 @@ pub const BARK: &[u8] = include_bytes!("../../assets/textures/bark.png");
 /// A feather moss mat and a script-marked crustose lichen, from the lichens and mosses cards (2K).
 pub const MOSS: &[u8] = include_bytes!("../../assets/textures/moss.png");
 pub const LICHEN: &[u8] = include_bytes!("../../assets/textures/lichen.png");
-/// A collage of paper leaves cut from the Anisoptera and mahogany cards.
-pub const CROWN: &[u8] = include_bytes!("../../assets/textures/crown.png");
+/// Four leaf sprays cut from the 2K specimen cards (Cariniana, cashew, Brazil nut, Annona), grey
+/// with alpha, in a 2 x 2 atlas: the paper-leaf cards of the crowns.
+pub const LEAVES: &[u8] = include_bytes!("../../assets/textures/leaves.png");
 
 /// Read an embedded PNG into a repeating, mipmapped texture. A texture that cannot be read is
 /// logged (phloem.log) and left out: the game then draws plain colours.
@@ -39,6 +40,8 @@ pub fn load(images: &mut Assets<Image>, name: &str, bytes: &[u8]) -> Option<Hand
 
 /// Smaller copies of the image (each half the last, averaged 2 x 2), so distant crowns and trunks
 /// do not shimmer. Only for 4-byte pixels (the PNGs load as RGBA 8-bit); others are left as they are.
+/// For a cut-out (leaf cards) each level's alpha is scaled so as much of it stays above the 0.5
+/// cut as in the full image: otherwise distant crowns would thin out and vanish.
 fn add_mips(img: &mut Image) {
     let size = img.texture_descriptor.size;
     let Some(data) = img.data.as_ref() else { return };
@@ -46,6 +49,9 @@ fn add_mips(img: &mut Image) {
     if data.len() != w * h * 4 {
         return;
     }
+    let covered = |px: &[u8]| px.chunks(4).filter(|p| p[3] > 127).count() as f32 / (px.len() / 4).max(1) as f32;
+    let cutout = data.chunks(4).any(|p| p[3] < 250);
+    let coverage = covered(data);
     let mut all = data.clone();
     let mut level = data.clone();
     let mut count = 1;
@@ -64,6 +70,9 @@ fn add_mips(img: &mut Image) {
                 }
             }
         }
+        if cutout {
+            keep_coverage(&mut next, coverage);
+        }
         all.extend_from_slice(&next);
         level = next;
         (w, h) = (nw, nh);
@@ -71,6 +80,20 @@ fn add_mips(img: &mut Image) {
     }
     img.data = Some(all);
     img.texture_descriptor.mip_level_count = count;
+}
+
+/// Scale a mip level's alpha (bisection on the scale) so the share of pixels above the 0.5 cut
+/// matches `target`.
+fn keep_coverage(px: &mut [u8], target: f32) {
+    let share = |s: f32, px: &[u8]| px.chunks(4).filter(|p| p[3] as f32 * s > 127.0).count() as f32 / (px.len() / 4).max(1) as f32;
+    let (mut lo, mut hi) = (1.0f32, 4.0f32);
+    for _ in 0..16 {
+        let mid = (lo + hi) * 0.5;
+        if share(mid, px) < target { lo = mid } else { hi = mid }
+    }
+    for p in px.chunks_mut(4) {
+        p[3] = (p[3] as f32 * hi).min(255.0) as u8;
+    }
 }
 
 /// Texture coordinates for a flat-shaded mesh (three vertices per triangle): each triangle is
@@ -102,7 +125,7 @@ mod tests {
 
     #[test]
     fn embedded_textures_read_and_get_mips() {
-        for (name, bytes) in [("bark", BARK), ("moss", MOSS), ("lichen", LICHEN), ("crown", CROWN)] {
+        for (name, bytes) in [("bark", BARK), ("moss", MOSS), ("lichen", LICHEN), ("leaves", LEAVES)] {
             let mut img = Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::Default, RenderAssetUsages::default()).expect(name);
             let s = img.texture_descriptor.size;
             assert!(s.width >= 256 && s.height >= 256, "{name} is {}x{}", s.width, s.height);

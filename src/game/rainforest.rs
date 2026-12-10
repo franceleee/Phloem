@@ -10,10 +10,11 @@ use super::scene::{build_mesh, lin, tri};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 
-type Buf = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>);
+/// Positions, normals, colours, and texture coordinates (only where there are leaf cards).
+type Buf = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>, Vec<[f32; 2]>);
 
 fn buf() -> Buf {
-    (Vec::new(), Vec::new(), Vec::new())
+    (Vec::new(), Vec::new(), Vec::new(), Vec::new())
 }
 
 fn light(h: f32, seed: u32) -> [f32; 4] {
@@ -26,23 +27,12 @@ fn quad(b: &mut Buf, a: Vec3, bb: Vec3, c: Vec3, d: Vec3, ca: [f32; 4], cc: [f32
 }
 
 fn done(b: Buf) -> Mesh {
-    build_mesh(b.0, b.1, b.2)
+    super::tree_shapes::with_uvs(build_mesh(b.0, b.1, b.2), b.3)
 }
 
-/// Faceted, flattened blob.
+/// A clump of leaves (an ellipsoid), covered in paper-leaf cards like the temperate crowns.
 fn blob(b: &mut Buf, c: Vec3, r: Vec3, seed: u32) {
-    let ico = Sphere::new(1.0).mesh().ico(1).expect("icosphere");
-    let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = ico.attribute(Mesh::ATTRIBUTE_POSITION) else { return };
-    let pts: Vec<Vec3> = ps.iter().map(|p| c + Vec3::from_array(*p) * r).collect();
-    let ix: Vec<usize> = match ico.indices() {
-        Some(ix) => ix.iter().collect(),
-        None => (0..pts.len()).collect(),
-    };
-    for (f, t) in ix.chunks(3).enumerate() {
-        let (p0, p1, p2) = (pts[t[0]], pts[t[1]], pts[t[2]]);
-        let cl = light((p0.y + p1.y + p2.y) / 3.0, seed * 1000 + f as u32);
-        tri(&mut b.0, &mut b.1, &mut b.2, p0, p1, p2, cl, cl, cl);
-    }
+    super::tree_shapes::leaf_cards(&mut b.0, &mut b.1, &mut b.2, &mut b.3, c, r, seed);
 }
 
 /// Lianas: thin ribbons hanging from the crown's underside, swinging out a little.
