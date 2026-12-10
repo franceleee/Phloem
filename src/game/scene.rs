@@ -79,11 +79,14 @@ fn spawn_scene(
     mode: Res<MapMode>,
 ) {
     let w = &sim.0;
-    // Sun with one shadow cascade (the GTX 1080 floor could afford more; see VISION.md section 8).
+    // Sun: one shadow cascade fitted to what the camera sees (it sits 60 m from its focus, so
+    // nothing visible is farther than about 100 m), on a 4096 px shadow map for crisp shadows.
+    // The GTX 1080 floor (VISION.md section 8) affords it; MSAA 4x is Bevy's default.
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 4096 });
     commands.spawn((
         DirectionalLight { illuminance: 9000.0, shadow_maps_enabled: true, color: Color::srgb(1.0, 0.96, 0.88), ..default() },
         Transform::from_xyz(0.0, 10.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-        CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.0, maximum_distance: 130.0, first_cascade_far_bound: 130.0, ..default() }.build(),
+        CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 0.0, maximum_distance: 100.0, first_cascade_far_bound: 100.0, ..default() }.build(),
         Sun,
     ));
 

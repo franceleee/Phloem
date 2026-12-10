@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): sharper sun shadows
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go ahead with the render upgrades the GTX 1080 floor allows.
+- `scene.rs`: the sun's shadow map is 4096 px (Bevy default 2048) and its single cascade ends at 100 m instead of 130 m (the camera sits 60 m from its focus, so nothing visible is farther), so each shadow texel is about a third the size. MSAA is already 4x (Bevy's default); unchanged.
+- Guide: What's new 0.0.20 mentions sharper sun shadows.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 81 passed. Woodland and rainforest smoke `--shots`: SMOKE OK. Looked at 4_whole_plot (shadows over the whole plot, none cut off) and 2_plant_summer.
+- Smoke frame time (includes 2 simulated days per frame, so not a render benchmark): woodland avg 54.9 ms, p95 99.4; rainforest avg 79.4, p95 180.9. No baseline taken before the change.
+- Not checked: frame time on a real GTX 1080, shadows in motion.
+
 ## 2026-12-10 [Claude], branch 0.0.17 (version 0.0.20): pitcher plants and aroids after the botanical cards
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go ahead with the art from his Flow botanical cards (workspace\\Phloem Art Asset generation, git-ignored, reference only).
 - **Pitcher plants** (`props.rs`: `urn`, `tendril`, `pitcher_mesh(v)`): four Nepenthes forms instead of one: a rajah-like rosette with big squat wine-red pitchers on the ground; a climbing bicalcarata with lime, red-speckled pitchers with two fangs hanging from its leaf tips; an edwardsiana-like climber with tall orange tubes; an ampullaria-like carpet of small round green pitchers. Each pitcher has a mouth that rises to the back, a ribbed rolled rim, a pale lining and a lid; tendrils run from leaf tips into the pitchers' feet. One form per patch.
