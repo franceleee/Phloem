@@ -45,6 +45,13 @@ struct PropAssets {
     pitcher: Handle<Mesh>,
     termite: Handle<Mesh>,
     ridge: Handle<Mesh>,
+    branch: Handle<Mesh>,
+    thistle: Handle<Mesh>,
+    toadstools: Handle<Mesh>,
+    fiddleheads: Handle<Mesh>,
+    orchid: Handle<Mesh>,
+    frond: Handle<Mesh>,
+    liana: Handle<Mesh>,
 }
 
 fn setup_props(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
@@ -62,6 +69,13 @@ fn setup_props(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         pitcher: add(pitcher_mesh()),
         termite: add(termite_mesh()),
         ridge: add(ridge_mesh()),
+        branch: add(branch_mesh()),
+        thistle: add(thistle_mesh()),
+        toadstools: add(toadstools_mesh()),
+        fiddleheads: add(fiddleheads_mesh()),
+        orchid: add(orchid_mesh()),
+        frond: add(frond_mesh()),
+        liana: add(liana_mesh()),
     };
     commands.insert_resource(a);
 }
@@ -81,6 +95,13 @@ fn all_meshes() -> Vec<(&'static str, Mesh)> {
         ("pitcher", pitcher_mesh()),
         ("termite", termite_mesh()),
         ("ridge", ridge_mesh()),
+        ("branch", branch_mesh()),
+        ("thistle", thistle_mesh()),
+        ("toadstools", toadstools_mesh()),
+        ("fiddleheads", fiddleheads_mesh()),
+        ("orchid", orchid_mesh()),
+        ("frond", frond_mesh()),
+        ("liana", liana_mesh()),
     ]
 }
 
@@ -402,6 +423,181 @@ fn ridge_mesh() -> Mesh {
     b.mesh()
 }
 
+
+/// A tapered tube from a to b (n sides), one colour shaded a little per side.
+fn tube(b: &mut B, a: Vec3, e: Vec3, ra: f32, re: f32, n: usize, c: Color, seed: u32) {
+    let axis = (e - a).normalize_or_zero();
+    if axis == Vec3::ZERO {
+        return;
+    }
+    let side = if axis.y.abs() < 0.95 { axis.cross(Vec3::Y).normalize() } else { axis.cross(Vec3::X).normalize() };
+    let up = axis.cross(side);
+    let at = |cen: Vec3, r: f32, k: usize| {
+        let t = (k % n) as f32 / n as f32 * TAU;
+        cen + (side * t.cos() + up * t.sin()) * r
+    };
+    for k in 0..n {
+        let tone = lin(shade(c, 0.85 + hash01(seed + k as u32, 21) * 0.3));
+        b.t(at(a, ra, k), at(e, re, k), at(e, re, k + 1), tone, tone, tone);
+        b.t(at(a, ra, k), at(e, re, k + 1), at(a, ra, k + 1), tone, tone, tone);
+    }
+}
+
+/// A fallen branch (length 1 along x) with a fork and two twigs.
+fn branch_mesh() -> Mesh {
+    let mut b = B::new();
+    let bark = pal::BARK_OLD;
+    tube(&mut b, Vec3::new(-0.5, 0.03, 0.0), Vec3::new(0.5, 0.02, 0.04), 0.035, 0.015, 5, bark, 1);
+    tube(&mut b, Vec3::new(-0.1, 0.04, 0.0), Vec3::new(0.15, 0.1, 0.3), 0.018, 0.008, 4, bark, 5);
+    tube(&mut b, Vec3::new(0.2, 0.03, 0.02), Vec3::new(0.4, 0.09, -0.22), 0.014, 0.006, 4, bark, 9);
+    tube(&mut b, Vec3::new(-0.35, 0.04, 0.0), Vec3::new(-0.45, 0.1, -0.2), 0.012, 0.005, 4, shade(bark, 0.9), 13);
+    let end = lin(pal::WOOD_END);
+    b.t(Vec3::new(-0.5, 0.03, 0.0), Vec3::new(-0.5, 0.065, 0.0), Vec3::new(-0.5, 0.03, 0.035), end, end, end);
+    b.mesh()
+}
+
+/// A thistle (height 1): spiky leaves low, a stem, a purple head with a green cup.
+fn thistle_mesh() -> Mesh {
+    let mut b = B::new();
+    let g = pal::STEM_GREEN;
+    for k in 0..5u32 {
+        let a = k as f32 / 5.0 * TAU;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let side = Vec3::new(-a.sin(), 0.0, a.cos());
+        blade(&mut b, out * 0.03 + Vec3::Y * 0.02, out * 0.25 + Vec3::Y * 0.2, out * 0.45 + Vec3::Y * 0.12, side, 0.02, 0.07, lin(shade(g, 0.8)), lin(g), lin(shade(g, 1.15)));
+    }
+    let top = Vec3::new(0.0, 0.8, 0.0);
+    tube(&mut b, Vec3::new(0.0, 0.0, 0.0), top, 0.025, 0.015, 4, g, 3);
+    let cup = lin(shade(g, 0.9));
+    let bloom = lin(pal::FLOWERS[2]);
+    for k in 0..7 {
+        let a0 = k as f32 / 7.0 * TAU;
+        let a1 = (k + 1) as f32 / 7.0 * TAU;
+        let p0 = top + Vec3::new(a0.cos(), 0.0, a0.sin()) * 0.07;
+        let p1 = top + Vec3::new(a1.cos(), 0.0, a1.sin()) * 0.07;
+        b.t(top - Vec3::Y * 0.04, p1, p0, cup, cup, cup);
+        // The purple brush on top: a spiky fan.
+        b.t(p0 + Vec3::Y * 0.02, top + Vec3::Y * (0.16 + 0.04 * (k % 2) as f32), p1 + Vec3::Y * 0.02, bloom, lin(shade(pal::FLOWERS[2], 1.2)), bloom);
+    }
+    b.mesh()
+}
+
+/// A fairy ring of nine small toadstools (radius about 0.8).
+fn toadstools_mesh() -> Mesh {
+    let mut b = B::new();
+    for k in 0..9u32 {
+        let a = k as f32 / 9.0 * TAU + hash01(k, 31) * 0.3;
+        let r = 0.7 + 0.15 * hash01(k, 32);
+        let off = Vec3::new(a.cos() * r, 0.0, a.sin() * r);
+        let s = 0.7 + 0.6 * hash01(k, 33);
+        lathe(&mut b, &[(0.0, 0.04 * s, pal::MUSHROOM_STEM), (0.14 * s, 0.032 * s, pal::MUSHROOM_STEM)], 5, 0.1, k, None, off);
+        lathe(
+            &mut b,
+            &[(0.12 * s, 0.13 * s, mix(pal::MUSHROOM_CAP, pal::MUSHROOM_STEM, 0.45)), (0.19 * s, 0.1 * s, pal::MUSHROOM_CAP)],
+            6,
+            0.1,
+            k + 40,
+            Some((0.23 * s, pal::MUSHROOM_CAP)),
+            off,
+        );
+    }
+    b.mesh()
+}
+
+/// Four unrolling fern fiddleheads (height about 0.6): curled green croziers.
+fn fiddleheads_mesh() -> Mesh {
+    let mut b = B::new();
+    let g = pal::TUFTS[1];
+    for k in 0..4u32 {
+        let a = k as f32 / 4.0 * TAU + 0.4;
+        let dir = Vec3::new(a.cos(), 0.0, a.sin());
+        let base = dir * 0.12;
+        let mut prev = base;
+        for s in 1..=8 {
+            let t = s as f32 / 8.0;
+            // Rises, then curls over and in on itself.
+            let ang = t * t * 3.6;
+            let p = base + Vec3::Y * (0.45 * t.min(0.7) + 0.08 * ang.sin()) + dir * (0.09 * (1.0 - ang.cos())) * t;
+            tube(&mut b, prev, p, 0.022 * (1.0 - 0.6 * t), 0.022 * (1.0 - 0.6 * (t + 0.125)), 4, mix(g, pal::TIP_FRESH, t), k * 9 + s);
+            prev = p;
+        }
+    }
+    b.mesh()
+}
+
+/// An orchid (height about 0.8): two broad leaves and an arching spike of five blooms.
+fn orchid_mesh() -> Mesh {
+    let mut b = B::new();
+    let g = pal::RF_TUFTS[1];
+    for k in 0..2u32 {
+        let a = k as f32 * PI + 0.5;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let side = Vec3::new(-a.sin(), 0.0, a.cos());
+        blade(&mut b, out * 0.03 + Vec3::Y * 0.02, out * 0.3 + Vec3::Y * 0.22, out * 0.62 + Vec3::Y * 0.1, side, 0.03, 0.12, lin(shade(g, 0.8)), lin(g), lin(shade(g, 1.1)));
+    }
+    let mut prev = Vec3::new(0.0, 0.0, 0.0);
+    for s in 1..=6 {
+        let t = s as f32 / 6.0;
+        let p = Vec3::new(0.35 * t * t, 0.7 * (1.0 - (1.0 - t) * (1.0 - t)), 0.0);
+        tube(&mut b, prev, p, 0.014, 0.01, 4, pal::STEM_GREEN, 70 + s);
+        if s >= 2 {
+            // A bloom: five petals round a gold lip.
+            let petal = lin(pal::RF_FLOWERS[2]);
+            let lip = lin(pal::RF_FLOWERS[3]);
+            for m in 0..5 {
+                let a0 = m as f32 / 5.0 * TAU;
+                let a1 = (m + 1) as f32 / 5.0 * TAU;
+                b.t(p + Vec3::Y * 0.01, p + Vec3::new(a0.cos() * 0.09, 0.03, a0.sin() * 0.09), p + Vec3::new(a1.cos() * 0.09, 0.03, a1.sin() * 0.09), lip, petal, petal);
+            }
+        }
+        prev = p;
+    }
+    b.mesh()
+}
+
+/// A fallen palm frond lying on the ground (length 1 along x): a rib with paired leaflets.
+fn frond_mesh() -> Mesh {
+    let mut b = B::new();
+    let g = pal::RF_TUFTS[0];
+    let rib = lin(shade(pal::STEM_GREEN, 0.9));
+    for s in 0..10 {
+        let x0 = -0.5 + s as f32 / 10.0;
+        let x1 = x0 + 0.1;
+        let y0 = 0.03 + 0.04 * (1.0 - (x0 * 2.0).abs());
+        let y1 = 0.03 + 0.04 * (1.0 - (x1 * 2.0).abs());
+        b.t(Vec3::new(x0, y0, -0.01), Vec3::new(x1, y1, -0.01), Vec3::new(x1, y1, 0.01), rib, rib, rib);
+        b.t(Vec3::new(x0, y0, -0.01), Vec3::new(x1, y1, 0.01), Vec3::new(x0, y0, 0.01), rib, rib, rib);
+        let len = 0.32 * (1.0 - ((x0 + 0.5) * 2.0 - 1.0).powi(2) * 0.6);
+        for sd in [1.0f32, -1.0] {
+            let base = Vec3::new(x0 + 0.03, y0, 0.0);
+            let tip = base + Vec3::new(0.06, -0.02, sd * len);
+            let w = lin(shade(g, 0.8 + 0.3 * hash01(s as u32 * 2 + (sd > 0.0) as u32, 51)));
+            b.t(base, base + Vec3::new(0.05, 0.0, 0.0), tip, rib, w, w);
+        }
+    }
+    b.mesh()
+}
+
+/// A liana creeping over the ground in a loop (about 1.6 across): a thick mossy vine with a few leaves.
+fn liana_mesh() -> Mesh {
+    let mut b = B::new();
+    let pt = |t: f32| Vec3::new(-0.8 + 1.6 * t, 0.05 + 0.1 * (t * 9.0).sin().abs(), 0.35 * (t * 6.0).sin());
+    let mut prev = pt(0.0);
+    for s in 1..=16 {
+        let t = s as f32 / 16.0;
+        let p = pt(t);
+        let r = 0.035 * (1.0 - 0.4 * t);
+        tube(&mut b, prev, p, r, r * 0.95, 5, mix(pal::BARK_OLD, pal::MOSS, 0.45), s * 3);
+        if s % 3 == 0 {
+            let side = Vec3::Z * if s % 2 == 0 { 1.0 } else { -1.0 };
+            let leaf = lin(shade(pal::RF_TUFTS[1], 0.9 + 0.2 * hash01(s, 61)));
+            b.t(p, p + side * 0.22 + Vec3::Y * 0.1 + Vec3::X * 0.06, p + side * 0.12 + Vec3::X * 0.16 + Vec3::Y * 0.03, leaf, leaf, leaf);
+        }
+        prev = p;
+    }
+    b.mesh()
+}
+
 // ---------------------------------------------------------------- placement
 
 #[allow(clippy::too_many_arguments)]
@@ -486,6 +682,22 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
                 put(&mut commands, &a, &a.clover, p, Vec3::splat(s), y, Some(false), false, false);
             }
+            if rng.random::<f32>() < 0.02 {
+                let (s, p, y) = (rng.random_range(0.5..1.0), spot(&mut rng, 0.2), yaw(&mut rng));
+                put(&mut commands, &a, &a.branch, p, Vec3::splat(s), y, Some(false), false, false);
+            }
+            if light > 0.5 && rng.random::<f32>() < 0.025 {
+                let (s, p, y) = (rng.random_range(0.25..0.45), spot(&mut rng, 0.2), yaw(&mut rng));
+                put(&mut commands, &a, &a.thistle, p, Vec3::splat(s), y, Some(false), false, true);
+            }
+            if moist > 24.0 && light < 0.7 && rng.random::<f32>() < 0.012 {
+                let (s, p, y) = (rng.random_range(0.2..0.32), spot(&mut rng, 0.1), yaw(&mut rng));
+                put(&mut commands, &a, &a.toadstools, p, Vec3::splat(s), y, Some(false), false, false);
+            }
+            if moist > 24.0 && rng.random::<f32>() < 0.04 {
+                let (s, p, y) = (rng.random_range(0.25..0.4), spot(&mut rng, 0.2), yaw(&mut rng));
+                put(&mut commands, &a, &a.fiddleheads, p, Vec3::splat(s), y, Some(false), false, true);
+            }
             if light < 0.6 && rng.random::<f32>() < 0.004 {
                 let s = rng.random_range(0.2..0.35);
                 let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
@@ -513,6 +725,18 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
                 let s = rng.random_range(0.15..0.28);
                 let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
                 put(&mut commands, &a, &a.termite, p, Vec3::splat(s), y, Some(true), true, false);
+            }
+            if light < 0.7 && rng.random::<f32>() < 0.03 {
+                let (s, p, y) = (rng.random_range(0.2..0.35), spot(&mut rng, 0.2), yaw(&mut rng));
+                put(&mut commands, &a, &a.orchid, p, Vec3::splat(s), y, Some(true), false, true);
+            }
+            if rng.random::<f32>() < 0.03 {
+                let (s, p, y) = (rng.random_range(0.5..0.9), spot(&mut rng, 0.2), yaw(&mut rng));
+                put(&mut commands, &a, &a.frond, p, Vec3::splat(s), y, Some(true), false, false);
+            }
+            if rng.random::<f32>() < 0.012 {
+                let (s, p, y) = (rng.random_range(0.4..0.7), spot(&mut rng, 0.2), yaw(&mut rng));
+                put(&mut commands, &a, &a.liana, p, Vec3::splat(s), y, Some(true), false, false);
             }
             if light < 0.7 && rng.random::<f32>() < 0.03 {
                 let len = rng.random_range(0.5..1.2);

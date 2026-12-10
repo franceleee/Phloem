@@ -260,6 +260,8 @@ fn transforms(r: &Rival, ground: f32, leafy: f32, rf: bool) -> (Transform, Trans
     let crown_c = Vec3::new(r.x, ground + r.height - depth * 0.5, r.z);
     // Crown fullness follows leaf area: a thin crown is drawn smaller.
     let width = if deciduous(r) { deciduous_crown_width(leafy) } else { (r.lai() / 3.0).clamp(0.35, 1.0).sqrt() };
+    // A crown starved of light is thin and small; one in full light is drawn full.
+    let width = width * (0.8 + 0.2 * r.light.clamp(0.0, 1.0).sqrt());
     let depth = depth * leafy.sqrt().max(0.5);
     let crown = if width == 0.0 {
         Transform::from_translation(crown_c).with_scale(Vec3::ZERO)
