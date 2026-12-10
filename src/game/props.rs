@@ -1016,14 +1016,27 @@ fn showcase(mut commands: Commands, sc: Option<Res<PropShowcase>>, sim: Res<Sim>
 }
 
 /// Show the props of the game's biome; the others are scaled to nothing.
-fn show_props(gaea: Res<GaeaView>, mut q: Query<(&mut Transform, &Prop)>, added: Query<(), Added<Prop>>, mut last: Local<Option<bool>>) {
-    if *last == Some(gaea.rainforest) && added.is_empty() {
+/// In the paper look the rainforest's leafy 3D props (bromeliads, aroids, pitcher plants, orchids,
+/// fronds, lianas) give way to the paper understory (see paper.rs); rocks, mounds and roots stay.
+fn show_props(
+    gaea: Res<GaeaView>,
+    paper: Res<super::paper::PaperLook>,
+    assets: Option<Res<PropAssets>>,
+    mut q: Query<(&mut Transform, &Prop, &MeshMaterial3d<StandardMaterial>)>,
+    added: Query<(), Added<Prop>>,
+    mut last: Local<Option<(bool, bool)>>,
+) {
+    let Some(a) = assets else { return };
+    let paper_rf = paper.0 && gaea.rainforest;
+    if *last == Some((gaea.rainforest, paper_rf)) && added.is_empty() {
         return;
     }
-    *last = Some(gaea.rainforest);
-    for (mut t, p) in &mut q {
+    *last = Some((gaea.rainforest, paper_rf));
+    for (mut t, p, m) in &mut q {
+        let leafy = m.0.id() == a.mat.id();
         let s = match p.only {
             Some(rf) if rf != gaea.rainforest => Vec3::ZERO,
+            Some(true) if paper_rf && leafy => Vec3::ZERO,
             _ => p.scale,
         };
         if t.scale != s {

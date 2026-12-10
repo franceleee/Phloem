@@ -44,12 +44,21 @@ SPECIES = [
     ("Anthurium regale", "Anthurium_regale_life_stages", "herb", 5),
     ("urn bromeliad", "Aechmea_fasciata_life_cycle_chart", "herb", 5),
     ("giant arum", "Giant_arum_life_stages", "herb", 5),
+    # Understory: small plants for the forest floor (props), never neighbours of the simulation.
+    ("pitcher plant", "Pitcher_plant_life_stages", "understory", 5),
+    ("Nepenthes ampullaria", "Nepenthes_ampullaria_life_stages", "understory", 5),
+    ("moon orchid", "Phalaenopsis_amabilis_life_stage", "understory", 5),
+    ("sundew", "Drosera_adelae_life_stages", "understory", 5),
+    ("tree fern", "Fern_life_cycle_chart_93c1ceb2", "understory", 5),
+    ("scarlet star", "Botanical_life-cycle_chart_of_Gu", "understory", 5),
+    ("flaming sword", "Botanical_life-cycle_chart_of_Vr", "understory", 5),
+    ("vanilla", "Vanilla_orchid_life_stages", "understory", 5),
 ]
 
 
 # Stages to use instead of the last four, where one does not cut cleanly (the giant mahang's
 # pole stage has a near-white stem that reads as paper, so its sapling stands in for it).
-USE = {"giant mahang": [0, 1, 1, 3]}
+USE = {"giant mahang": [0, 1, 1, 3], "moon orchid": [0, 1, 2, 2]}
 
 
 def card(piece):

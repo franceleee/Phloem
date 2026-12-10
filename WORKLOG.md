@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): paper understory replaces the 3D leafy props
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go (art pass).
+- tools/make_paper.py: understory cards (form Understory, scenery only, never neighbours): pitcher plant, Nepenthes ampullaria, moon orchid (its white-flowered last stage vanishes into the paper, so it repeats the stage before), sundew, a fern, flaming sword (Vriesea), vanilla. Skipped: scarlet star (Guzmania, the stages did not separate). 30 strips now.
+- paper.rs `place_understory`: in the rainforest paper look, cut-outs of the understory and herb cards are scattered over the damp, shady floor (from the world's seed, once per world and when the look switches), 0.3 to 0.8 m tall, at stages 1 to 3, clear of 0.8 m round your plant, hidden with the ground in Below. props.rs: the leafy 3D props (bromeliads, aroids, pitchers, orchids, fronds, lianas) are hidden in the paper look; rocks, mounds and roots stay.
+- paper.rs: shadow and plant transforms are written only when they change, straight to the component (not through commands every simulated day).
+- Guide: What's new 0.0.21 (shortened to stay under 400 words).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 84 passed. Rainforest smoke `--shots`: SMOKE OK. Looked at rf9_props_close, rf2_wet_season, rf6_wet_season_plot.
+- Smoke frame times this session (paper 104 ms, classic 148 ms) are not comparable with earlier ones: an ffmpeg job was using most of the CPU.
+
 ## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): diorama camera steps, contact shadows, your plant in the paper light
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: agrees with the plan (commit Gemini's work, art pass, then fungus, root steering, first seed); also wants Gemini's rival monikers, on the seed screen too. Go.
 - Committed Gemini's uncommitted 0.0.21 art work for Gemini (aacb7f8c). The staged build from before that commit already contained it.

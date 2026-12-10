@@ -28,4 +28,11 @@ pub const CARDS: &[PaperCard] = &[
     PaperCard { name: "Anthurium regale", form: PaperForm::Herb, strip: include_bytes!("../../assets/paper/20.png"), fill: [(0.984, 0.682), (0.635, 0.992), (0.629, 0.992), (0.867, 0.992)] },
     PaperCard { name: "urn bromeliad", form: PaperForm::Herb, strip: include_bytes!("../../assets/paper/21.png"), fill: [(0.418, 0.992), (0.793, 0.992), (0.646, 0.992), (0.984, 0.924)] },
     PaperCard { name: "giant arum", form: PaperForm::Herb, strip: include_bytes!("../../assets/paper/22.png"), fill: [(0.961, 0.990), (0.510, 0.990), (0.492, 0.992), (0.578, 0.990)] },
+    PaperCard { name: "pitcher plant", form: PaperForm::Understory, strip: include_bytes!("../../assets/paper/23.png"), fill: [(0.744, 0.992), (0.984, 0.885), (0.510, 0.990), (0.625, 0.992)] },
+    PaperCard { name: "Nepenthes ampullaria", form: PaperForm::Understory, strip: include_bytes!("../../assets/paper/24.png"), fill: [(0.924, 0.992), (0.984, 0.967), (0.354, 0.992), (0.486, 0.992)] },
+    PaperCard { name: "moon orchid", form: PaperForm::Understory, strip: include_bytes!("../../assets/paper/25.png"), fill: [(0.900, 0.992), (0.684, 0.992), (0.729, 0.992), (0.729, 0.992)] },
+    PaperCard { name: "sundew", form: PaperForm::Understory, strip: include_bytes!("../../assets/paper/26.png"), fill: [(0.984, 0.898), (0.920, 0.990), (0.613, 0.992), (0.445, 0.992)] },
+    PaperCard { name: "tree fern", form: PaperForm::Understory, strip: include_bytes!("../../assets/paper/27.png"), fill: [(0.727, 0.992), (0.828, 0.992), (0.746, 0.990), (0.613, 0.990)] },
+    PaperCard { name: "flaming sword", form: PaperForm::Understory, strip: include_bytes!("../../assets/paper/28.png"), fill: [(0.455, 0.992), (0.441, 0.992), (0.580, 0.992), (0.629, 0.992)] },
+    PaperCard { name: "vanilla", form: PaperForm::Understory, strip: include_bytes!("../../assets/paper/29.png"), fill: [(0.982, 0.738), (0.598, 0.992), (0.408, 0.990), (0.436, 0.992)] },
 ];

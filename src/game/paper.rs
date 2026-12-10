@@ -36,6 +36,8 @@ pub enum PaperForm {
     Palm,
     Shrub,
     Herb,
+    /// Small forest-floor plants: only drawn as scenery (the understory), never as neighbours.
+    Understory,
 }
 
 static CLASSIC: AtomicBool = AtomicBool::new(false);
@@ -60,7 +62,7 @@ impl Plugin for PaperPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(PaperLook(!CLASSIC.load(Ordering::Relaxed)))
             .add_systems(Startup, setup_paper)
-            .add_systems(Update, (sync_paper, face_camera.after(sync_paper), paper_cutaway.after(sync_paper), paper_daylight.after(sync_paper), hide_classic));
+            .add_systems(Update, (sync_paper, place_understory, face_camera.after(sync_paper).after(place_understory), paper_cutaway.after(sync_paper), paper_daylight.after(sync_paper), hide_classic));
     }
 }
 
@@ -225,7 +227,8 @@ fn sync_paper(
     look: Res<PaperLook>,
     gaea: Res<GaeaView>,
     assets: Option<ResMut<PaperAssets>>,
-    mut q: Query<(&mut Transform, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>), With<PaperPlant>>,
+    mut q: Query<(&mut Transform, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>), (With<PaperPlant>, Without<PaperShadow>)>,
+    mut sq: Query<&mut Transform, (With<PaperShadow>, Without<PaperPlant>)>,
     mut drawn: Local<Option<(u32, bool)>>,
 ) {
     let Some(mut a) = assets else { return };
@@ -262,7 +265,11 @@ fn sync_paper(
         let stf = Transform::from_xyz(r.x, ground + 0.004, r.z).with_scale(Vec3::new(sr, 1.0, sr * 0.75));
         match a.shadows.get(&r.id).copied() {
             Some(se) => {
-                commands.entity(se).insert(stf);
+                if let Ok(mut st) = sq.get_mut(se) {
+                    if *st != stf {
+                        *st = stf;
+                    }
+                }
             }
             None => {
                 let se = commands.spawn((Mesh3d(a.shadow_mesh.clone()), MeshMaterial3d(a.shadow_mat.clone()), stf, PaperShadow, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver)).id();
@@ -273,10 +280,16 @@ fn sync_paper(
         match a.shown.get(&r.id).copied() {
             Some((e, _, _)) => {
                 if let Ok((mut t, mut mesh, mut m)) = q.get_mut(e) {
-                    t.translation = tf.translation;
-                    t.scale = tf.scale;
-                    mesh.0 = a.stages[stage].clone();
-                    m.0 = mat;
+                    if t.translation != tf.translation || t.scale != tf.scale {
+                        t.translation = tf.translation;
+                        t.scale = tf.scale;
+                    }
+                    if mesh.0 != a.stages[stage] {
+                        mesh.0 = a.stages[stage].clone();
+                    }
+                    if m.0 != mat {
+                        m.0 = mat;
+                    }
                 }
                 a.shown.insert(r.id, (e, card, stage));
             }
@@ -392,13 +405,87 @@ fn hide_classic(look: Res<PaperLook>, gaea: Res<GaeaView>, mut q: Query<&mut Vis
     }
 }
 
+/// A paper plant of the forest floor, scenery only (not a neighbour of the simulation).
+#[derive(Component)]
+struct Understory;
+
+/// The paper understory: pitcher plants, sundews, orchids, ferns, bromeliads, vanilla and the
+/// herb cards, scattered over the damp and shady floor of a rainforest world, standing in for the
+/// 3D leafy props. Placed once per world (and when the look is switched), from the world's seed.
+#[allow(clippy::too_many_arguments)]
+fn place_understory(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    wg: Res<super::saves::WorldGen>,
+    look: Res<PaperLook>,
+    gaea: Res<GaeaView>,
+    assets: Option<Res<PaperAssets>>,
+    old: Query<Entity, With<Understory>>,
+    mut seen: Local<Option<(u64, bool)>>,
+) {
+    let Some(a) = assets else { return };
+    let on = look.0 && gaea.rainforest;
+    if *seen == Some((wg.0, on)) {
+        return;
+    }
+    *seen = Some((wg.0, on));
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    if !on {
+        return;
+    }
+    use rand::{Rng, SeedableRng};
+    let w = &sim.0;
+    let pool: Vec<usize> = CARDS.iter().enumerate().filter(|(_, c)| matches!(c.form, PaperForm::Understory | PaperForm::Herb)).map(|(i, _)| i).collect();
+    if pool.is_empty() {
+        return;
+    }
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x9A7E);
+    let po = w.player.origin;
+    let n = crate::sim::world::GRID;
+    for z in 0..n {
+        for x in 0..n {
+            let i = w.soil.idx(x, z);
+            if w.soil.rock[i] {
+                continue;
+            }
+            let (cx, cz) = w.soil.cell_centre(x, z);
+            let shade = 1.0 - w.ground_light[i].clamp(0.0, 1.0);
+            let damp = (w.soil.capacity[i][0] / 40.0).clamp(0.0, 1.0);
+            if rng.random::<f32>() > 0.14 + 0.3 * shade * damp {
+                continue;
+            }
+            let (px, pz) = (cx + rng.random_range(-0.22..0.22), cz + rng.random_range(-0.22..0.22));
+            if (px - po.x).powi(2) + (pz - po.z).powi(2) < 0.8 * 0.8 {
+                continue;
+            }
+            let card = pool[rng.random_range(0..pool.len())];
+            let stage = rng.random_range(1..4usize);
+            let height = rng.random_range(0.3..0.8);
+            let h = height / CARDS[card].fill[stage].1.max(0.2);
+            let ground = w.soil.ground_height(px, pz);
+            let flip = if rng.random::<bool>() { -1.0 } else { 1.0 };
+            commands.spawn((
+                Mesh3d(a.stages[stage].clone()),
+                MeshMaterial3d(a.mats[card][0].clone()),
+                Transform::from_xyz(px, ground - 0.01 * h, pz).with_scale(Vec3::new(h * flip, h, 1.0)),
+                PaperPlant,
+                Understory,
+                super::below::Decor(Vec3::new(px, 0.0, pz)),
+                bevy::light::NotShadowCaster,
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_form_has_a_card_and_strips_read() {
-        for f in [PaperForm::Tree, PaperForm::Palm, PaperForm::Shrub, PaperForm::Herb] {
+        for f in [PaperForm::Tree, PaperForm::Palm, PaperForm::Shrub, PaperForm::Herb, PaperForm::Understory] {
             assert!(CARDS.iter().any(|c| c.form == f), "no card for {f:?}");
         }
         for c in CARDS {
