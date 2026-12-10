@@ -285,7 +285,7 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
         // Preview: one season alone in good weather; ground line, shoot above, roots below.
         card.spawn((
             Node { width: px(PREVIEW_W), height: px(PREVIEW_H), overflow: Overflow::clip(), margin: UiRect::bottom(px(6)), ..default() },
-            BackgroundColor(Color::srgb(0.16, 0.19, 0.24)),
+            BackgroundColor(super::widgets::PREVIEW_PAPER),
             RelativeCursorPosition::default(),
             Tip(super::guide_text::tip("preview")),
         ))
@@ -335,7 +335,7 @@ fn draw_preview(b: &mut ChildSpawnerCommands, p: &Plant, scale: f32, green: Colo
     // Soil below the ground line.
     b.spawn((
         Node { position_type: PositionType::Absolute, left: px(0), top: px(ground_y), width: percent(100), height: px(PREVIEW_H - ground_y), ..default() },
-        BackgroundColor(Color::srgb(0.30, 0.22, 0.15)),
+        BackgroundColor(super::widgets::PREVIEW_SOIL),
     ));
     for (a, c, r) in root_segments(p) {
         bar(b, to_screen(a), to_screen(c), (r * scale * 2.0).clamp(1.0, 4.0), Color::srgb(0.88, 0.82, 0.66));

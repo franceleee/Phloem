@@ -2,26 +2,38 @@
 //! other apps (Lalim's DESIGN_GUIDE.md): real buttons (raised, lighter than the panel, an edge),
 //! a tooltip on every control (its name on the first line, then what it does and its key),
 //! short plain labels, square corners, one colour set and one type scale.
+//! Colours: Phloem's own warm field-notebook set (deep forest ink, sepia edges, cream text) to match
+//! the paper diorama, as AGENTS.md allows (Franz, 2026-12-10); the roles are the shared ones.
 
 use super::MapMode;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
-pub const PANEL_FILL: Color = Color::srgba(25.0 / 255.0, 28.0 / 255.0, 35.0 / 255.0, 0.92);
-pub const PANEL_EDGE: Color = Color::srgb(72.0 / 255.0, 78.0 / 255.0, 90.0 / 255.0);
-pub const OVERLAY_FILL: Color = Color::srgb(33.0 / 255.0, 38.0 / 255.0, 49.0 / 255.0);
-pub const OVERLAY_EDGE: Color = Color::srgb(98.0 / 255.0, 108.0 / 255.0, 126.0 / 255.0);
-pub const GRIP_FILL: Color = Color::srgb(18.0 / 255.0, 20.0 / 255.0, 26.0 / 255.0);
-pub const FIELD_FILL: Color = Color::srgb(14.0 / 255.0, 16.0 / 255.0, 21.0 / 255.0);
-pub const ON_FILL: Color = Color::srgb(82.0 / 255.0, 88.0 / 255.0, 102.0 / 255.0);
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::srgb(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
+}
+
+/// Panels: deep forest ink, a little see-through.
+pub const PANEL_FILL: Color = Color::srgba(30.0 / 255.0, 34.0 / 255.0, 28.0 / 255.0, 0.93);
+/// Panel edges: sepia, like the rule lines of an old field notebook.
+pub const PANEL_EDGE: Color = rgb(104, 96, 74);
+pub const OVERLAY_FILL: Color = rgb(40, 44, 36);
+pub const OVERLAY_EDGE: Color = rgb(132, 120, 92);
+pub const GRIP_FILL: Color = rgb(22, 25, 20);
+pub const FIELD_FILL: Color = rgb(17, 19, 15);
+pub const ON_FILL: Color = rgb(86, 90, 68);
 pub const ON_GREEN: Color = Color::srgb(90.0 / 255.0, 224.0 / 255.0, 128.0 / 255.0);
-pub const BUTTON: Color = Color::srgb(64.0 / 255.0, 67.0 / 255.0, 76.0 / 255.0);
-pub const BUTTON_HOVER: Color = Color::srgb(82.0 / 255.0, 86.0 / 255.0, 97.0 / 255.0);
-pub const BUTTON_DOWN: Color = Color::srgb(50.0 / 255.0, 52.0 / 255.0, 59.0 / 255.0);
-pub const BUTTON_EDGE: Color = Color::srgb(100.0 / 255.0, 104.0 / 255.0, 116.0 / 255.0);
-pub const TEXT: Color = Color::srgb(0.90, 0.91, 0.93);
-pub const MUTED: Color = Color::srgb(0.62, 0.65, 0.70);
-pub const DISABLED: Color = Color::srgb(0.45, 0.47, 0.51);
+pub const BUTTON: Color = rgb(60, 64, 52);
+pub const BUTTON_HOVER: Color = rgb(77, 82, 66);
+pub const BUTTON_DOWN: Color = rgb(47, 50, 41);
+pub const BUTTON_EDGE: Color = rgb(116, 108, 84);
+/// Text: warm cream, the colour of the cards' paper.
+pub const TEXT: Color = Color::srgb(0.94, 0.90, 0.80);
+pub const MUTED: Color = Color::srgb(0.72, 0.68, 0.58);
+pub const DISABLED: Color = Color::srgb(0.50, 0.48, 0.42);
+/// The seed screen's preview: the cards' cream paper, and their soil.
+pub const PREVIEW_PAPER: Color = rgb(226, 216, 190);
+pub const PREVIEW_SOIL: Color = rgb(112, 84, 58);
 
 pub const TYPE_SMALL: f32 = 11.5;
 pub const TYPE_BODY: f32 = 13.5;

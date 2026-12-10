@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): warm field-notebook HUD; rule: own colours where it makes sense
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: amend the rules, different colours are allowed where it makes sense; it makes sense here.
+- AGENTS.md (UI) and VISION.md section 11: Phloem may use its own UI colours as named constants used consistently. Lalim's DESIGN_GUIDE.md (Colors) got the same exception, edited in place in E:\\dev\\Programs\\Lalim with Franz's leave; not committed there (download-only folder): Franz pushes it.
+- widgets.rs: Phloem's own colour set in the shared roles: deep forest-ink panels and buttons, sepia edges, cream text, muted sepia grey; the green "on" accent kept. New PREVIEW_PAPER and PREVIEW_SOIL for the seed screen previews (choose.rs, were inline colours).
+- Guide: What's new 0.0.21.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 84 passed. Rainforest smoke `--shots`: SMOKE OK twice; looked at 0a_choose_seed and rf2_wet_season. (The first run's seed-screen shot was all black: a one-off capture under load, the second run is normal; earlier shots were fine too.)
+
 ## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): paper understory replaces the 3D leafy props
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: go (art pass).
 - tools/make_paper.py: understory cards (form Understory, scenery only, never neighbours): pitcher plant, Nepenthes ampullaria, moon orchid (its white-flowered last stage vanishes into the paper, so it repeats the stage before), sundew, a fern, flaming sword (Vriesea), vanilla. Skipped: scarlet star (Guzmania, the stages did not separate). 30 strips now.
