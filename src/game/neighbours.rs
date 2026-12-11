@@ -14,9 +14,18 @@ pub struct NeighboursPlugin;
 
 impl Plugin for NeighboursPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Ledger>().add_systems(Update, (ledger_input, ledger_panel.after(ledger_input), ledger_looks));
+        app.init_resource::<Ledger>()
+            .init_resource::<SelectedSpeciesCard>()
+            .add_systems(Update, (ledger_input, ledger_panel.after(ledger_input), species_card_panel.after(ledger_input), ledger_looks));
     }
 }
+
+/// Rival id currently inspected in the clickable field-guide species card.
+#[derive(Resource, Default)]
+pub struct SelectedSpeciesCard(pub Option<u32>);
+
+#[derive(Component)]
+struct SpeciesCardPanel;
 
 /// Whether the ledger is open, and the lines it shows now (rebuilt only when they change).
 #[derive(Resource, Default)]
@@ -45,14 +54,21 @@ struct Line {
 #[derive(Component)]
 struct LedgerPanel;
 
-fn ledger_input(phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut ledger: ResMut<Ledger>) {
+fn ledger_input(phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut ledger: ResMut<Ledger>, mut card: ResMut<SelectedSpeciesCard>) {
     for Pressed(a) in pressed.read() {
         if *a == Action::Neighbours {
             ledger.open = !ledger.open;
+        } else if *a == Action::CloseSpeciesCard {
+            card.0 = None;
         }
     }
-    if *phase != Phase::Playing && ledger.open {
-        ledger.open = false; // never left open over the seed screen
+    if *phase != Phase::Playing {
+        if ledger.open {
+            ledger.open = false; // never left open over the seed screen
+        }
+        if card.0.is_some() {
+            card.0 = None;
+        }
     }
 }
 
@@ -168,4 +184,71 @@ fn ledger_looks(ledger: Res<Ledger>, mut q: Query<&mut Btn>) {
             b.on = ledger.open;
         }
     }
+}
+
+fn species_card_panel(
+    mut commands: Commands,
+    phase: Res<Phase>,
+    sim: Res<Sim>,
+    ledger: Res<Ledger>,
+    card: Res<SelectedSpeciesCard>,
+    old: Query<Entity, With<SpeciesCardPanel>>,
+    mut shown: Local<Option<(Option<u32>, bool, u32)>>,
+) {
+    let id = if *phase == Phase::Playing { card.0 } else { None };
+    let key = (id, ledger.open, sim.0.climate.day);
+    if *shown == Some(key) {
+        return;
+    }
+    *shown = Some(key);
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    let Some(rid) = id else { return };
+    let w = &sim.0;
+    let Some(r) = w.rivals.iter().find(|r| r.id == rid && r.alive) else { return };
+    let sp = w.species.get(r.species as usize);
+    let flora = sp.and_then(|s| s.flora).and_then(|i| crate::sim::flora::FLORA.get(i as usize));
+    let db = flora.and_then(|f| super::species_db::lookup(f.binomial));
+    let m = moniker::of(&r.dna);
+    let right_offset = if ledger.open { px(420) } else { px(10) };
+    let bottom_offset = if ledger.open { px(10) } else { px(52) };
+
+    let title = db.map(|d| d.binomial.to_string()).unwrap_or_else(|| w.species_title(r));
+    let sub = db.map(|d| format!("{}, family {}", d.common, d.family)).unwrap_or_else(|| format!("{} ({})", r.form_name(), m.name));
+    let habit_line = db.map(|d| format!("Habit: {}", d.habit.label())).unwrap_or_else(|| format!("Form: {}", r.form_name()));
+    let height_line = match db {
+        Some(d) => format!("Height: {:.2} m now (literature {:.1} - {:.1} m)", r.height, d.min_height_m, d.max_height_m),
+        None => format!("Height: {:.2} m now", r.height),
+    };
+    let moniker_line = format!("Character: {} — {}", m.name, m.about);
+    let note = db.map(|d| d.note).unwrap_or("Local woodland species.");
+
+    commands
+        .spawn((
+            panel_node(Node {
+                position_type: PositionType::Absolute,
+                bottom: bottom_offset,
+                right: right_offset,
+                width: px(340),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(px(10)),
+                row_gap: px(4),
+                ..default()
+            }),
+            Tip(super::guide_text::tip("species_card")),
+            SpeciesCardPanel,
+        ))
+        .with_children(|p| {
+            p.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                row.spawn((Text::new(title), font(TYPE_TITLE), TextColor(TEXT)));
+                row.spawn(Node { flex_grow: 1.0, ..default() });
+                row.spawn(gbutton("Close", Action::CloseSpeciesCard));
+            });
+            p.spawn((Text::new(sub), font(TYPE_BODY), TextColor(MUTED)));
+            p.spawn((Text::new(habit_line), font(TYPE_BODY), TextColor(TEXT)));
+            p.spawn((Text::new(height_line), font(TYPE_BODY), TextColor(TEXT)));
+            p.spawn((Text::new(moniker_line), font(TYPE_BODY), TextColor(TEXT)));
+            p.spawn((Text::new(note), font(TYPE_BODY), TextColor(MUTED)));
+        });
 }
