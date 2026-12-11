@@ -78,6 +78,7 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] Early fungus contract (pulled forward from 0.0.19): one network met in year 1, sugar for nitrogen and soil sensed ahead, a rival courting it too (the Fungus setting; the suitor in the Neighbourhood ledger)
 - [x] Steer the roots: click the soil in Below; the root zone stretches toward the spot (densest at its far end), 2 cm a day while growing, for sugar; rock stops it; the autopilot steers toward rich or damp soil when short
 - [x] First flower and seed: from the second to fourth year (DNA: soft wood and many seeds flower young), early in a growing season with sugar to spare; tips stop growing, insects pollinate on warm dry days, fruit ripens on stored sugar; Flowers setting; a life moment, not a win
+- [x] The cards by binomial (Genus_species_kind.jpg); 59 species cut into paper; rainforest neighbours are real species of their growth form, named by binomial
 - [ ] DNA as values that each have a payoff and a cost, acclimation in one life and inheritance across a lineage (draft: DNA_DESIGN.md, for Franz to mark up)
 - [ ] Seeds become your offspring in the plot (lineage), and runners; how seeds travel comes from the species (animals, drop, wind, exploding pods, water)
 - [ ] Later dilemmas: ant pact, seedling start split, emergency leaf drop

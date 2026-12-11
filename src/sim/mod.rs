@@ -11,6 +11,7 @@ pub mod climate;
 pub mod dna;
 pub mod events;
 pub mod explore;
+pub mod flora;
 pub mod fungus;
 pub mod light;
 pub mod moniker;

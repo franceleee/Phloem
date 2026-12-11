@@ -13,7 +13,8 @@ Franz's botanical paper-collage cards by tools/make_textures.py, embedded with i
 bark, moss and lichen on trunks (`textures::planar_uvs`); leafy crowns (broadleaf, shrub, dipterocarp) are
 built of paper-leaf cards (`tree_shapes::leaf_cards`, alpha-cut sprays from leaves.png) instead of faceted blobs.
 Art direction (Franz, 2026-12-10): follow those cards as closely as possible. Since 0.0.21 the target is a
-shoebox diorama: plants are paper cut-outs from the life-stage cards (src/game/paper.rs, tools/make_paper.py);
+shoebox diorama: plants are paper cut-outs from the life-stage cards (src/game/paper.rs, tools/make_paper.py;
+cards are named Genus_species_kind.jpg, kind life, hero, macro or habit, and a new species is one row of make_paper.py's SPECIES);
 the 3D shapes below are the classic look (`--classic`, Gaea Paper look off) and are being replaced. Every shape is built as a low-poly,
 flat-shaded mesh with colours in its vertices, and shared by many entities. "Adding an asset" means
 writing a mesh function and spawning or swapping it in.

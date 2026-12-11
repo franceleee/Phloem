@@ -164,7 +164,10 @@ pub fn read_save(path: &Path) -> Result<(World, f32, u64), String> {
     if s.format > FORMAT {
         return Err("was saved by a newer Phloem".into());
     }
-    Ok((s.world, s.day_frac, s.created))
+    let mut world = s.world;
+    // A rainforest save from before the real species: its species get theirs now.
+    world.assign_flora();
+    Ok((world, s.day_frac, s.created))
 }
 
 /// Every game in the folder, newest first; unreadable files at the end.

@@ -96,8 +96,13 @@ pub struct Rival {
 
 impl Rival {
     pub fn new(id: u32, species: u32, x: f32, z: f32, dna: Dna, age_years: f32) -> Self {
+        let form = Form::from_traits(&dna.traits());
+        Self::new_as(form, id, species, x, z, dna, age_years)
+    }
+
+    /// A plant of a given growth form (its species' form, when the species is drawn as a real one).
+    pub fn new_as(form: Form, id: u32, species: u32, x: f32, z: f32, dna: Dna, age_years: f32) -> Self {
         let traits = dna.traits();
-        let form = Form::from_traits(&traits);
         let mut r = Self {
             id,
             species,

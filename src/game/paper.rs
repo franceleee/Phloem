@@ -13,31 +13,21 @@ use super::paper_cards::CARDS;
 use super::rival_render::RivalVisual;
 use super::{DayTicked, Sim};
 use crate::sim::climate::Season;
+use crate::sim::flora::{FloraForm as PaperForm, FLORA};
 use crate::sim::rival::{Form, Rival};
+use crate::sim::World;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// A species' paper cut-outs.
+/// A species' paper cut-outs (the species of `FLORA` at the same index).
 pub struct PaperCard {
-    pub name: &'static str,
-    pub form: PaperForm,
     /// PNG: four square cells side by side, the plant standing on each cell's bottom edge.
     pub strip: &'static [u8],
     /// Per stage, the share of its cell the cut-out fills (width, height).
     pub fill: [(f32, f32); 4],
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PaperForm {
-    Tree,
-    Palm,
-    Shrub,
-    Herb,
-    /// Small forest-floor plants: only drawn as scenery (the understory), never as neighbours.
-    Understory,
 }
 
 static CLASSIC: AtomicBool = AtomicBool::new(false);
@@ -152,8 +142,9 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
     });
     let mats = CARDS
         .iter()
-        .map(|c| {
-            let tex = super::textures::load(&mut images, c.name, c.strip);
+        .zip(FLORA)
+        .map(|(c, s)| {
+            let tex = super::textures::load(&mut images, s.binomial, c.strip);
             [0; LOOKS].map(|_| {
                 materials.add(StandardMaterial {
                     base_color: Color::WHITE,
@@ -172,16 +163,22 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
     commands.insert_resource(PaperAssets { stages, mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS], shadow_mesh, shadow_mat, shadows: HashMap::new() });
 }
 
-/// Which card a plant wears: trees and palms by species among the tree and palm cards (about one
-/// tree species in six is a palm, as in the 3D look), shrubs and herbs among theirs.
-fn card_for(r: &Rival) -> usize {
+/// Which card a plant wears: its species' real species (see `World::assign_flora`), or for a
+/// species without one (other biomes), by species among the cards of its growth form (about one
+/// tree species in six a palm, as in the 3D look).
+fn card_for(r: &Rival, w: &World) -> usize {
+    if let Some(f) = w.species.get(r.species as usize).and_then(|s| s.flora) {
+        if (f as usize) < CARDS.len() {
+            return f as usize;
+        }
+    }
     let want = match r.form {
         Form::Tree if hash01(r.species, 41) < 1.0 / 6.0 => PaperForm::Palm,
         Form::Tree => PaperForm::Tree,
         Form::Shrub => PaperForm::Shrub,
         Form::Herb => PaperForm::Herb,
     };
-    let pool: Vec<usize> = CARDS.iter().enumerate().filter(|(_, c)| c.form == want).map(|(i, _)| i).collect();
+    let pool: Vec<usize> = FLORA.iter().enumerate().filter(|(_, f)| f.form == want).map(|(i, _)| i).collect();
     if pool.is_empty() {
         return 0;
     }
@@ -256,7 +253,7 @@ fn sync_paper(
     let mut alive = std::collections::HashSet::new();
     for r in w.rivals.iter().filter(|r| r.alive) {
         alive.insert(r.id);
-        let (card, stage) = (card_for(r), stage_for(r));
+        let (card, stage) = (card_for(r, &sim.0), stage_for(r));
         let ground = w.soil.ground_height(r.x, r.z);
         let tf = place(r, ground, card, stage);
         // The shadow: about as wide as the cut-out's base mound, a little wider for big crowns.
@@ -437,7 +434,7 @@ fn place_understory(
     }
     use rand::{Rng, SeedableRng};
     let w = &sim.0;
-    let pool: Vec<usize> = CARDS.iter().enumerate().filter(|(_, c)| matches!(c.form, PaperForm::Understory | PaperForm::Herb)).map(|(i, _)| i).collect();
+    let pool: Vec<usize> = FLORA.iter().enumerate().filter(|(_, f)| matches!(f.form, PaperForm::Understory | PaperForm::Herb)).map(|(i, _)| i).collect();
     if pool.is_empty() {
         return;
     }
@@ -485,13 +482,17 @@ mod tests {
 
     #[test]
     fn every_form_has_a_card_and_strips_read() {
+        assert_eq!(CARDS.len(), FLORA.len(), "one strip per species");
         for f in [PaperForm::Tree, PaperForm::Palm, PaperForm::Shrub, PaperForm::Herb, PaperForm::Understory] {
-            assert!(CARDS.iter().any(|c| c.form == f), "no card for {f:?}");
+            assert!(FLORA.iter().any(|s| s.form == f), "no card for {f:?}");
         }
-        for c in CARDS {
-            let img = Image::from_buffer(c.strip, bevy::image::ImageType::Extension("png"), bevy::image::CompressedImageFormats::NONE, true, bevy::image::ImageSampler::Default, RenderAssetUsages::default()).expect(c.name);
-            assert_eq!(img.texture_descriptor.size.width, img.texture_descriptor.size.height * 4, "{}: four square cells", c.name);
-            assert!(c.fill.iter().all(|(w, h)| *w > 0.1 && *h > 0.1 && *w <= 1.0 && *h <= 1.0), "{}", c.name);
+        for (c, s) in CARDS.iter().zip(FLORA) {
+            let img = Image::from_buffer(c.strip, bevy::image::ImageType::Extension("png"), bevy::image::CompressedImageFormats::NONE, true, bevy::image::ImageSampler::Default, RenderAssetUsages::default()).expect(s.binomial);
+            assert_eq!(img.texture_descriptor.size.width, img.texture_descriptor.size.height * 4, "{}: four square cells", s.binomial);
+            assert!(c.fill.iter().all(|(w, h)| *w > 0.1 && *h > 0.1 && *w <= 1.0 && *h <= 1.0), "{}", s.binomial);
+            let mut parts = s.binomial.split(' ');
+            let (g, sp) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            assert!(g.chars().next().is_some_and(char::is_uppercase) && sp.chars().all(|c| c.is_ascii_lowercase() || c == '-') && parts.next().is_none(), "{}: a binomial", s.binomial);
         }
     }
 }

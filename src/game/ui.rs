@@ -13,7 +13,6 @@ use crate::sim::events::{Hazard, HazardKind};
 use crate::sim::physiology::TENDER_LEAF_DAYS;
 use crate::sim::plant::{Bud, Plant};
 use crate::sim::moniker;
-use crate::sim::rival::species_name;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
@@ -701,7 +700,7 @@ fn tooltip(
             let m = moniker::of(&r.dna);
             let mut s = format!(
                 "{} ({})\n{}: {}\nHeight {:.1} m   Crown {:.1} m wide\n{}\nHealth {}   Light {}   Water {}\nLeaf area {:.2} m2   {:.1} m from you",
-                species_name(&r.dna),
+                w.species_title(r),
                 r.form_name(),
                 m.name,
                 m.about,

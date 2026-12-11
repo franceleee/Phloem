@@ -5,7 +5,6 @@
 
 use super::biome::Rest;
 use super::moniker;
-use super::rival::species_name;
 use super::soil::LAYERS;
 use super::world::World;
 
@@ -235,12 +234,12 @@ impl World {
             .filter(|(_, gap)| *gap <= f.radius + 1.0)
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((r, _)) = best else { return };
-        let (id, name, form, m) = (r.id, species_name(&r.dna), r.form_name(), moniker::of(&r.dna).name);
+        let (id, name, form, m) = (r.id, self.species_title(r), r.form_name(), moniker::of(&r.dna).name);
         self.fungus.suitor = Some(id);
         let text = if first {
-            format!("A {name} {form} nearby, a {m}, already feeds the same network sugar. The fungus has only so much nitrogen a day and shares it by who pays more.")
+            format!("{} {name} {form} nearby, a {m}, already feeds the same network sugar. The fungus has only so much nitrogen a day and shares it by who pays more.", an(&name))
         } else {
-            format!("A {name} {form}, a {m}, now courts your fungus, feeding it sugar for a share of its nitrogen.")
+            format!("{} {name} {form}, a {m}, now courts your fungus, feeding it sugar for a share of its nitrogen.", an(&name))
         };
         self.log(text);
     }
@@ -275,12 +274,17 @@ impl World {
         let mut s = format!("Fungus, the last month: you paid {:.0} mg of sugar for {:.0} mg of nitrogen", t.paid * 1000.0, t.got * 1000.0);
         if let Some(r) = self.fungus.suitor.and_then(|id| self.rivals.iter().find(|r| r.id == id)) {
             if t.suitor_paid > 0.0 {
-                s += &format!("; the {} {} paid {:.0} mg and got {:.0} mg", species_name(&r.dna), r.form_name(), t.suitor_paid * 1000.0, t.suitor_got * 1000.0);
+                s += &format!("; the {} {} paid {:.0} mg and got {:.0} mg", self.species_title(r), r.form_name(), t.suitor_paid * 1000.0, t.suitor_got * 1000.0);
             }
         }
         s.push('.');
         s
     }
+}
+
+/// "An Annona squamosa", "A Hura crepitans".
+fn an(name: &str) -> &'static str {
+    if name.chars().next().is_some_and(|c| "AEIOUaeiou".contains(c)) { "An" } else { "A" }
 }
 
 #[cfg(test)]

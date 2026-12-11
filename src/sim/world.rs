@@ -7,7 +7,8 @@ use super::events::{HazardKind, Hazards};
 use super::light::LightField;
 use super::plant::Plant;
 use super::autopilot::AutopilotState;
-use super::rival::{species_name, Rival};
+use super::flora::{FloraForm, FLORA};
+use super::rival::{species_name, Form, Rival};
 use super::seeds::SeedSource;
 use super::light::EXTINCTION_K;
 use super::soil::{share_uptake_detailed, RootZone, Soil, LAYERS};
@@ -24,6 +25,20 @@ fn default_light() -> LightField {
 }
 
 pub const MAX_RIVALS: usize = 400;
+
+/// "An Annona squamosa", "a Hura crepitans".
+fn starts_with_vowel(name: &str) -> bool {
+    name.chars().next().is_some_and(|c| "AEIOUaeiou".contains(c))
+}
+
+/// A well-mixed number from a seed (splitmix64), for choices that must not draw on the world's
+/// random stream.
+fn flora_hash(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
 /// The player's plant has no species name: what it becomes is open.
 pub const DEFAULT_NAME: &str = "Your plant";
 
@@ -33,8 +48,13 @@ fn germination_text(name: &str) -> String {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Species {
+    /// The binomial of the real species it is drawn as ("Hura crepitans"), or a made-up name.
     pub name: String,
     pub dna: Dna,
+    /// The real species it is drawn as and named by (index into `flora::FLORA`): rainforest only,
+    /// where the life-stage cards are.
+    #[serde(default)]
+    pub flora: Option<u16>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -360,8 +380,9 @@ impl World {
                 dna = dna.with_gene(gene, self.rng.random_range(lo..hi));
             }
             let name = species_name(&dna);
-            self.species.push(Species { name, dna });
+            self.species.push(Species { name, dna, flora: None });
         }
+        self.assign_flora();
         let h = self.half_extent() - 0.3;
         let p = self.player.origin;
         let mut placed = 0;
@@ -384,10 +405,74 @@ impl World {
             let age = if self.rng.random::<f32>() < 0.4 { 0.0 } else { self.rng.random_range(0.3..(1.0 + d * 1.6)) };
             let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new(id, sp as u32, x, z, dna, age);
+            let mut r = self.new_rival(id, sp as u32, x, z, dna, age);
             r.last_update = 0;
             self.rivals.push(r);
             placed += 1;
+        }
+    }
+
+    /// Give each species of a rainforest world a real species to be drawn as and named by (one
+    /// with a life-stage card, see flora.rs) of its growth form, a different one each while there
+    /// are enough. About one tree species in six is a palm. Species that have one keep it, so an
+    /// older save gets its species on loading; other biomes have no cards yet.
+    pub fn assign_flora(&mut self) {
+        if self.biome() != Biome::Rainforest {
+            return;
+        }
+        let mut used: Vec<u16> = self.species.iter().filter_map(|s| s.flora).collect();
+        for k in 0..self.species.len() {
+            if self.species[k].flora.is_some() {
+                continue;
+            }
+            // From the world's seed, not its random stream: the plot grows the same either way.
+            let h = flora_hash(self.seed ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let want = match Form::from_traits(&self.species[k].dna.traits()) {
+                Form::Tree if h % 6 == 0 => FloraForm::Palm,
+                Form::Tree => FloraForm::Tree,
+                Form::Shrub => FloraForm::Shrub,
+                Form::Herb => FloraForm::Herb,
+            };
+            let pool: Vec<u16> = FLORA.iter().enumerate().filter(|(_, f)| f.form == want).map(|(i, _)| i as u16).collect();
+            let fresh: Vec<u16> = pool.iter().copied().filter(|i| !used.contains(i)).collect();
+            let from = if fresh.is_empty() { &pool } else { &fresh };
+            if from.is_empty() {
+                continue;
+            }
+            let pick = from[((h >> 8) % from.len() as u64) as usize];
+            used.push(pick);
+            self.species[k].flora = Some(pick);
+            self.species[k].name = FLORA[pick as usize].binomial.to_string();
+        }
+    }
+
+    /// The growth form every plant of a species takes when it is drawn as a real species.
+    pub fn species_form(&self, sp: u32) -> Option<Form> {
+        let f = self.species.get(sp as usize)?.flora?;
+        Some(match FLORA.get(f as usize)?.form {
+            FloraForm::Tree | FloraForm::Palm => Form::Tree,
+            FloraForm::Shrub => Form::Shrub,
+            FloraForm::Herb | FloraForm::Understory => Form::Herb,
+        })
+    }
+
+    /// A new neighbour of species `sp`, in its species' form where it has one.
+    fn new_rival(&self, id: u32, sp: u32, x: f32, z: f32, dna: Dna, age: f32) -> Rival {
+        match self.species_form(sp) {
+            Some(form) => Rival::new_as(form, id, sp, x, z, dna, age),
+            None => Rival::new(id, sp, x, z, dna, age),
+        }
+    }
+
+    /// A neighbour's species for panels and the log: "Hura crepitans, sandbox tree", or the
+    /// made-up name of a species not drawn as a real one.
+    pub fn species_title(&self, r: &Rival) -> String {
+        match self.species.get(r.species as usize) {
+            Some(s) => match s.flora.and_then(|f| FLORA.get(f as usize)) {
+                Some(f) => format!("{}, {}", f.binomial, f.common),
+                None => s.name.clone(),
+            },
+            None => species_name(&r.dna),
         }
     }
 
@@ -513,7 +598,7 @@ impl World {
                 let form = self.rivals[i].form_name();
                 let d = ((x - p.x).powi(2) + (z - p.z).powi(2)).sqrt();
                 if d < 4.0 || self.rivals[i].height > 2.0 {
-                    let msg = format!("A {} {form} ({:.1} m tall, {:.0} m away) has died.", name, self.rivals[i].height, d);
+                    let msg = format!("{} {} {form} ({:.1} m tall, {:.0} m away) has died.", if starts_with_vowel(name) { "An" } else { "A" }, name, self.rivals[i].height, d);
                     self.log(msg);
                 }
             }
@@ -828,7 +913,8 @@ impl World {
         if let Some((r, s)) = war {
             let name = self.species.get(r.species as usize).map(|sp| sp.name.clone()).unwrap_or_default();
             let text = format!(
-                "Canopy war: a {name} {} ({:.1} m tall, you are {:.1} m) is shading your plant, taking about {:.0}% of its light. Outgrow it, reach sideways into the light, or learn to live in its shade.",
+                "Canopy war: {} {name} {} ({:.1} m tall, you are {:.1} m) is shading your plant, taking about {:.0}% of its light. Outgrow it, reach sideways into the light, or learn to live in its shade.",
+                if starts_with_vowel(&name) { "an" } else { "a" },
                 r.form_name(),
                 r.height,
                 ph,
@@ -959,7 +1045,7 @@ impl World {
             let child = dna.mutated(0.02, &mut self.rng);
             let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new(id, sp, nx, nz, child, 0.0);
+            let mut r = self.new_rival(id, sp, nx, nz, child, 0.0);
             r.last_update = self.climate.day;
             self.rivals.push(r);
             made += 1;
@@ -1515,5 +1601,41 @@ mod tests {
         let before = v.explored_share();
         v.set_site(super::super::site::Site::Rock);
         assert!(v.explored_share() < before);
+    }
+
+    #[test]
+    fn rainforest_neighbours_are_real_species_of_their_form() {
+        let mut w = World::new_in(12, Biome::Rainforest);
+        let names: Vec<&str> = w.species.iter().map(|s| s.name.as_str()).collect();
+        for s in &w.species {
+            let f = &FLORA[s.flora.expect("every rainforest species is a real one") as usize];
+            assert_eq!(s.name, f.binomial);
+            assert_ne!(f.form, FloraForm::Understory, "understory plants are scenery only");
+        }
+        let mut uniq = names.clone();
+        uniq.sort();
+        uniq.dedup();
+        assert_eq!(uniq.len(), names.len(), "a different species each: {names:?}");
+        for r in &w.rivals {
+            assert_eq!(Some(r.form), w.species_form(r.species), "a plant grows in its species' form");
+        }
+        // Seedlings keep their species' form too.
+        for _ in 0..800 {
+            w.step_day();
+        }
+        assert!(w.rivals.iter().all(|r| Some(r.form) == w.species_form(r.species)));
+        // The same world comes out the same (the choice does not draw on the random stream).
+        let a = World::new_in(12, Biome::Rainforest);
+        assert_eq!(a.species.iter().map(|s| s.flora).collect::<Vec<_>>(), World::new_in(12, Biome::Rainforest).species.iter().map(|s| s.flora).collect::<Vec<_>>());
+        // An older save without them gets them on loading; the woodland has no cards yet.
+        let mut old = World::new_in(12, Biome::Rainforest);
+        for s in &mut old.species {
+            s.flora = None;
+            s.name = "Velora cantis".to_string();
+        }
+        old.assign_flora();
+        assert!(old.species.iter().all(|s| s.flora.is_some() && s.name != "Velora cantis"));
+        let wood = World::new_in(12, Biome::Woodland);
+        assert!(wood.species.iter().all(|s| s.flora.is_none()));
     }
 }

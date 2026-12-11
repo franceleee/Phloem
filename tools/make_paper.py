@@ -12,60 +12,112 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CARDS = os.path.join(ROOT, "workspace", "flow assets 2k")
+# The cards: workspace\flow assets 2k, named Genus_species_kind.jpg (kind: life, hero, macro, habit;
+# more of one kind: _p2, _p3). PHLOEM_CARDS points elsewhere (Franz's own Phloem folder).
+CARDS = os.environ.get("PHLOEM_CARDS", os.path.join(ROOT, "workspace", "flow assets 2k"))
 OUT = os.path.join(ROOT, "assets", "paper")
 TABLE = os.path.join(ROOT, "src", "game", "paper_cards.rs")
+FLORA = os.path.join(ROOT, "src", "sim", "flora.rs")
 CELL = 512
 
-# (name in the game, a piece of the card's file name, growth form: tree, palm, shrub, herb,
-#  how many plants stand on the card)
+# (binomial, common name, growth form: tree, palm, shrub, herb, understory, life-stage card:
+#  "life" or "life_p2", how many plants stand on it). Understory plants are scenery on the forest
+#  floor, never neighbours of the simulation.
 SPECIES = [
-    ("rubber tree", "Rubber_tree_life_stages", "tree", 4),
-    ("Brazil nut", "Brazil_nut_life_stages_specimen", "tree", 4),
-    ("cannonball tree", "Cannonball_tree_life_stages_75028d3b", "tree", 5),
-    ("mango", "Mango_plant_life", "tree", 4),
-    ("hog plum", "Spondias_mombin_life", "tree", 4),
-    ("giant mahang", "Macaranga_gigantea_plant_life", "tree", 4),  # pole stage: see USE
-    ("jequitiba-rosa", "Cariniana_legalis_specimen_stages", "tree", 5),
-    ("walking palm", "Walking_palm_life_stages_79e08e66_2K.jpg", "palm", 5),
-    ("acai palm", "_palm_life_stages_card_37575b4d_2K.jpg", "palm", 5),
-    ("coffee", "Coffee_plant_life", "shrub", 5),
-    ("giant taro", "Giant_taro_life", "herb", 5),
-    ("monkey pot", "Monkey_pot_tree_life", "tree", 5),
-    ("Ceara rubber", "Manihot_glaziovii_life_stages_card", "tree", 5),
-    ("Licuala palm", "Licuala_grandis_life_stages", "palm", 5),
-    ("royal palm", "Royal_palm_life_stages_specimen", "palm", 5),
-    ("moriche palm", "Moriche_palm_life_stages", "palm", 5),
-    ("quina", "Cinchona_officinalis_life_cycle", "shrub", 5),
-    ("Alocasia amazonica", "Alocasia_amazonica_life-cycle_chart", "herb", 5),
-    ("Caladium", "Caladium_bicolor_life-cycle_chart", "herb", 5),
-    ("Calathea", "Calathea_makoyana_life-cycle_chart", "herb", 5),
-    ("Philodendron gloriosum", "Philodendron_gloriosum_life_cycl", "herb", 5),
-    ("Anthurium regale", "Anthurium_regale_life_stages", "herb", 5),
-    ("urn bromeliad", "Aechmea_fasciata_life_cycle_chart", "herb", 5),
-    ("giant arum", "Giant_arum_life_stages", "herb", 5),
-    # Understory: small plants for the forest floor (props), never neighbours of the simulation.
-    ("pitcher plant", "Pitcher_plant_life_stages", "understory", 5),
-    ("Nepenthes ampullaria", "Nepenthes_ampullaria_life_stages", "understory", 5),
-    ("moon orchid", "Phalaenopsis_amabilis_life_stage", "understory", 5),
-    ("sundew", "Drosera_adelae_life_stages", "understory", 5),
-    ("tree fern", "Fern_life_cycle_chart_93c1ceb2", "understory", 5),
-    ("scarlet star", "Botanical_life-cycle_chart_of_Gu", "understory", 5),
-    ("flaming sword", "Botanical_life-cycle_chart_of_Vr", "understory", 5),
-    ("vanilla", "Vanilla_orchid_life_stages", "understory", 5),
+    ("Hevea_brasiliensis", "rubber tree", "tree", "life", 4),
+    ("Bertholletia_excelsa", "Brazil nut", "tree", "life", 4),
+    ("Couroupita_guianensis", "cannonball tree", "tree", "life", 5),
+    ("Mangifera_indica", "mango", "tree", "life", 4),
+    ("Spondias_mombin", "hog plum", "tree", "life", 4),
+    ("Macaranga_gigantea", "giant mahang", "tree", "life", 4),
+    ("Cariniana_legalis", "jequitiba-rosa", "tree", "life", 5),
+    ("Lecythis_pisonis", "monkey pot", "tree", "life", 5),
+    ("Manihot_glaziovii", "Ceara rubber", "tree", "life", 5),
+    ("Hura_crepitans", "sandbox tree", "tree", "life", 5),
+    ("Anacardium_occidentale", "cashew", "tree", "life", 5),
+    ("Annona_muricata", "soursop", "tree", "life", 5),
+    ("Annona_squamosa", "sugar apple", "tree", "life", 5),
+    ("Annona_reticulata", "custard apple", "tree", "life", 5),
+    ("Cananga_odorata", "ylang-ylang", "tree", "life", 5),
+    ("Socratea_exorrhiza", "walking palm", "palm", "life", 5),
+    ("Euterpe_oleracea", "acai palm", "palm", "life", 5),
+    ("Licuala_grandis", "ruffled fan palm", "palm", "life", 5),
+    ("Roystonea_regia", "royal palm", "palm", "life", 5),
+    ("Mauritia_flexuosa", "moriche palm", "palm", "life", 5),
+    ("Coffea_arabica", "coffee", "shrub", "life", 5),
+    ("Cinchona_officinalis", "quina", "shrub", "life", 5),
+    ("Gardenia_taitensis", "tiare", "shrub", "life", 5),
+    ("Warszewiczia_coccinea", "wild poinsettia", "shrub", "life", 5),
+    ("Alocasia_macrorrhizos", "giant taro", "herb", "life", 5),
+    ("Alocasia_amazonica", "Amazonian elephant ear", "herb", "life", 5),
+    ("Alocasia_zebrina", "zebra alocasia", "herb", "life", 5),
+    ("Alocasia_cuprea", "mirror plant", "herb", "life", 5),
+    ("Alocasia_reginula", "black velvet", "herb", "life", 5),
+    ("Alocasia_baginda", "dragon scale", "herb", "life", 5),
+    ("Alocasia_sanderiana", "kris plant", "herb", "life", 5),
+    ("Caladium_bicolor", "caladium", "herb", "life", 5),
+    ("Calathea_makoyana", "peacock plant", "herb", "life", 5),
+    ("Calathea_orbifolia", "round-leaf calathea", "herb", "life", 5),
+    ("Calathea_zebrina", "zebra plant", "herb", "life", 5),
+    ("Goeppertia_insignis", "rattlesnake plant", "herb", "life", 5),
+    ("Maranta_leuconeura", "prayer plant", "herb", "life", 5),
+    ("Monstera_deliciosa", "monstera", "herb", "life", 5),
+    ("Philodendron_gloriosum", "velvet philodendron", "herb", "life", 5),
+    ("Philodendron_verrucosum", "warty philodendron", "herb", "life", 5),
+    ("Anthurium_regale", "royal anthurium", "herb", "life", 5),
+    ("Aechmea_fasciata", "urn plant", "herb", "life", 5),
+    ("Amorphophallus_titanum", "titan arum", "herb", "life", 5),
+    ("Amorphophallus_gigas", "giant arum", "herb", "life", 5),
+    ("Nepenthes_bicalcarata", "fanged pitcher plant", "understory", "life", 5),
+    ("Nepenthes_ampullaria", "flask pitcher plant", "understory", "life", 5),
+    ("Phalaenopsis_amabilis", "moon orchid", "understory", "life", 5),
+    ("Cattleya_labiata", "crimson cattleya", "understory", "life", 5),
+    ("Vanda_coerulea", "blue vanda", "understory", "life", 5),
+    ("Oncidium_varicosum", "dancing lady orchid", "understory", "life", 5),
+    ("Paphiopedilum_sanderianum", "slipper orchid", "understory", "life", 5),
+    ("Vanilla_planifolia", "vanilla", "understory", "life", 5),
+    ("Drosera_adelae", "lance-leaved sundew", "understory", "life", 5),
+    ("Drosera_burmannii", "tropical sundew", "understory", "life", 5),
+    ("Pteris_ensiformis", "sword brake fern", "understory", "life", 5),
+    ("Nephrolepis_exaltata", "Boston fern", "understory", "life", 5),
+    ("Asplenium_nidus", "bird's nest fern", "understory", "life", 5),
+    ("Adiantum_tenerum", "maidenhair fern", "understory", "life", 5),
+    ("Guzmania_lingulata", "scarlet star", "understory", "life", 5),
+    ("Vriesea_splendens", "flaming sword", "understory", "life", 5),
+    ("Neoregelia_carolinae", "blushing bromeliad", "understory", "life", 5),
+    ("Tillandsia_cyanea", "pink quill", "understory", "life", 5),
+    ("Rafflesia_arnoldii", "corpse lily", "understory", "life_p2", 5),
+    ("Rhizanthes_lowii", "Rhizanthes", "understory", "life", 5),
 ]
+# Left out until the card is reshot: Dracontomelon_dao (lettering over the juvenile and mature stages); Anthurium_crystallinum (stages broken into pieces, two plants in one cell); Platycerium_bifurcatum (stage captions sit inside the cut-outs); Sapria_himalayana (bud and open flower side by side in one stage); Balanophora_fungosa (no plant in the first stage).
+# No life-stage card that cuts: Alocasia_zebrina, Maranta_leuconeura, Guzmania_lingulata, Tillandsia_cyanea
+# (the stages run together). Lianas wait for a climbing growth form.
 
 
 # Stages to use instead of the last four, where one does not cut cleanly (the giant mahang's
 # pole stage has a near-white stem that reads as paper, so its sapling stands in for it).
-USE = {"giant mahang": [0, 1, 1, 3], "moon orchid": [0, 1, 2, 2]}
+# Index into the last four plants found. A first stage that is only seeds or soil, a stage with a
+# caption, or a faded stage is replaced by its neighbour.
+USE = {
+    "Macaranga_gigantea": [0, 1, 1, 3],
+    "Phalaenopsis_amabilis": [0, 1, 2, 2],
+    "Aechmea_fasciata": [1, 1, 2, 2],
+    "Anthurium_regale": [1, 1, 2, 3],
+    "Alocasia_reginula": [1, 1, 2, 3],
+    "Amorphophallus_titanum": [1, 1, 2, 3],
+    "Calathea_makoyana": [0, 1, 2, 2],
+    "Calathea_orbifolia": [1, 1, 2, 3],
+    "Cananga_odorata": [1, 1, 2, 3],
+    "Drosera_adelae": [0, 1, 1, 3],
+    "Euterpe_oleracea": [0, 1, 1, 3],
+}
 
 
-def card(piece):
-    for n in sorted(os.listdir(CARDS)):
-        if piece in n:
-            return Image.open(os.path.join(CARDS, n)).convert("RGB")
-    sys.exit(f"card not found: {piece}")
+def card(binomial, kind):
+    path = os.path.join(CARDS, f"{binomial}_{kind}.jpg")
+    if not os.path.exists(path):
+        sys.exit(f"card not found: {path}")
+    return Image.open(path).convert("RGB")
 
 
 def mask_of(a):
@@ -167,8 +219,8 @@ def cut(im, box):
 def main():
     os.makedirs(OUT, exist_ok=True)
     rows = []
-    for k, (name, piece, form, expect) in enumerate(SPECIES):
-        im = card(piece)
+    for k, (name, common, form, kind, expect) in enumerate(SPECIES):
+        im = card(name, kind)
         boxes = stages(im, expect)
         if len(boxes) < 4:
             print(f"SKIPPED {name}: found {len(boxes)} plants on the card, need 4")
@@ -186,22 +238,41 @@ def main():
             # Standing on the cell's bottom edge, centred.
             strip.alpha_composite(c, (s * CELL + (CELL - c.size[0]) // 2, CELL - c.size[1]))
             fills.append((c.size[0] / CELL, c.size[1] / CELL))
-        fname = f"{len(rows):02}.png"
-        strip.save(os.path.join(OUT, fname), optimize=True)
-        rows.append((name, form, fname, fills))
+        fname = f"{name}.png"
+        # A 256-colour palette (alpha kept) looks the same on these painted cut-outs at a quarter of
+        # the size: the strips are built into the game.
+        strip.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG).save(os.path.join(OUT, fname), optimize=True)
+        rows.append((name, common, form, fname, fills))
         if found != expect:
             print(f"WARNING {name}: expected {expect} plants on the card, found {found}")
-        print(f"{name:16} {found} stages found, kept 4:", " ".join(f"{w:.2f}x{h:.2f}" for w, h in fills))
+        print(f"{name:28} {found} stages found, kept 4:", " ".join(f"{w:.2f}x{h:.2f}" for w, h in fills))
+    # Strips of species no longer in the table go.
+    keep = {r[3] for r in rows}
+    for n in os.listdir(OUT):
+        if n.endswith(".png") and n not in keep:
+            os.remove(os.path.join(OUT, n))
     with open(TABLE, "w", newline="\r\n") as f:
         f.write("//! Generated by tools/make_paper.py from Franz's life-stage cards; do not edit by hand.\n")
-        f.write("//! Each species: its name, growth form, the strip of four stage cut-outs (seedling, sapling,\n")
-        f.write("//! juvenile, mature), and per stage the share of its square cell the cut-out fills (w, h).\n\n")
-        f.write("use super::paper::{PaperCard, PaperForm};\n\n")
+        f.write("//! One strip per species in src/sim/flora.rs (same order): four stage cut-outs (seedling,\n")
+        f.write("//! sapling, juvenile, mature), and per stage the share of its square cell the cut-out fills (w, h).\n\n")
+        f.write("use super::paper::PaperCard;\n\n")
         f.write("pub const CARDS: &[PaperCard] = &[\n")
-        for name, form, fname, fills in rows:
+        for name, common, form, fname, fills in rows:
             fl = ", ".join(f"({w:.3f}, {h:.3f})" for w, h in fills)
-            f.write(f'    PaperCard {{ name: "{name}", form: PaperForm::{form.capitalize()}, strip: include_bytes!("../../assets/paper/{fname}"), fill: [{fl}] }},\n')
+            f.write(f'    PaperCard {{ strip: include_bytes!("../../assets/paper/{fname}"), fill: [{fl}] }},\n')
         f.write("];\n")
+    with open(FLORA, "w", newline="\r\n") as f:
+        f.write("//! Generated by tools/make_paper.py from Franz's life-stage cards; do not edit by hand.\n")
+        f.write("//! The real species the game can draw, by binomial: their common name and growth form.\n")
+        f.write("//! src/game/paper_cards.rs holds their paper cut-outs in the same order.\n\n")
+        f.write("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n")
+        f.write("pub enum FloraForm {\n    Tree,\n    Palm,\n    Shrub,\n    Herb,\n    /// Scenery on the forest floor, never a neighbour of the simulation.\n    Understory,\n}\n\n")
+        f.write("pub struct Flora {\n    /// The species' only identifier, e.g. \"Hura crepitans\".\n    pub binomial: &'static str,\n    pub common: &'static str,\n    pub form: FloraForm,\n}\n\n")
+        f.write("pub const FLORA: &[Flora] = &[\n")
+        for name, common, form, fname, fills in rows:
+            f.write(f'    Flora {{ binomial: "{name.replace("_", " ")}", common: "{common}", form: FloraForm::{form.capitalize()} }},\n')
+        f.write("];\n")
+    print("wrote", FLORA)
     print("wrote", TABLE)
 
 

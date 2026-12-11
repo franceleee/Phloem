@@ -6,7 +6,6 @@
 use super::widgets::*;
 use super::{Phase, Sim};
 use crate::sim::moniker;
-use crate::sim::rival::species_name;
 use crate::sim::World;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -72,7 +71,7 @@ fn lines(w: &World) -> Vec<Line> {
         for row in rows {
             let Some(r) = w.rivals.iter().find(|r| r.id == row.id) else { continue };
             let m = moniker::of(&r.dna);
-            let text = format!("{}, {}\n{}: {:.0}% {what}, {}", species_name(&r.dna), r.form_name(), m.name, (row.now * 100.0).round(), row.trend.word());
+            let text = format!("{} ({})\n{}: {:.0}% {what}, {}", w.species_title(r), r.form_name(), m.name, (row.now * 100.0).round(), row.trend.word());
             let tip = format!("{}\n{}\nAveraged over the last week; the trend compares it with the last month.", m.name, m.about);
             out.push(Line { text, head: false, tip });
         }
@@ -103,7 +102,7 @@ fn fungus_lines(w: &World) -> Vec<Line> {
     if let Some(r) = f.suitor.and_then(|id| w.rivals.iter().find(|r| r.id == id && r.alive)) {
         let m = moniker::of(&r.dna);
         let deal = if t.suitor_paid > 0.0 { format!("{:.0} mg sugar, {:.0} mg nitrogen", t.suitor_paid * 1000.0, t.suitor_got * 1000.0) } else { "courts the network too".to_string() };
-        let text = format!("{}, {}\n{}: {deal}", species_name(&r.dna), r.form_name(), m.name);
+        let text = format!("{} ({})\n{}: {deal}", w.species_title(r), r.form_name(), m.name);
         let tip = format!("{}\n{}\nIt feeds your fungus sugar too (today's sugar paid and nitrogen got): when you both want more than the network gathers, the better payer gets the bigger share.", m.name, m.about);
         out.push(Line { text, head: false, tip });
     }
