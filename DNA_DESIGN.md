@@ -1,6 +1,6 @@
 # Phloem: DNA design
 
-Status: draft for Franz to mark up (2026-12-11, [Claude]). Nothing here is built yet. Offspring (seeds and runners) will be built on top of it.
+Status: design (2026-12-11, [Claude]); Franz's answers are in section 11. Nothing here is built yet. Offspring (seeds and runners) will be built on top of it.
 
 ## 1. The idea in one paragraph
 
@@ -91,13 +91,13 @@ Examples from the species list: *Hura crepitans* exploding pods; *Mangifera indi
 
 - Each value has an acclimation, a small shift added to the DNA value. Expression = DNA value + acclimation, clamped inside the species range.
 - The acclimation is capped (draft: plus or minus 15% of the value's range): a plant can harden, it cannot turn into a different plant.
-- What moves it is listed per value ("acclimates with"). It moves slowly (draft: a full shift takes a season or two of the same conditions) and fades slowly back toward zero when the conditions stop (draft: half of it gone in about a year).
+- What moves it is listed per value ("acclimates with"). It moves slowly: a full shift takes years of the same conditions (Franz), and it fades slowly back toward zero when the conditions stop (draft: half of it gone in about two years).
 - Player choices count. Steering the roots out again and again raises foraging reach; running the Reserve setting low through a hard rest that went fine lowers the reserve margin. So the plant's expression comes to reflect both its surroundings and how it was played.
 - The DNA itself does not change in a life. That is real: plants harden and acclimate, they do not rewrite their genes.
 
 ## 7. How choices build up over generations
 
-- **Seeds:** the child's DNA mixes the mother and a father of the same species (pollen from a plant within reach, by the pollination way). With no partner, a self-pollinating species uses its own pollen; others set no seed. Each value then gets a small mutation (draft: about 3% of its range), clamped to the species range. Ways of living never mutate.
+- **Seeds:** one copy of each gene (Franz; two copies as in real plants may come later). The child's DNA mixes the mother and a father of the same species (pollen from a plant within reach, by the pollination way). With no partner, a self-pollinating species uses its own pollen; others set no seed. Each value then gets a small mutation (draft: about 3% of its range), clamped to the species range. Ways of living never mutate.
 - **Carried over from the mother:** a seed starts with a share of the mother's acclimation (draft: a quarter), fading over its first year. Real plants do this: a mother that went through drought makes seeds that cope better with drought.
 - **Runners:** the same DNA as the parent, and the parent's acclimation in full at the moment it roots (it grew from the parent's own tissue). From then on it acclimates on its own.
 - **Selection:** nothing extra. The offspring that live and reproduce pass their values on; the others do not. A lineage drifts toward what worked where it grew and under how it was played.
@@ -115,23 +115,24 @@ Examples from the species list: *Hura crepitans* exploding pods; *Mangifera indi
 
 ## 9. What the player sees
 
-- Seed screen: the tendencies, as now, grouped, in plant words.
-- Plant panel: a DNA section with one bar per value: the DNA setting, and an arrow for how far acclimation has moved it. The tooltip says the payoff and the cost in one line each.
-- Log: short lines when acclimation crosses a step ("Your roots have taken to reaching far: they find more, and spend a little ahead of the stores."), at most one a month.
-- Lineage: offspring show their bars next to the parent's, so the drift is visible.
+Hidden (Franz): no bars, no numbers. As in the real world, the player comes to feel the values over the years from how the plant behaves.
+- Seed screen: the tendencies, as now, in plant words.
+- Behaviour shows it: the roots reach a little further than asked, the stores come out of the dry season a little lower, the stomata close a little earlier. The existing panels (stores, water, roots) already show these results.
+- Log: rare lines that describe what the plant did, never the value ("Your roots went further than the soil strictly needed this year."), at most a few a year.
+- Lineage: offspring are told apart by how they grow and fare, not by a readout.
 
 ## 10. Order of work
 
 1. Gene table and read-by-name; move today's reads over. No change in play (tests prove it).
-2. Acclimation layer with the first three values that have a clear payoff and cost: foraging reach, reserve margin, water caution. Plant panel bars.
+2. Acclimation layer with the first three values that have a clear payoff and cost: foraging reach, reserve margin, water caution.
 3. Species table with the ways of living and five or six species, one per way.
 4. Offspring: seeds and runners, using sections 5 and 7. Lineage ledger.
 5. The remaining values one at a time, each with its two tests.
 
-## 11. Open questions for Franz
+## 11. Decisions (Franz, 2026-12-11)
 
-1. **Two copies of each gene (as in real plants) or one?** Two copies let a hidden trait skip a generation and come back; one copy that averages both parents is simpler to read. Draft: one copy.
-2. **First species:** draft *Hura crepitans*, *Mangifera indica*, *Bertholletia excelsa*, *Cinchona officinalis*, *Mauritia flexuosa*, *Nephrolepis exaltata*.
-3. **How fast acclimation shows:** within a season, or only over years? Draft: a season or two.
-4. **Are the values shown as bars,** or kept hidden behind the tendencies?
-5. **VISION.md section 11** still says your plant has no species name. It needs updating to species-bound play (decided 2026-12-10).
+1. **One copy of each gene** to start; two copies may come later.
+2. **First species:** *Hura crepitans*, *Mangifera indica*, *Bertholletia excelsa*, *Cinchona officinalis*, *Mauritia flexuosa*, *Nephrolepis exaltata*.
+3. **Acclimation shows over years,** not within a season.
+4. **Hidden:** no bars or numbers; the player feels the values over time from how the plant behaves (section 9).
+5. Open: **VISION.md section 11** still says your plant has no species name, which contradicts species-bound play (decided 2026-12-10).
