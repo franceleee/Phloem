@@ -115,6 +115,9 @@ pub struct World {
     /// Neighbourhood ledger and its trends.
     #[serde(default)]
     pub pressure: Vec<Pressure>,
+    /// The fungal network that meets the player's roots in the first year, and the trade with it.
+    #[serde(default)]
+    pub fungus: super::fungus::Fungus,
 }
 
 /// How hard one neighbour has pressed on your plant lately: running averages of the shade it
@@ -273,6 +276,7 @@ impl World {
             canopy_war_announced: false,
             season_stats: SeasonStats::default(),
             pressure: Vec::new(),
+            fungus: Default::default(),
         };
         w.populate();
         w.player.season_rest = biome.params().climate.rest;
@@ -476,6 +480,7 @@ impl World {
         self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
         self.allelopathy_step(rest);
         self.explore_step();
+        self.fungus_step(rest);
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }

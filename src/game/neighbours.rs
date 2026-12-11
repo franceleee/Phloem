@@ -1,6 +1,7 @@
 //! The Neighbourhood ledger: a panel at the bottom right (Neighbours button there) listing the
 //! neighbours that shade your plant most and those that take most of your soil water, each
-//! with its moniker and whether its pressure is rising, steady or falling.
+//! with its moniker and whether its pressure is rising, steady or falling, and the trade with
+//! the fungal network and the neighbour courting it.
 
 use super::widgets::*;
 use super::{Phase, Sim};
@@ -76,6 +77,36 @@ fn lines(w: &World) -> Vec<Line> {
             out.push(Line { text, head: false, tip });
         }
     }
+    out.extend(fungus_lines(w));
+    out
+}
+
+/// The fungus section: what you pay and get today, and who courts the network.
+fn fungus_lines(w: &World) -> Vec<Line> {
+    let f = &w.fungus;
+    let tip = super::guide_text::tip("fungus");
+    let mut out = vec![Line { text: "Your fungus".to_string(), head: true, tip: String::new() }];
+    if !f.met() {
+        out.push(Line { text: "No fungal network has reached your roots yet.".to_string(), head: false, tip });
+        return out;
+    }
+    let t = f.today;
+    let resting = w.climate.rest() != crate::sim::biome::Rest::None;
+    let text = if resting {
+        "Resting: no trade until growth resumes.".to_string()
+    } else if t.paid > 0.0 {
+        format!("You: {:.0} mg sugar a day for {:.0} mg nitrogen", t.paid * 1000.0, t.got * 1000.0)
+    } else {
+        "Fungus is at 0%: you trade nothing with it.".to_string()
+    };
+    out.push(Line { text, head: false, tip });
+    if let Some(r) = f.suitor.and_then(|id| w.rivals.iter().find(|r| r.id == id && r.alive)) {
+        let m = moniker::of(&r.dna);
+        let deal = if t.suitor_paid > 0.0 { format!("{:.0} mg sugar, {:.0} mg nitrogen", t.suitor_paid * 1000.0, t.suitor_got * 1000.0) } else { "courts the network too".to_string() };
+        let text = format!("{}, {}\n{}: {deal}", species_name(&r.dna), r.form_name(), m.name);
+        let tip = format!("{}\n{}\nIt feeds your fungus sugar too (today's sugar paid and nitrogen got): when you both want more than the network gathers, the better payer gets the bigger share.", m.name, m.about);
+        out.push(Line { text, head: false, tip });
+    }
     out
 }
 
@@ -105,7 +136,7 @@ fn ledger_panel(mut commands: Commands, sim: Res<Sim>, phase: Res<Phase>, mut le
     commands
         .spawn((
             panel_node(Node {
-                width: px(370),
+                width: px(400),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(10)),
                 row_gap: px(4),

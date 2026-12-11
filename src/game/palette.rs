@@ -160,6 +160,8 @@ pub const ALOCASIA_COPPER: Color = Color::srgb(0.52, 0.27, 0.26);
 pub const PETIOLE_PURPLE: Color = Color::srgb(0.42, 0.28, 0.30);
 pub const TERMITE: Color = Color::srgb(0.62, 0.40, 0.28);
 pub const TOXIN: Color = Color::srgb(0.62, 0.36, 0.74);
+/// The fungal network's ring on the ground: pale hyphae.
+pub const FUNGUS: Color = Color::srgb(0.93, 0.89, 0.78);
 /// Old bark furred with moss (a little, a lot) and a nitrogen-starved, pale crown.
 pub const BARK_MOSSY: Color = Color::srgb(0.38, 0.40, 0.28);
 pub const BARK_MOSSY_THICK: Color = Color::srgb(0.30, 0.42, 0.24);

@@ -10,6 +10,7 @@ pub mod climate;
 pub mod dna;
 pub mod events;
 pub mod explore;
+pub mod fungus;
 pub mod light;
 pub mod moniker;
 pub mod physiology;

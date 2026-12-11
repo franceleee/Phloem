@@ -1,0 +1,381 @@
+//! The fungus contract: early in the first year one fungal network reaches the player's roots.
+//! It offers nitrogen, and a feel for the soil its threads run through, in return for sugar
+//! (the Fungus setting). One neighbour courts the same network: the fungus has only so much
+//! nitrogen a day, and it shares it by who pays more. A preview of the later diplomacy.
+
+use super::biome::Rest;
+use super::moniker;
+use super::rival::species_name;
+use super::soil::LAYERS;
+use super::world::World;
+
+/// The network's edge starts this far out from its centre, m.
+const START_RADIUS: f32 = 1.0;
+/// Daily growth of the network's edge, m.
+const GROWTH: f32 = 0.015;
+/// It grows no wider than this, m.
+const MAX_RADIUS: f32 = 3.5;
+/// Its centre lies this far from the stem (plus up to SPREAD more), m.
+const DISTANCE: f32 = 3.0;
+const SPREAD: f32 = 1.0;
+/// Sugar per day, per gram of fine root, at full Fungus (a small plant's limit).
+pub const TRADE_COST_PER_ROOT: f32 = 0.05;
+/// Nitrogen the fungus gives for each gram of sugar while it has enough, g N per g C.
+pub const N_PER_SUGAR: f32 = 0.3;
+/// The most nitrogen the network gathers in a day: a base and more per metre of its radius.
+const CAP_BASE: f32 = 0.004;
+const CAP_PER_M: f32 = 0.003;
+/// Share of the mineral nitrogen in its soil the network can gather in a day.
+const SOIL_TAKE: f32 = 0.01;
+/// What a courting neighbour pays a day, g C: a base and more for a roots-first plant.
+const SUITOR_PAY: f32 = 0.01;
+const SUITOR_PAY_ROOTS: f32 = 0.02;
+/// Days between two summaries of the trade in the log.
+const SUMMARY_DAYS: u32 = 30;
+
+/// The fungal network near the player's plant and the deal with it.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Fungus {
+    /// Whether the network has been laid out (false: a new game, or a save from before fungi).
+    pub placed: bool,
+    pub x: f32,
+    pub z: f32,
+    /// How far its threads reach from its centre, m.
+    pub radius: f32,
+    /// The day it reached the player's roots.
+    pub met_day: Option<u32>,
+    /// The neighbour courting it (rival id).
+    pub suitor: Option<u32>,
+    /// The network has shown the player soil beyond the roots (noted once).
+    pub sensed_noted: bool,
+    /// Running totals since the last summary in the log.
+    pub tally: Trade,
+    /// Today's trade (not saved; set every day).
+    #[serde(skip)]
+    pub today: Trade,
+}
+
+/// Sugar paid and nitrogen given, for the player and the courting neighbour, g.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Trade {
+    pub paid: f32,
+    pub got: f32,
+    pub suitor_paid: f32,
+    pub suitor_got: f32,
+}
+
+impl Fungus {
+    pub fn met(&self) -> bool {
+        self.met_day.is_some()
+    }
+
+    /// Whether a point (x, z) lies inside the network.
+    pub fn covers(&self, x: f32, z: f32) -> bool {
+        (x - self.x).powi(2) + (z - self.z).powi(2) <= self.radius * self.radius
+    }
+
+    /// The most nitrogen the network gathers in a day, g.
+    pub fn capacity(&self) -> f32 {
+        CAP_BASE + CAP_PER_M * self.radius
+    }
+}
+
+/// A number 0..1 from a seed and a salt.
+fn hash01(seed: u64, salt: u64) -> f32 {
+    let mut h = seed ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    h ^= h >> 33;
+    (h >> 40) as f32 / (1u64 << 24) as f32
+}
+
+impl World {
+    /// One day of the fungal network: it grows toward the plant, meets the roots, and trades
+    /// sugar for nitrogen with the player and its suitor. No trade while the plant rests.
+    pub fn fungus_step(&mut self, rest: Rest) {
+        self.fungus.today = Trade::default();
+        if !self.player.alive {
+            return;
+        }
+        if !self.fungus.placed {
+            self.place_fungus();
+        }
+        let f = &mut self.fungus;
+        f.radius = (f.radius + GROWTH).min(MAX_RADIUS);
+        let o = self.player.origin;
+        if !f.met() {
+            let d = ((f.x - o.x).powi(2) + (f.z - o.z).powi(2)).sqrt();
+            if d > f.radius + self.player.root_radius() {
+                return;
+            }
+            f.met_day = Some(self.climate.day);
+            f.tally = Trade::default();
+            let reach = d + f.radius;
+            self.version += 1;
+            self.log(format!(
+                "A fungal network has reached your roots. Its threads run through the soil up to {reach:.1} m from your stem. It offers nitrogen, and a feel for the soil it runs through, for sugar: raise Fungus to trade."
+            ));
+            self.pick_suitor(true);
+            return;
+        }
+        // The suitor may die; another neighbour may take its place.
+        let suitor_alive = self.fungus.suitor.is_some_and(|id| self.rivals.iter().any(|r| r.id == id && r.alive));
+        if !suitor_alive && (self.fungus.suitor.is_some() || self.climate.day % 10 == 0) {
+            self.fungus.suitor = None;
+            self.pick_suitor(false);
+        }
+        if rest != Rest::None {
+            return;
+        }
+
+        // What each side pays today.
+        let p = &mut self.player;
+        let want = p.trade.clamp(0.0, 1.0);
+        // At full, the roots offer what buys all the network gathers, or less for a small plant.
+        let offer = (self.fungus.capacity() / N_PER_SUGAR).min(p.root_mass * TRADE_COST_PER_ROOT);
+        let cost = want * offer;
+        let afford = if cost > 1e-9 { (p.root_sugar.max(0.0) * 0.5 / cost).min(1.0) } else { 0.0 };
+        let paid = cost * afford;
+        let suitor = self.fungus.suitor.and_then(|id| self.rivals.iter().position(|r| r.id == id && r.alive));
+        let suitor_paid = suitor.map_or(0.0, |k| {
+            let r = &self.rivals[k];
+            let pay = SUITOR_PAY + SUITOR_PAY_ROOTS * r.dna.gene(7);
+            if r.reserve > pay * 5.0 { pay } else { 0.0 }
+        });
+        if paid + suitor_paid <= 1e-9 {
+            return;
+        }
+
+        // What the network can give: its own limit, and what its soil holds.
+        let soil = &self.soil;
+        let area = soil.cell * soil.cell;
+        let mut cells = Vec::new();
+        let mut held = 0.0;
+        for cz in 0..soil.nz {
+            for cx in 0..soil.nx {
+                let (x, z) = soil.cell_centre(cx, cz);
+                let i = soil.idx(cx, cz);
+                if self.fungus.covers(x, z) && !soil.rock[i] {
+                    cells.push(i);
+                    held += soil.nitrogen[i][0] + soil.nitrogen[i][1];
+                }
+            }
+        }
+        let have = self.fungus.capacity().min(held * area * SOIL_TAKE);
+        let (want_p, want_s) = (paid * N_PER_SUGAR, suitor_paid * N_PER_SUGAR);
+        // Short of nitrogen, it shares by payment: the better payer gets the bigger share.
+        let scale = if want_p + want_s > have { have / (want_p + want_s) } else { 1.0 };
+        let (got, suitor_got) = (want_p * scale, want_s * scale);
+        let taken = got + suitor_got;
+        if held > 0.0 {
+            let frac = (taken / (held * area)).min(1.0);
+            for &i in &cells {
+                for l in 0..2.min(LAYERS) {
+                    self.soil.nitrogen[i][l] *= 1.0 - frac;
+                }
+            }
+        }
+
+        let p = &mut self.player;
+        p.root_sugar -= paid;
+        p.report.respiration += paid;
+        p.n_pool += got;
+        if let Some(k) = suitor {
+            let r = &mut self.rivals[k];
+            r.reserve -= suitor_paid;
+            r.n_pool += suitor_got;
+        }
+        let today = Trade { paid, got, suitor_paid, suitor_got };
+        self.fungus.today = today;
+        let t = &mut self.fungus.tally;
+        t.paid += paid;
+        t.got += got;
+        t.suitor_paid += suitor_paid;
+        t.suitor_got += suitor_got;
+
+        // While you trade, the threads tell you about the soil they run through.
+        if paid > 0.0 {
+            self.sense_through_fungus();
+        }
+        let day = self.climate.day;
+        let met = self.fungus.met_day.unwrap_or(day);
+        if day > met && (day - met) % SUMMARY_DAYS == 0 {
+            let t = std::mem::take(&mut self.fungus.tally);
+            if t.paid > 0.0 {
+                let text = self.trade_summary(&t);
+                self.log(text);
+            }
+        }
+    }
+
+    /// Lay the network out: a few metres from the stem, in a direction set by the world's seed.
+    fn place_fungus(&mut self) {
+        let o = self.player.origin;
+        let angle = hash01(self.seed, 11) * std::f32::consts::TAU;
+        let d = DISTANCE + SPREAD * hash01(self.seed, 12);
+        let half = self.soil.nx as f32 * self.soil.cell * 0.5 - 1.0;
+        let f = &mut self.fungus;
+        f.x = (o.x + d * angle.cos()).clamp(-half, half);
+        f.z = (o.z + d * angle.sin()).clamp(-half, half);
+        f.radius = START_RADIUS;
+        f.placed = true;
+    }
+
+    /// The neighbour whose roots come closest to the network courts it, if any comes near.
+    fn pick_suitor(&mut self, first: bool) {
+        let f = &self.fungus;
+        let best = self
+            .rivals
+            .iter()
+            .filter(|r| r.alive)
+            .map(|r| (r, ((r.x - f.x).powi(2) + (r.z - f.z).powi(2)).sqrt() - r.root_reach().0))
+            .filter(|(_, gap)| *gap <= f.radius + 1.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((r, _)) = best else { return };
+        let (id, name, form, m) = (r.id, species_name(&r.dna), r.form_name(), moniker::of(&r.dna).name);
+        self.fungus.suitor = Some(id);
+        let text = if first {
+            format!("A {name} {form} nearby, a {m}, already feeds the same network sugar. The fungus has only so much nitrogen a day and shares it by who pays more.")
+        } else {
+            format!("A {name} {form}, a {m}, now courts your fungus, feeding it sugar for a share of its nitrogen.")
+        };
+        self.log(text);
+    }
+
+    /// Mark the soil inside the network as explored; say so the first time.
+    fn sense_through_fungus(&mut self) {
+        if self.explored.is_empty() {
+            return;
+        }
+        let mut new = 0;
+        for cz in 0..self.soil.nz {
+            for cx in 0..self.soil.nx {
+                let i = self.soil.idx(cx, cz);
+                let (x, z) = self.soil.cell_centre(cx, cz);
+                if !self.explored[i] && self.fungus.covers(x, z) {
+                    self.explored[i] = true;
+                    new += 1;
+                }
+            }
+        }
+        if new > 0 {
+            self.version += 1;
+            if !self.fungus.sensed_noted {
+                self.fungus.sensed_noted = true;
+                self.log("Through the fungus's threads you sense soil well beyond your roots: the Water and Nitrogen maps show it.".to_string());
+            }
+        }
+    }
+
+    /// One line on the trade since the last summary.
+    fn trade_summary(&self, t: &Trade) -> String {
+        let mut s = format!("Fungus, the last month: you paid {:.0} mg of sugar for {:.0} mg of nitrogen", t.paid * 1000.0, t.got * 1000.0);
+        if let Some(r) = self.fungus.suitor.and_then(|id| self.rivals.iter().find(|r| r.id == id)) {
+            if t.suitor_paid > 0.0 {
+                s += &format!("; the {} {} paid {:.0} mg and got {:.0} mg", species_name(&r.dna), r.form_name(), t.suitor_paid * 1000.0, t.suitor_got * 1000.0);
+            }
+        }
+        s.push('.');
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::biome::Biome;
+    use super::*;
+
+    /// Days until the network meets the roots in a fresh world.
+    fn meeting_day(seed: u64, biome: Biome) -> Option<u32> {
+        let mut w = World::new_in(seed, biome);
+        for _ in 0..365 {
+            w.step_day();
+            if let Some(d) = w.fungus.met_day {
+                return Some(d);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn the_network_meets_the_roots_in_the_first_year() {
+        for (seed, biome) in [(3, Biome::Woodland), (17, Biome::Woodland), (7, Biome::Rainforest), (29, Biome::Rainforest)] {
+            let d = meeting_day(seed, biome).unwrap_or_else(|| panic!("seed {seed}: no fungus in year 1"));
+            assert!((30..300).contains(&d), "seed {seed}: met on day {d}");
+        }
+    }
+
+    #[test]
+    fn trading_pays_sugar_for_nitrogen_and_shows_the_soil() {
+        let mut w = World::new(21);
+        while !w.fungus.met() {
+            w.step_day();
+            assert!(w.climate.day < 365);
+        }
+        w.fungus.suitor = None;
+        w.player.root_sugar = 5.0;
+        w.player.root_mass = 1.0;
+        // Off: nothing changes hands.
+        w.player.trade = 0.0;
+        let (sugar, n) = (w.player.root_sugar, w.player.n_pool);
+        w.fungus_step(Rest::None);
+        assert_eq!((w.player.root_sugar, w.player.n_pool), (sugar, n));
+        // On: sugar goes, nitrogen comes, and soil beyond the roots is known.
+        let known = w.explored_share();
+        w.player.trade = 1.0;
+        w.fungus_step(Rest::None);
+        let t = w.fungus.today;
+        assert!(t.paid > 0.03 && t.got > 0.0, "{t:?}");
+        assert!((w.player.root_sugar - (sugar - t.paid)).abs() < 1e-5);
+        assert!((w.player.n_pool - (n + t.got)).abs() < 1e-6);
+        assert!(w.explored_share() > known, "the network shows soil");
+        // Nothing while resting.
+        let s = w.player.root_sugar;
+        w.fungus_step(Rest::Cold);
+        assert_eq!(w.player.root_sugar, s);
+        assert_eq!(w.fungus.today, Trade::default());
+    }
+
+    #[test]
+    fn a_suitor_takes_a_share_by_what_it_pays() {
+        let mut w = World::new(21);
+        while !w.fungus.met() {
+            w.step_day();
+        }
+        let k = w.rivals.iter().position(|r| r.alive).unwrap();
+        let id = w.rivals[k].id;
+        w.rivals[k].reserve = 100.0;
+        w.fungus.suitor = Some(id);
+        w.fungus.radius = 1.0;
+        w.player.root_sugar = 50.0;
+        // A big plant paying a lot leaves the suitor a small share; a small one a big share.
+        let mut share = Vec::new();
+        for roots in [10.0, 0.05] {
+            w.player.root_mass = roots;
+            w.player.trade = 1.0;
+            let rn = w.rivals[k].n_pool;
+            w.fungus_step(Rest::None);
+            let t = w.fungus.today;
+            assert!(t.suitor_paid > 0.0 && t.suitor_got > 0.0, "{t:?}");
+            assert!((w.rivals[k].n_pool - rn - t.suitor_got).abs() < 1e-6);
+            assert!(t.got + t.suitor_got <= w.fungus.capacity() + 1e-6, "never more than it gathers");
+            share.push(t.got / (t.got + t.suitor_got));
+        }
+        assert!(share[0] > share[1] + 0.3, "paying more wins a bigger share: {share:?}");
+    }
+
+    #[test]
+    fn old_saves_lay_the_network_out_and_keep_it() {
+        let mut w = World::new(5);
+        w.fungus = Fungus::default();
+        w.step_day();
+        assert!(w.fungus.placed && w.fungus.radius > 0.0);
+        let json = serde_json::to_string(&w.fungus).unwrap();
+        let back: Fungus = serde_json::from_str(&json).unwrap();
+        assert_eq!((back.x, back.z, back.met_day), (w.fungus.x, w.fungus.z, w.fungus.met_day));
+        let old: Fungus = serde_json::from_str("{}").unwrap();
+        assert!(!old.placed);
+    }
+}

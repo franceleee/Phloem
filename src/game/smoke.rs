@@ -162,6 +162,21 @@ fn smoke_drive(
         let c = &sim.0.climate;
         println!("SMOKE rainforest frame={} day={} season={} rest={:?} temp={:.1} wet_mm={:.0}", st.frames, c.day, c.season().name(), c.rest(), c.temp, c.wet_mm);
     }
+    // The fungus trading, for the ledger shot (met by now in a normal game; made sure of here).
+    if st.frames == 236 {
+        let w = &mut sim.0;
+        if !w.fungus.met() {
+            w.fungus.met_day = Some(w.climate.day);
+        }
+        w.player.trade = 0.8;
+    }
+    if st.frames == 250 {
+        let f = &sim.0.fungus;
+        println!("SMOKE fungus met={:?} radius={:.2} suitor={:?} today={:?}", f.met_day, f.radius, f.suitor, f.today);
+    }
+    if st.frames == 260 {
+        sim.0.player.trade = 0.0;
+    }
     // The Neighbourhood ledger once.
     if st.frames == 244 || st.frames == 256 {
         press.write(Pressed(Action::Neighbours));

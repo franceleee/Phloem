@@ -398,6 +398,21 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
         let ground = sim.0.soil.ground_height(o.x, o.z) + 0.01;
         gizmos.circle(Isometry3d::new(Vec3::new(o.x, ground, o.z), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), p.root_radius(), pal::TOXIN.with_alpha(0.2 + 0.5 * p.toxin));
     }
+    // The fungal network, once it has met the roots: a pale ring, brighter while you trade, and
+    // a thread from the stem to it.
+    let f = &sim.0.fungus;
+    if f.met() {
+        let ground = sim.0.soil.ground_height(f.x, f.z) + 0.015;
+        let trading = p.trade > 0.05;
+        let col = pal::FUNGUS.with_alpha(if trading { 0.55 } else { 0.25 });
+        gizmos.circle(Isometry3d::new(Vec3::new(f.x, ground, f.z), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), f.radius, col);
+        if trading {
+            let o = p.origin;
+            let towards = Vec3::new(f.x - o.x, 0.0, f.z - o.z);
+            let edge = Vec3::new(f.x, ground, f.z) - towards.normalize_or_zero() * f.radius;
+            gizmos.line(Vec3::new(o.x, sim.0.soil.ground_height(o.x, o.z) + 0.015, o.z), edge, col);
+        }
+    }
     for (i, ph) in p.living() {
         let pos = ph.top();
         let s = 0.006;

@@ -217,6 +217,10 @@ pub struct Plant {
     /// neighbours within reach (allelopathy). 0 by default and for older saves.
     #[serde(default)]
     pub toxin: f32,
+    /// Player setting 0..1: how much sugar the roots offer the fungal network for nitrogen.
+    /// 0 by default and for older saves.
+    #[serde(default)]
+    pub trade: f32,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -278,6 +282,7 @@ impl Plant {
             defence: 0.0,
             reserve: 0.5,
             toxin: 0.0,
+            trade: 0.0,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);

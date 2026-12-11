@@ -28,6 +28,9 @@ pub struct AutopilotState {
     /// 1 while the autopilot has switched the root toxins on.
     #[serde(default)]
     toxin_mode: u8,
+    /// 1 while the autopilot trades sugar with the fungus for nitrogen.
+    #[serde(default)]
+    fungus_mode: u8,
 }
 
 /// Days without aphids before the autopilot lowers the defence again.
@@ -174,6 +177,23 @@ impl World {
             self.player.toxin = 0.0;
             self.autopilot_state.toxin_mode = 0;
             self.log("Autopilot: toxin back to 0%, no small neighbour is worth it or the stores are thin.".to_string());
+        }
+
+        // Fungus: buy nitrogen from the network while it runs short and the stores can pay.
+        if self.fungus.met() && growing_now {
+            let p = &self.player;
+            let n = (p.n_pool / (0.02 + p.leaf_area() * 0.8)).clamp(0.0, 1.0);
+            let can_pay = p.root_sugar > p.rest_need() * 1.2;
+            if self.autopilot_state.fungus_mode == 0 && n < 0.6 && can_pay {
+                self.player.trade = 0.6;
+                self.autopilot_state.fungus_mode = 1;
+                self.log("Autopilot: fungus 60%, nitrogen is short and the stores can pay the network.".to_string());
+            } else if self.autopilot_state.fungus_mode == 1 && (n > 0.9 || !can_pay) {
+                self.player.trade = 0.0;
+                self.autopilot_state.fungus_mode = 0;
+                let why = if can_pay { "nitrogen is plentiful again" } else { "the stores are thin" };
+                self.log(format!("Autopilot: fungus back to 0%, {why}."));
+            }
         }
 
         // Rest plan: before and during the rest, if the stores look thin for keeping the leaves

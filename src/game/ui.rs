@@ -82,6 +82,7 @@ enum Slider {
     Defence,
     Reserve,
     Toxin,
+    Fungus,
 }
 #[derive(Component)]
 struct SliderFill(Slider);
@@ -220,6 +221,7 @@ fn spawn_ui(mut commands: Commands) {
                 ("Defence", Slider::Defence, "defence_slider"),
                 ("Reserve", Slider::Reserve, "reserve_slider"),
                 ("Toxin", Slider::Toxin, "toxin_slider"),
+                ("Fungus", Slider::Fungus, "fungus"),
             ] {
                 p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
@@ -703,6 +705,9 @@ fn tooltip(
             if let Some(&(_, share)) = w.root_rivals.iter().find(|(id, _)| *id == r.id) {
                 s.push_str(&format!("\nRoot overlap: takes {} of your soil water", pct(share)));
             }
+            if w.fungus.suitor == Some(r.id) && w.fungus.met() {
+                s.push_str("\nCourts your fungus: feeds it sugar for a share of its nitrogen");
+            }
             s
         }),
         HoverTarget::SoilCell(x, z) => {
@@ -754,6 +759,7 @@ fn update_sliders(sim: Res<Sim>, mut q: Query<(&mut Node, &SliderFill)>) {
             Slider::Defence => sim.0.player.defence,
             Slider::Reserve => sim.0.player.reserve,
             Slider::Toxin => sim.0.player.toxin,
+            Slider::Fungus => sim.0.player.trade,
         };
         n.width = percent(v * 100.0);
     }
@@ -777,6 +783,7 @@ fn slider_drag(buttons: Res<ButtonInput<MouseButton>>, phase: Res<Phase>, q: Que
                 Slider::Defence => w.player.defence = v,
                 Slider::Reserve => w.player.reserve = v,
                 Slider::Toxin => w.player.toxin = v,
+                Slider::Fungus => w.player.trade = v,
             }
             // Touching a control yourself hands the plant back to you.
             if w.autopilot {
