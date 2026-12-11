@@ -5,6 +5,7 @@
 
 pub mod autopilot;
 pub mod biome;
+pub mod bloom;
 pub mod gaea;
 pub mod climate;
 pub mod dna;
@@ -20,6 +21,7 @@ pub mod rival;
 pub mod seeds;
 pub mod site;
 pub mod soil;
+pub mod steer;
 pub mod world;
 
 pub use world::World;

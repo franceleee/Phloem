@@ -1,5 +1,6 @@
 //! Hovering and clicking things in the world: leaves, buds, rivals, and in Below the soil
 //! and the neighbours' roots. Left click a node: wake / pinch its bud. Ctrl + left click: prune there.
+//! Left click the soil in Below: steer the roots there (again on the same spot: stop steering).
 
 use super::below::{below_rivals, GroundCut};
 use super::camera::CameraRig;
@@ -146,6 +147,19 @@ fn click(
         return;
     }
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    // Below: click the soil to steer the roots there; click the spot again to stop steering.
+    if let HoverTarget::SoilCell(x, z) = hover.target {
+        let w = &mut sim.0;
+        if !w.player.alive {
+            return;
+        }
+        let soil = &w.soil;
+        let same = w.player.root_target.and_then(|[tx, tz]| soil.cell_at(tx, tz)) == Some((x, z));
+        let (cx, cz) = soil.cell_centre(x, z);
+        w.autopilot = false;
+        w.set_root_target(if same { None } else { Some([cx, cz]) });
+        return;
+    }
     let i = match hover.target {
         HoverTarget::Node(i) | HoverTarget::Leaf(i) => i,
         _ => return,

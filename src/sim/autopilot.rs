@@ -196,6 +196,24 @@ impl World {
             }
         }
 
+        // Roots: once a month in the growing season, while water or nitrogen run short, steer the
+        // roots toward the best soil they have felt within reach.
+        if growing_now && day % 30 == 0 {
+            let p = &self.player;
+            let n = (p.n_pool / (0.02 + p.leaf_area() * 0.8)).clamp(0.0, 1.0);
+            let (short_n, short_w) = (n < 0.5, p.water_status < 0.6);
+            if short_n || short_w {
+                if let Some((x, z, d)) = self.best_soil_in_reach(short_n) {
+                    let new = self.player.root_target.is_none_or(|[tx, tz]| (tx - x).hypot(tz - z) > 0.5);
+                    if new {
+                        self.set_root_target(Some([x, z]));
+                        let (what, why) = if short_n { ("the richest soil", "nitrogen is short") } else { ("the dampest soil", "water is short") };
+                        self.log(format!("Autopilot: steering the roots toward {what} they have felt, {d:.1} m from the stem, {why}."));
+                    }
+                }
+            }
+        }
+
         // Rest plan: before and during the rest, if the stores look thin for keeping the leaves
         // through it, drop them; once the stores are comfortable, follow the plant's habit again.
         if self.climate.rest() != Rest::None || dry_soon || autumn {
@@ -274,6 +292,41 @@ impl World {
                 }
             }
         }
+    }
+
+    /// The explored, rock-free soil cell within the roots' reach that holds the most nitrogen
+    /// (or water), if it clearly beats the soil at the stem: (x, z, distance from the stem).
+    fn best_soil_in_reach(&self, nitrogen: bool) -> Option<(f32, f32, f32)> {
+        let p = &self.player;
+        let s = &self.soil;
+        let value = |i: usize| if nitrogen { s.nitrogen_total(i) } else { s.moisture(i) };
+        let (ox, oz) = (p.origin.x, p.origin.z);
+        let here = s.cell_at(ox, oz).map(|(x, z)| value(s.idx(x, z)))?;
+        let reach = p.max_root_shift();
+        let mut best: Option<(f32, f32, f32, f32)> = None;
+        for cz in 0..s.nz {
+            for cx in 0..s.nx {
+                let i = s.idx(cx, cz);
+                if s.rock[i] || !self.is_explored(i) {
+                    continue;
+                }
+                let (x, z) = s.cell_centre(cx, cz);
+                let d = (x - ox).hypot(z - oz);
+                if d < 0.4 || d > reach {
+                    continue;
+                }
+                // The roots cannot pass rock on the way.
+                let blocked = (1..(d / 0.25) as usize).any(|k| {
+                    let f = k as f32 * 0.25 / d;
+                    s.cell_at(ox + (x - ox) * f, oz + (z - oz) * f).is_some_and(|(a, b)| s.rock[s.idx(a, b)])
+                });
+                let v = value(i);
+                if !blocked && v > here * 1.25 && best.is_none_or(|b| v > b.3) {
+                    best = Some((x, z, d, v));
+                }
+            }
+        }
+        best.map(|(x, z, d, _)| (x, z, d))
     }
 
     fn prune_target(&self) -> Option<usize> {

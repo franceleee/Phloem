@@ -8,6 +8,7 @@ use super::palette as pal;
 use super::widgets::*;
 use super::{Clock, MapMode, Phase, Sim, Toast, DAY_SECONDS};
 use crate::sim::biome::Rest;
+use crate::sim::bloom::Stage;
 use crate::sim::events::{Hazard, HazardKind};
 use crate::sim::physiology::TENDER_LEAF_DAYS;
 use crate::sim::plant::{Bud, Plant};
@@ -73,6 +74,7 @@ enum Stat {
     Roots,
     Stored,
     Nitrogen,
+    Flowering,
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +85,7 @@ enum Slider {
     Reserve,
     Toxin,
     Fungus,
+    Flowers,
 }
 #[derive(Component)]
 struct SliderFill(Slider);
@@ -190,6 +193,7 @@ fn spawn_ui(mut commands: Commands) {
                 ("Roots", Stat::Roots, "root_mass"),
                 ("Stored sugar", Stat::Stored, "stored_sugar"),
                 ("Nitrogen", Stat::Nitrogen, "nitrogen"),
+                ("Flowering", Stat::Flowering, "flowering"),
             ] {
                 p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
@@ -222,6 +226,7 @@ fn spawn_ui(mut commands: Commands) {
                 ("Reserve", Slider::Reserve, "reserve_slider"),
                 ("Toxin", Slider::Toxin, "toxin_slider"),
                 ("Fungus", Slider::Fungus, "fungus"),
+                ("Flowers", Slider::Flowers, "flowers_slider"),
             ] {
                 p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
@@ -540,6 +545,7 @@ fn update_texts(
             // Stored against what the coming rest will need; amber while root stores are below it.
             Stat::Stored => (format!("{:.2} / {:.2} g", p.root_sugar, rest_need), if p.alive && p.root_sugar < rest_need { pal::UI_WARN } else { TEXT }),
             Stat::Nitrogen => (format!("{:.0} mg", p.n_pool * 1000.0), TEXT),
+            Stat::Flowering => (flowering_text(p), TEXT),
         };
         if t.0 != text {
             t.0 = text;
@@ -642,7 +648,16 @@ fn tooltip(
                 Bud::Pinched => "pinched. Click to release it",
                 Bud::Spent => "grown into a branch",
             };
-            let tip = if ph.tip { "\nGrowing tip" } else { "" };
+            let tip = match p.flower_on(i) {
+                Some(f) => match f.stage {
+                    Stage::Bud => "\nFlower bud",
+                    Stage::Open => "\nOpen flower, waiting for insects",
+                    Stage::Fruit => "\nFruit, ripening",
+                    Stage::Ripe => "\nRipe fruit, about to fall",
+                },
+                None if ph.tip => "\nGrowing tip",
+                None => "",
+            };
             let st = p.subtree_stats(i);
             let mut s = format!(
                 "Node {}{}\nBud: {}\nLight {}   Sugar {:.3} g\nStem {:.1} mm thick\n{}: {}, net {:+.3} g/d{}",
@@ -715,7 +730,7 @@ fn tooltip(
             let idx = soil.idx(x, z);
             (idx < soil.water.len()).then(|| {
                 if !w.is_explored(idx) {
-                    return "Unexplored soil\nYour roots have not come close enough to tell what is here. The Water and Nitrogen maps stay blank until they do.".to_string();
+                    return format!("Unexplored soil\nYour roots have not come close enough to tell what is here. The Water and Nitrogen maps stay blank until they do.{}", steer_line(w, x, z));
                 }
                 let mut s = String::from(if soil.rock[idx] { "Rocky soil" } else { "Soil cell" });
                 for (l, name) in w.layer_names().iter().enumerate() {
@@ -725,6 +740,7 @@ fn tooltip(
                 if p.alive && p.root_zone.cells.iter().any(|&(c, _, _)| c == idx) {
                     s.push_str(&format!("\nYour roots reach here (root-zone water share: {})", pct(w.player_root_share)));
                 }
+                s.push_str(&steer_line(w, x, z));
                 s
             })
         }
@@ -751,6 +767,46 @@ fn tooltip(
     }
 }
 
+/// The Flowering line: what is on the plant, the seeds made, or whether it is ready.
+fn flowering_text(p: &crate::sim::plant::Plant) -> String {
+    let flowers = p.flowers.iter().filter(|f| matches!(f.stage, Stage::Bud | Stage::Open)).count();
+    let fruit = p.flowers.len() - flowers;
+    let seeds = p.bloom.seeds;
+    if !p.alive {
+        format!("{seeds} seeds")
+    } else if flowers > 0 && fruit > 0 {
+        format!("{flowers} flowers, {fruit} fruit")
+    } else if flowers > 0 {
+        format!("{flowers} flower{}", if flowers == 1 { "" } else { "s" })
+    } else if fruit > 0 {
+        format!("{fruit} fruit, {seeds} seeds")
+    } else if seeds > 0 {
+        format!("{seeds} seeds so far")
+    } else if p.can_flower() {
+        "ready".to_string()
+    } else {
+        "not yet".to_string()
+    }
+}
+
+/// Below: what a click on this soil cell does to the roots' steering.
+fn steer_line(w: &crate::sim::World, x: usize, z: usize) -> String {
+    let p = &w.player;
+    if !p.alive {
+        return String::new();
+    }
+    let here = p.root_target.and_then(|[tx, tz]| w.soil.cell_at(tx, tz)) == Some((x, z));
+    if here {
+        "\nYour roots are steered here. Click to stop steering.".to_string()
+    } else {
+        let (cx, cz) = w.soil.cell_centre(x, z);
+        let d = (cx - p.origin.x).hypot(cz - p.origin.z);
+        let reach = p.max_root_shift();
+        let word = if d > reach { "this way" } else { "here" };
+        format!("\nClick to steer your roots {word} ({d:.1} m from the stem; they reach {reach:.1} m for now)")
+    }
+}
+
 fn update_sliders(sim: Res<Sim>, mut q: Query<(&mut Node, &SliderFill)>) {
     for (mut n, f) in &mut q {
         let v = match f.0 {
@@ -760,6 +816,7 @@ fn update_sliders(sim: Res<Sim>, mut q: Query<(&mut Node, &SliderFill)>) {
             Slider::Reserve => sim.0.player.reserve,
             Slider::Toxin => sim.0.player.toxin,
             Slider::Fungus => sim.0.player.trade,
+            Slider::Flowers => sim.0.player.flowering,
         };
         n.width = percent(v * 100.0);
     }
@@ -784,6 +841,7 @@ fn slider_drag(buttons: Res<ButtonInput<MouseButton>>, phase: Res<Phase>, q: Que
                 Slider::Reserve => w.player.reserve = v,
                 Slider::Toxin => w.player.toxin = v,
                 Slider::Fungus => w.player.trade = v,
+                Slider::Flowers => w.player.flowering = v,
             }
             // Touching a control yourself hands the plant back to you.
             if w.autopilot {

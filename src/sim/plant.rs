@@ -7,6 +7,7 @@
 //! tension). Growth follows the DNA's L-system rules, but only where the simulation can pay for it.
 
 use super::biome::{Rest, SeasonRest};
+use super::bloom::{Bloom, Flower};
 use super::dna::{Dna, Traits};
 use super::light::LightField;
 use super::physiology::*;
@@ -154,6 +155,10 @@ fn default_reserve() -> f32 {
     0.5
 }
 
+fn default_flowering() -> f32 {
+    0.5
+}
+
 /// Extra leaf upkeep at full defence (the plant makes bitter, tough leaves).
 const DEFENCE_UPKEEP: f32 = 0.5;
 /// How much of the aphids' feeding and breeding full defence stops.
@@ -221,6 +226,30 @@ pub struct Plant {
     /// 0 by default and for older saves.
     #[serde(default)]
     pub trade: f32,
+    /// Where the player steers the roots (x, z in metres), if anywhere. None by default and for
+    /// older saves.
+    #[serde(default)]
+    pub root_target: Option<[f32; 2]>,
+    /// How far the roots have grown out toward the target: the offset (x, z, m) of the far end
+    /// of the root zone from the stem. Zero by default and for older saves.
+    #[serde(default)]
+    pub root_shift: [f32; 2],
+    /// What the log has already said about the current root target (see `steer`).
+    #[serde(default)]
+    pub steer_note: u8,
+    /// Player setting 0..1: how much of the spare stored sugar goes into flowers and fruit once
+    /// the plant is old enough to flower. Half by default and for older saves.
+    #[serde(default = "default_flowering")]
+    pub flowering: f32,
+    /// Flowers and fruit on the plant now.
+    #[serde(default)]
+    pub flowers: Vec<Flower>,
+    /// The plant's flowering so far: its firsts and the seeds it made.
+    #[serde(default)]
+    pub bloom: Bloom,
+    /// Days of growth since the last rest ended (0 while resting).
+    #[serde(default)]
+    pub growing_days: u32,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -283,6 +312,13 @@ impl Plant {
             reserve: 0.5,
             toxin: 0.0,
             trade: 0.0,
+            root_target: None,
+            root_shift: [0.0, 0.0],
+            steer_note: 0,
+            flowering: default_flowering(),
+            flowers: Vec::new(),
+            bloom: Bloom::default(),
+            growing_days: 0,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -480,7 +516,7 @@ impl Plant {
 
     /// Phase 1 of the day: how much water and nitrogen the roots will pull.
     pub fn compute_demand(&mut self, soil: &Soil, vpd: f32, temp: f32) {
-        self.root_zone = RootZone::build(soil, self.origin.x, self.origin.z, self.root_radius(), self.root_depth());
+        self.root_zone = RootZone::build_toward(soil, self.origin.x, self.origin.z, self.root_radius(), self.root_depth(), self.root_shift);
         let mut w = 0.0;
         let mut leaf_area = 0.0;
         for (_, ph) in self.living() {

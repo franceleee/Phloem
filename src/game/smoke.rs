@@ -125,6 +125,16 @@ fn smoke_drive(
         sim.0.autopilot = true; // exercise the autopilot through the run
         clock.paused = false;
     }
+    // Steer the roots a metre out before the Below shot (the autopilot may re-aim them).
+    if st.frames == 120 {
+        let w = &mut sim.0;
+        let o = w.player.origin;
+        w.set_root_target(Some([o.x + 0.8, o.z - 0.6]));
+    }
+    if st.frames == 268 {
+        let p = &sim.0.player;
+        println!("SMOKE roots target={:?} shift=[{:.2}, {:.2}] reach={:.2}", p.root_target, p.root_shift[0], p.root_shift[1], p.max_root_shift());
+    }
     // The Below layer once, in the first summer.
     if st.frames == 250 {
         *layer = Layer::Below;
@@ -231,6 +241,31 @@ fn smoke_drive(
     if st.frames == 224 && rainforest {
         commands.insert_resource(super::props::PropShowcase);
     }
+    // Flowers in every stage on the plant, for their close shot near the end.
+    if st.frames == 406 {
+        let p = &mut sim.0.player;
+        p.start_flowers(8);
+        for (k, f) in p.flowers.iter_mut().enumerate() {
+            let (stage, size) = [(crate::sim::bloom::Stage::Bud, 0.0), (crate::sim::bloom::Stage::Open, 0.0), (crate::sim::bloom::Stage::Fruit, 0.5), (crate::sim::bloom::Stage::Ripe, 1.0)][k % 4];
+            f.stage = stage;
+            f.size = size;
+            f.days = 0.0;
+        }
+        sim.0.version += 1;
+    }
+    // Close the Save as box (it stays open without a saves folder) and look at the flowers.
+    if st.frames == 410 {
+        if save_as.open && current.path.is_none() {
+            press.write(Pressed(Action::CancelSaveAs));
+        }
+        let p = &sim.0.player;
+        let at: Vec<Vec3> = p.flowers.iter().filter_map(|f| p.phytomers.get(f.node)).map(|ph| ph.top()).collect();
+        if let (Some(first), Ok(mut r)) = (at.first(), rig.single_mut()) {
+            r.focus = *first;
+            r.follow = false;
+            r.homing = false;
+        }
+    }
     // A storm, so its gusts and blown leaves get a shot.
     if st.frames == 274 {
         let day = sim.0.climate.day;
@@ -242,7 +277,7 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let woodland: [(u32, f32, MapMode, &str, f32); 18] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 19] = [
             (176, 7.0, MapMode::Normal, "3c_fruit_a", 0.54),
             (184, 7.0, MapMode::Normal, "3c_fruit_b", 0.54),
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
@@ -261,10 +296,11 @@ fn smoke_drive(
             (286, 6.0, MapMode::Normal, "12_storm", 0.54),
             (205, 3.0, MapMode::Normal, "13_props_close", 0.54),
             (218, 2.0, MapMode::Normal, "13b_toxin_ring", 0.54),
+            (416, 0.8, MapMode::Normal, "15_flowers_close", 0.54),
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 12] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 13] = [
             (115, 0.6, MapMode::Normal, "rf1_seedling_close", 0.54),
             (140, 6.0, MapMode::Normal, "rf2_wet_season", 0.54),
             (160, 22.0, MapMode::Normal, "rf4_dry_season_plot", 0.54),
@@ -277,6 +313,7 @@ fn smoke_drive(
             (205, 3.0, MapMode::Normal, "rf9_props_close", 0.54),
             (218, 2.0, MapMode::Normal, "rf9b_toxin_ring", 0.54),
             (236, 2.8, MapMode::Normal, "rf9c_new_plants", 0.54),
+            (416, 0.8, MapMode::Normal, "rf11_flowers_close", 0.54),
         ];
         let plan: &[(u32, f32, MapMode, &str, f32)] = if rainforest { &rain } else { &woodland };
         for &(frame, zoom, m, name, at) in plan {
@@ -321,6 +358,17 @@ fn smoke_drive(
         p.root_sugar
     );
     println!("SMOKE rivals alive={} events={}", w.alive_rivals(), w.events.len());
+    let b = &p.bloom;
+    println!(
+        "SMOKE flowering age={:.0} from={:.0} can={} on_plant={} first_bud={:?} first_seed={:?} seeds={}",
+        p.age_days(),
+        p.flowering_age(),
+        p.can_flower(),
+        p.flowers.len(),
+        b.first_bud,
+        b.first_seed,
+        b.seeds
+    );
     let ap = w.events.iter().filter(|e| e.text.starts_with("Autopilot:")).count();
     println!("SMOKE autopilot={} lines_in_log={ap} stomata={:.2} roots={:.2}", w.autopilot, p.stomata, p.root_priority);
     if let Some(game) = &current.path {

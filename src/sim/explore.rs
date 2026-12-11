@@ -30,7 +30,6 @@ impl World {
         if self.explored.is_empty() {
             return;
         }
-        let (ox, oz) = (self.player.origin.x, self.player.origin.z);
         let radius = self.sense_radius();
         let mut found = Vec::new();
         for cz in 0..self.soil.nz {
@@ -40,7 +39,8 @@ impl World {
                     continue;
                 }
                 let (x, z) = self.soil.cell_centre(cx, cz);
-                let d = ((x - ox).powi(2) + (z - oz).powi(2)).sqrt();
+                // Sensed round the whole band of roots, out to where they have been steered.
+                let d = self.player.root_distance(x, z);
                 if d <= radius {
                     self.explored[i] = true;
                     found.push((i, d));
@@ -62,6 +62,7 @@ impl World {
         let damp = nearest(&|i| !self.soil.rock[i] && self.soil.moisture(i) > (mean_m * PATCH).min(0.9));
         let rock = nearest(&|i| self.soil.rock[i]);
         let day = self.climate.day;
+        let from = if self.player.root_shift == [0.0, 0.0] { "your stem" } else { "your roots" };
         let mut notes = Vec::new();
         for (d, kind, text) in [
             (rich, 0usize, "a nitrogen-rich patch"),
@@ -70,7 +71,7 @@ impl World {
         ] {
             if d < f32::MAX && day >= self.explore_note_days[kind] + NOTE_GAP {
                 self.explore_note_days[kind] = day;
-                notes.push(format!("Your roots sense {text}, about {d:.1} m from your stem."));
+                notes.push(format!("Your roots sense {text}, about {d:.1} m from {from}."));
             }
         }
         for t in notes {

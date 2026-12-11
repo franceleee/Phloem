@@ -479,8 +479,10 @@ impl World {
         let before = self.player.living().count();
         self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
         self.allelopathy_step(rest);
+        self.steer_step(rest, c.temp);
         self.explore_step();
         self.fungus_step(rest);
+        self.bloom_step(rest, c.rain, c.temp);
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }
@@ -719,9 +721,10 @@ impl World {
         if power < 0.01 {
             return;
         }
-        let (ox, oz, reach, height) = (p.origin.x, p.origin.z, p.root_radius(), p.height());
-        for r in self.rivals.iter_mut().filter(|r| r.alive) {
-            let d = ((r.x - ox).powi(2) + (r.z - oz).powi(2)).sqrt();
+        let (reach, height) = (p.root_radius(), p.height());
+        let p = &self.player;
+        let dists: Vec<f32> = self.rivals.iter().map(|r| p.root_distance(r.x, r.z)).collect();
+        for (r, &d) in self.rivals.iter_mut().zip(&dists).filter(|(r, _)| r.alive) {
             let range = reach + r.root_reach().0 * 0.5;
             if d > range {
                 continue;

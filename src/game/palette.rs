@@ -168,6 +168,26 @@ pub const BARK_MOSSY_THICK: Color = Color::srgb(0.30, 0.42, 0.24);
 /// Fruit and seeds on a crown: green while unripe, red when ripe.
 pub const FRUIT_UNRIPE: Color = Color::srgb(0.58, 0.64, 0.26);
 pub const FRUIT_RIPE: Color = Color::srgb(0.80, 0.24, 0.16);
+/// Your plant's flowers: a green bud, then petals in one of five colours (picked by its DNA)
+/// round a golden heart; its fruit green while growing, then one of four ripe colours.
+pub const FLOWER_BUD: Color = Color::srgb(0.50, 0.62, 0.34);
+pub const FLOWER_HEART: Color = Color::srgb(0.92, 0.74, 0.26);
+pub const FLOWER_PETALS: [Color; 5] = [
+    Color::srgb(0.97, 0.95, 0.88),
+    Color::srgb(0.96, 0.84, 0.38),
+    Color::srgb(0.93, 0.62, 0.72),
+    Color::srgb(0.64, 0.52, 0.82),
+    Color::srgb(0.86, 0.30, 0.26),
+];
+pub const FRUIT_GROWING: Color = Color::srgb(0.52, 0.62, 0.30);
+pub const FRUIT_RIPE_KINDS: [Color; 4] = [
+    Color::srgb(0.78, 0.18, 0.16),
+    Color::srgb(0.30, 0.16, 0.34),
+    Color::srgb(0.92, 0.56, 0.18),
+    Color::srgb(0.56, 0.38, 0.22),
+];
+/// Where you steer your roots: a ring on the ground and a line from the stem.
+pub const ROOT_TARGET: Color = Color::srgb(0.96, 0.80, 0.46);
 /// Old woodland bark crusted with pale grey-green lichen.
 pub const BARK_LICHEN: Color = Color::srgb(0.52, 0.54, 0.46);
 pub const LEAF_STARVED: Color = Color::srgb(0.70, 0.76, 0.46);

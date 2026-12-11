@@ -107,7 +107,8 @@ impl World {
         let o = self.player.origin;
         if !f.met() {
             let d = ((f.x - o.x).powi(2) + (f.z - o.z).powi(2)).sqrt();
-            if d > f.radius + self.player.root_radius() {
+            // Steered roots can go to meet it.
+            if self.player.root_distance(f.x, f.z) > f.radius + self.player.root_radius() {
                 return;
             }
             f.met_day = Some(self.climate.day);

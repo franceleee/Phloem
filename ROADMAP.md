@@ -76,8 +76,9 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] Rival personalities: each neighbour wears an ecological moniker read from its real traits (Fast Pioneer, Deep Drinker, Shade Lurker, Sky Racer, Slow Fortress, Careful Saver, Wide Sprawler, Root Miser, Steady Generalist), and a Neighbourhood ledger of the top shade and root competitors with their trend. Chemical Bully waits until neighbours use root toxins too
 - [x] The same monikers on the seed screen: each seed choice is introduced by its character, not only numbers
 - [x] Early fungus contract (pulled forward from 0.0.19): one network met in year 1, sugar for nitrogen and soil sensed ahead, a rival courting it too (the Fungus setting; the suitor in the Neighbourhood ledger)
-- [ ] Steer the roots: a target or bias placed in Below (toward a find, around rock or a toxic zone)
-- [ ] A mid-game goal: first flower and seed (or first runner) within 2 to 4 years
+- [x] Steer the roots: click the soil in Below; the root zone stretches toward the spot (densest at its far end), 2 cm a day while growing, for sugar; rock stops it; the autopilot steers toward rich or damp soil when short
+- [x] First flower and seed: from the second to fourth year (DNA: soft wood and many seeds flower young), early in a growing season with sugar to spare; tips stop growing, insects pollinate on warm dry days, fruit ripens on stored sugar; Flowers setting; a life moment, not a win
+- [ ] Seeds become your offspring in the plot (lineage), or a first runner
 - [ ] Later dilemmas: ant pact, seedling start split, emergency leaf drop
 
 ## 0.0.19: Early game

@@ -4,6 +4,7 @@
 use super::palette::{self as pal, hash01, shade};
 use super::scene::{build_mesh, lin, tri};
 use super::Sim;
+use crate::sim::bloom::{Flower, Stage};
 use crate::sim::plant::{Bud, Plant};
 use bevy::prelude::*;
 
@@ -235,6 +236,13 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
     let mut lu: Vec<[f32; 2]> = Vec::new();
     let green = species_green(p.traits.hue);
     let shape = leaf_shape(p.traits.hue);
+    let mut flower_at: Vec<Option<&Flower>> = vec![None; p.phytomers.len()];
+    for f in &p.flowers {
+        if let Some(slot) = flower_at.get_mut(f.node) {
+            *slot = Some(f);
+        }
+    }
+    let (petal, ripe) = flower_colours(p);
 
     for (i, ph) in p.living() {
         // Internode: a hexagonal prism, tapering slightly.
@@ -300,6 +308,10 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
             }
         }
 
+        if let Some(f) = flower_at[i] {
+            flower_mesh(&mut sp, &mut sn, &mut sc, f, b, axis, side, up2, r, petal, ripe);
+        }
+
         // Leaf blade.
         if let Some(l) = &ph.leaf {
             let len = (l.area * 2.2).sqrt();
@@ -335,6 +347,83 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
     debug_assert_eq!(lp.len(), lr.len());
     let sway = if lp.is_empty() { LeafSway::default() } else { LeafSway { rest: lp.clone(), reach: lr } };
     (build_mesh(sp, sn, sc), super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu), sway)
+}
+
+/// The plant's petal and ripe-fruit colours, fixed by its DNA.
+fn flower_colours(p: &Plant) -> (Color, Color) {
+    let petal = pal::FLOWER_PETALS[((p.dna.gene(12) * 97.0) as usize) % pal::FLOWER_PETALS.len()];
+    let ripe = pal::FRUIT_RIPE_KINDS[((p.dna.gene(13) * 31.0) as usize) % pal::FRUIT_RIPE_KINDS.len()];
+    (petal, ripe)
+}
+
+/// Both faces of a triangle (the stem material draws one side only).
+#[allow(clippy::too_many_arguments)]
+fn tri2(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 4]>, a: Vec3, b: Vec3, d: Vec3, ca: [f32; 4], cb: [f32; 4], cd: [f32; 4]) {
+    tri(p, n, c, a, b, d, ca, cb, cd);
+    tri(p, n, c, a, d, b, ca, cd, cb);
+}
+
+/// A flower bud, an open flower or a fruit at the top of a shoot (b), drawn a little larger than
+/// life so it can be seen from the usual view.
+#[allow(clippy::too_many_arguments)]
+fn flower_mesh(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 4]>, f: &Flower, b: Vec3, axis: Vec3, side: Vec3, up2: Vec3, r: f32, petal: Color, ripe: Color) {
+    let around = |k: f32| side * k.cos() + up2 * k.sin();
+    match f.stage {
+        Stage::Bud => {
+            // A fat green bud, swelling as it nears opening.
+            let grow = 0.6 + 0.4 * (f.days / crate::sim::bloom::BUD_DAYS).clamp(0.0, 1.0);
+            let w = (r * 1.8).max(0.006) * grow;
+            let tip = b + axis * w * 2.6;
+            let mid = b + axis * w * 1.2;
+            let (cl, dk) = (lin(pal::FLOWER_BUD), lin(shade(pal::FLOWER_BUD, 0.75)));
+            for k in 0..5 {
+                let (t0, t1) = (k as f32 / 5.0 * std::f32::consts::TAU, (k + 1) as f32 / 5.0 * std::f32::consts::TAU);
+                let (q0, q1) = (mid + around(t0) * w, mid + around(t1) * w);
+                tri(p, n, c, b, q0, q1, dk, cl, cl);
+                tri(p, n, c, q0, tip, q1, cl, cl, cl);
+            }
+        }
+        Stage::Open => {
+            // Five petals round a golden heart, facing out along the shoot.
+            let pr = 0.02;
+            let centre = b + axis * 0.004;
+            let (pc, pe) = (lin(petal), lin(shade(petal, 0.85)));
+            for k in 0..5 {
+                let a = k as f32 / 5.0 * std::f32::consts::TAU;
+                let out = around(a);
+                let tip = centre + out * pr + axis * pr * 0.25;
+                let l = centre + around(a - 0.45) * pr * 0.55 + axis * pr * 0.1;
+                let rr = centre + around(a + 0.45) * pr * 0.55 + axis * pr * 0.1;
+                tri2(p, n, c, centre, l, tip, pe, pc, pc);
+                tri2(p, n, c, centre, tip, rr, pe, pc, pc);
+            }
+            let hc = lin(pal::FLOWER_HEART);
+            let top = centre + axis * pr * 0.2;
+            for k in 0..5 {
+                let (t0, t1) = (k as f32 / 5.0 * std::f32::consts::TAU, (k + 1) as f32 / 5.0 * std::f32::consts::TAU);
+                tri2(p, n, c, top, centre + around(t0) * pr * 0.22, centre + around(t1) * pr * 0.22, hc, hc, hc);
+            }
+        }
+        Stage::Fruit | Stage::Ripe => {
+            // A round fruit hanging just below the shoot tip: green as it grows, then ripe.
+            let fr = 0.006 + 0.016 * f.size;
+            let ripen = if f.stage == Stage::Ripe { 1.0 } else { ((f.size - 0.7) / 0.3).clamp(0.0, 1.0) };
+            let col = pal::mix(pal::FRUIT_GROWING, ripe, ripen);
+            let centre = b + axis * 0.004 - Vec3::Y * fr * 1.1;
+            let (top, low) = (lin(shade(col, 1.08)), lin(shade(col, 0.78)));
+            let pt = |lat: f32, lon: f32| centre + (Vec3::Y * lat.cos() + (side * lon.cos() + up2 * lon.sin()) * lat.sin()) * fr;
+            let lats = [0.0, 0.9, 2.2, std::f32::consts::PI];
+            for la in 0..3 {
+                for lo in 0..6 {
+                    let (l0, l1) = (lo as f32 / 6.0 * std::f32::consts::TAU, (lo + 1) as f32 / 6.0 * std::f32::consts::TAU);
+                    let (a0, a1, b0, b1) = (pt(lats[la], l0), pt(lats[la], l1), pt(lats[la + 1], l0), pt(lats[la + 1], l1));
+                    let (ca, cb) = if la == 0 { (top, top) } else if la == 1 { (top, low) } else { (low, low) };
+                    tri2(p, n, c, a0, b0, b1, ca, cb, cb);
+                    tri2(p, n, c, a0, b1, a1, ca, cb, ca);
+                }
+            }
+        }
+    }
 }
 
 /// Colour, length and width (in stem radii) of a shoot tip.
@@ -412,6 +501,19 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
             let edge = Vec3::new(f.x, ground, f.z) - towards.normalize_or_zero() * f.radius;
             gizmos.line(Vec3::new(o.x, sim.0.soil.ground_height(o.x, o.z) + 0.015, o.z), edge, col);
         }
+    }
+    // Where you steer the roots: a ring on the ground at the spot, a faint line from the stem,
+    // and a bead where the roots have got to.
+    if let (true, Some([tx, tz])) = (p.alive, p.root_target) {
+        let soil = &sim.0.soil;
+        let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        let at = Vec3::new(tx, soil.ground_height(tx, tz) + 0.02, tz);
+        gizmos.circle(Isometry3d::new(at, flat), 0.15, pal::ROOT_TARGET.with_alpha(0.85));
+        gizmos.circle(Isometry3d::new(at, flat), 0.05, pal::ROOT_TARGET.with_alpha(0.85));
+        let o = p.origin;
+        gizmos.line(Vec3::new(o.x, soil.ground_height(o.x, o.z) + 0.02, o.z), at, pal::ROOT_TARGET.with_alpha(0.35));
+        let (fx, fz) = p.root_tip();
+        gizmos.sphere(Isometry3d::from_translation(Vec3::new(fx, soil.ground_height(fx, fz) + 0.02, fz)), 0.03, pal::ROOT_TARGET);
     }
     for (i, ph) in p.living() {
         let pos = ph.top();

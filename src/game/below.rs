@@ -93,8 +93,10 @@ fn update(
         let step = (rig.yaw.to_degrees() / 3.0).round() as i32;
         let yaw = (step as f32 * 3.0).to_radians();
         let toward = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-        // The plane sits just behind the roots, so the whole root system is in front of it.
-        let point = p.origin - toward * (p.root_radius() + 0.05);
+        // The plane sits just behind the roots, so the whole root system is in front of it,
+        // steered roots included.
+        let shift = Vec3::new(p.root_shift[0], 0.0, p.root_shift[1]);
+        let point = p.origin - toward * (p.root_radius() + 0.05 + (-shift.dot(toward)).max(0.0));
         if step != state.yaw_step || ticked.0 || state.mode != *mode || cut.0.is_none() {
             state.yaw_step = step;
             state.mode = *mode;
@@ -211,19 +213,24 @@ fn section_mesh(sim: &Sim, mode: MapMode, point: Vec3, toward: Vec3) -> Mesh {
 
 /// The root system, drawn from the plant's root mass, spread and depth. The layout comes from
 /// the DNA, so it grows steadily instead of jumping: more roots appear as the mass grows.
+/// Steered roots lean out toward where they have grown, with a lead root to the far end.
 pub fn root_segments(p: &Plant) -> Vec<(Vec3, Vec3, f32)> {
     let seed = p.dna.code.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
-    root_system(seed, p.origin, p.root_depth(), p.root_radius(), p.root_mass.max(0.0))
+    let shift = Vec3::new(p.root_shift[0], 0.0, p.root_shift[1]);
+    root_system(seed, p.origin, p.root_depth(), p.root_radius(), p.root_mass.max(0.0), shift)
 }
 
 /// A rival's roots, drawn the same way from its root mass and the reach the simulation gives it.
 fn rival_root_segments(r: &crate::sim::rival::Rival, ground: f32) -> Vec<(Vec3, Vec3, f32)> {
     let (radius, depth) = r.root_reach();
     // Only part of a big rival's root mass is drawn, so its roots read as roots, not a mat.
-    root_system(r.id as u64 ^ 0x5EED, Vec3::new(r.x, ground, r.z), depth, radius, (r.root_c * 0.5).min(4.0))
+    root_system(r.id as u64 ^ 0x5EED, Vec3::new(r.x, ground, r.z), depth, radius, (r.root_c * 0.5).min(4.0), Vec3::ZERO)
 }
 
-fn root_system(seed: u64, o: Vec3, depth: f32, spread: f32, mass: f32) -> Vec<(Vec3, Vec3, f32)> {
+/// `shift`: how far (x, z) the roots have been steered out from the stem.
+fn root_system(seed: u64, o: Vec3, depth: f32, spread: f32, mass: f32, shift: Vec3) -> Vec<(Vec3, Vec3, f32)> {
+    let reach = shift.length();
+    let toward = if reach > 0.01 { shift / reach } else { Vec3::ZERO };
     let mut segs = Vec::new();
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
     let r0 = 0.0015 + 0.004 * mass.sqrt().min(3.0);
@@ -252,8 +259,13 @@ fn root_system(seed: u64, o: Vec3, depth: f32, spread: f32, mass: f32) -> Vec<(V
         }
         let start_i = ((at * 6.0) as usize).min(5);
         let start = tap[start_i];
-        let out = Vec3::new(az.cos(), 0.0, az.sin());
-        let length = spread * len;
+        let mut out = Vec3::new(az.cos(), 0.0, az.sin());
+        let mut length = spread * len;
+        // Steered: every other side root leans out toward the far end and reaches further.
+        if reach > 0.01 && k % 2 == 0 {
+            out = (out + toward * 2.0).normalize();
+            length += reach * (0.5 + 0.5 * len);
+        }
         let rl = r0 * 0.5;
         let mut pts = vec![start];
         for s in 1..=4 {
@@ -271,6 +283,20 @@ fn root_system(seed: u64, o: Vec3, depth: f32, spread: f32, mass: f32) -> Vec<(V
             let dir = Quat::from_rotation_y(turn) * out;
             let end = base + dir * length * l - Vec3::Y * length * l * 0.4;
             segs.push((base, Vec3::new(end.x, end.y.max(o.y - depth), end.z), rl * 0.4));
+        }
+    }
+    // A lead root from high on the main root out to the far end of the steered roots.
+    if reach > 0.01 {
+        let start = tap[1];
+        let end = o + shift - Vec3::Y * depth * 0.3;
+        let mut prev = start;
+        for s in 1..=6 {
+            let f = s as f32 / 6.0;
+            let sag = (f * std::f32::consts::PI).sin() * depth * 0.08;
+            let p = start.lerp(end, f) - Vec3::Y * sag;
+            let p = Vec3::new(p.x, p.y.max(o.y - depth), p.z);
+            segs.push((prev, p, r0 * 0.7 * (1.0 - f * 0.5)));
+            prev = p;
         }
     }
     segs

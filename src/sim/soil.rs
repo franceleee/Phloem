@@ -206,11 +206,31 @@ pub struct RootZone {
     pub cells: Vec<(usize, usize, f32)>,
 }
 
+/// How much denser the roots are at the far end of a steered root zone than at the stem.
+pub const STEER_TIP_BIAS: f32 = 1.0;
+
+/// Distance from (px, pz) to the segment from (ax, az) to (ax + sx, az + sz), and where along it
+/// (0 at a, 1 at the far end) the nearest point lies.
+pub fn segment_distance(px: f32, pz: f32, ax: f32, az: f32, sx: f32, sz: f32) -> (f32, f32) {
+    let len2 = sx * sx + sz * sz;
+    let t = if len2 > 1e-9 { (((px - ax) * sx + (pz - az) * sz) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let (nx, nz) = (ax + sx * t, az + sz * t);
+    (((px - nx).powi(2) + (pz - nz).powi(2)).sqrt(), t)
+}
+
 impl RootZone {
     pub fn build(soil: &Soil, cx: f32, cz: f32, radius: f32, depth: f32) -> Self {
+        Self::build_toward(soil, cx, cz, radius, depth, [0.0, 0.0])
+    }
+
+    /// A root zone stretched from the stem (cx, cz) toward `shift` (x, z offset, m): the roots
+    /// fill a band from the stem to the far end, densest at the far end. With no shift it is
+    /// the usual disc round the stem.
+    pub fn build_toward(soil: &Soil, cx: f32, cz: f32, radius: f32, depth: f32, shift: [f32; 2]) -> Self {
         let mut cells = Vec::new();
         let r = radius.max(soil.cell * 0.5);
-        let span = (r / soil.cell).ceil() as i32 + 1;
+        let reach = (shift[0] * shift[0] + shift[1] * shift[1]).sqrt();
+        let span = ((r + reach) / soil.cell).ceil() as i32 + 1;
         let Some((ox, oz)) = soil.cell_at(cx, cz) else {
             return Self { cells };
         };
@@ -223,11 +243,11 @@ impl RootZone {
                     continue;
                 }
                 let (wx, wz) = soil.cell_centre(x as usize, z as usize);
-                let dist = ((wx - cx).powi(2) + (wz - cz).powi(2)).sqrt();
+                let (dist, along) = segment_distance(wx, wz, cx, cz, shift[0], shift[1]);
                 if dist > r + soil.cell * 0.5 {
                     continue;
                 }
-                let horiz = (1.0 - dist / (r + soil.cell)).max(0.05);
+                let horiz = (1.0 - dist / (r + soil.cell)).max(0.05) * (1.0 + STEER_TIP_BIAS * along);
                 let i = soil.idx(x as usize, z as usize);
                 let mut top = 0.0;
                 for l in 0..LAYERS {
