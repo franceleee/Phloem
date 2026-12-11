@@ -138,8 +138,9 @@ impl Soil {
                 if *w > cap {
                     incoming = *w - cap;
                     *w = cap;
-                    // Drainage leaches a little nitrogen downward.
-                    let leach = (self.nitrogen[i][l] * 0.02 * sp.leaching * (incoming / 20.0).min(1.0)).clamp(0.0, self.nitrogen[i][l].max(0.0) * 0.5);
+                    // Drainage leaches nitrogen downward, more in heavy rain (out of the deepest layer
+                    // it is lost).
+                    let leach = (self.nitrogen[i][l] * 0.02 * sp.leaching * (incoming / 20.0).min(3.0)).clamp(0.0, self.nitrogen[i][l].max(0.0) * 0.5);
                     self.nitrogen[i][l] -= leach;
                     if l + 1 < LAYERS {
                         self.nitrogen[i][l + 1] += leach;
@@ -454,5 +455,23 @@ mod tests {
         let z = RootZone::build(&s, 0.1, 0.1, 0.3, 0.3);
         let got = share_uptake(&mut s, &[(z.clone(), 0.001, 0.0, 0.1), (z, 0.001, 0.0, 9.0)]);
         assert!((got[0].0 - 0.001).abs() < 1e-6 && (got[1].0 - 0.001).abs() < 1e-6);
+    }
+
+    #[test]
+    fn heavy_rain_washes_more_nitrogen_out_of_the_top() {
+        let sp = &crate::sim::biome::Biome::Rainforest.params().soil;
+        let mut a = Soil::generate(8, 8, 0.5, 2);
+        let mut b = a.clone();
+        let light = vec![0.0; 64];
+        let top = |s: &Soil| s.nitrogen.iter().map(|n| n[0] + n[1]).sum::<f32>();
+        let n0 = top(&a);
+        // The same 60 mm: three ordinary days, or one soaking day and two dry ones.
+        for _ in 0..3 {
+            a.step(20.0, 25.0, 0.5, &light, sp);
+        }
+        b.step(60.0, 25.0, 0.5, &light, sp);
+        b.step(0.0, 25.0, 0.5, &light, sp);
+        b.step(0.0, 25.0, 0.5, &light, sp);
+        assert!(top(&b) < top(&a), "a soaking day washes more out: {n0} -> {} vs {}", top(&a), top(&b));
     }
 }

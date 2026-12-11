@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-11 [Claude], branch 0.0.21 (version 0.0.21): the nitrogen pinch
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in the clone E:\dev\ai_clones\Phloem (shared with Gemini, who works on the graphics: only my files committed). Franz: step 1 of his build order, nitrogen as a real bottleneck.
+- bloom.rs: a flower bud costs 0.004 g nitrogen, a fruit 0.05 g over its seven weeks (seeds are rich in protein). Flowers and fruit only use nitrogen above `Plant::n_floor`, 80% of what the leaves need; how many buds form is limited by the spare nitrogen as well as the spare sugar, and young fruit short of nitrogen is dropped like fruit short of sugar (`Bloom::dropped_n`, saved, `#[serde(default)]`). Log: when nitrogen holds the flowers back, when a ready plant is too short of nitrogen to flower, and whether dropped fruit lacked sugar or nitrogen. Leaves already cost nitrogen (regrowth after snails, storms or leaf fall included).
+- soil.rs: drainage leaches up to three times as much nitrogen on very wet days (60 mm and more) as before; what leaves the deepest layer is lost.
+- world.rs: during soaking rain and early rains the nitrogen in the litter and topsoil of your root zone is tracked (`World::washout`, saved); when the rain ends the log says how much was washed out (from 5%).
+- Guide: Flowering explains the nitrogen; What's new.
+- Probe (20 games, 5 years, release; saved as workspace\probes\nitrogen_pinch_probe.rs): rainforest heavy rains wash out 5 to 12% of the root zone's top nitrogen each; nitrogen now limits the flower count there (seeds per game fell, for example 105 to 35 and 66 to 12), first seeds at the same ages as before; the woodland's soil and leaf resorption keep it rich, little change (one game dropped 3 fruit for nitrogen).
+- Checks: `cargo build` 0 warnings; `cargo test --lib` 104 passed, 2 ignored (new: fruit needs nitrogen beyond the leaves' floor; a soaking day washes more out of the top than the same rain over three days). Smoke: rainforest `--shots` OK, `--saves` twice OK (continued day 803 to 1633), woodland OK. Two Phloem windows were open (Franz or Gemini), so the running target\debug\phloem.exe was renamed aside to build; frame times are inflated by them.
+
 ## 2026-12-11 [Claude], branch 0.0.21 (version 0.0.21): the cards by binomial; rainforest neighbours are real species
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), code in the clone E:\dev\ai_clones\Phloem; the cards renamed in place in Franz's Phloem folder (workspace\flow assets 2k, git-ignored). Franz: get the cards working with what we have, named Genus_species_kind.jpg.
 - Cards: all 314 in workspace\flow assets 2k renamed to `Genus_species_kind.jpg` (kind life, hero, macro or habit; more of a kind `_p2`, `_p3`), the binomial read from the title printed on each card; mixed moss and lichen charts are `Mixed_mosses_lichens_macro`. Seven byte-identical copies moved to `_duplicates`.

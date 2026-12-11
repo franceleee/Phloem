@@ -5,6 +5,7 @@
 //! goal: the Flowers setting decides how much it spends on it.
 
 use super::biome::Rest;
+use super::physiology::LEAF_N_PER_M2;
 use super::plant::Plant;
 use super::world::World;
 use rand::Rng;
@@ -19,6 +20,11 @@ pub const MIN_NODES: usize = 300;
 /// Sugar for one flower (paid when the bud forms) and for one fruit (paid as it grows), g C.
 pub const FLOWER_COST: f32 = 0.04;
 pub const FRUIT_COST: f32 = 0.4;
+/// Nitrogen for a flower bud, and for a fruit over its growth (seeds are rich in protein), g.
+pub const FLOWER_N: f32 = 0.004;
+pub const FRUIT_N: f32 = 0.05;
+/// Fruit never draws the plant's nitrogen below this share of what its leaves need.
+const N_FLOOR: f32 = 0.8;
 /// Share of the spare stored sugar the flowers and fruit may claim at full Flowers.
 const SPEND_SHARE: f32 = 0.3;
 /// Days a bud takes to open, a flower stays open, a fruit grows, and a ripe fruit hangs.
@@ -74,6 +80,9 @@ pub struct Bloom {
     pub flowers: u32,
     pub set: u32,
     pub dropped: u32,
+    /// Of the fruit dropped this season, how many for want of nitrogen.
+    #[serde(default)]
+    pub dropped_n: u32,
     pub season_seeds: u32,
 }
 
@@ -123,7 +132,13 @@ impl Plant {
         let cost = take as f32 * FLOWER_COST;
         self.root_sugar -= cost;
         self.report.spent_growth += cost;
+        self.n_pool = (self.n_pool - take as f32 * FLOWER_N).max(0.0);
         take
+    }
+
+    /// The nitrogen the plant keeps for its leaves; flowers and fruit only use what lies above, g.
+    pub fn n_floor(&self) -> f32 {
+        N_FLOOR * (0.02 + self.leaf_area() * LEAF_N_PER_M2 * 0.4)
     }
 }
 
@@ -135,6 +150,8 @@ struct Day {
     ripe: u32,
     seeds: u32,
     dropped: u32,
+    /// Of those, dropped for want of nitrogen.
+    dropped_n: u32,
     done: bool,
 }
 
@@ -156,6 +173,8 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
     let had = !p.flowers.is_empty();
     // Fruit never draws the stores below what the coming rest needs.
     let rest_floor = p.rest_need();
+    // Nor the nitrogen below what the leaves need.
+    let n_floor = p.n_floor();
     let spf = p.seeds_per_fruit();
     let mut keep = Vec::with_capacity(p.flowers.len());
     let flowers = std::mem::take(&mut p.flowers);
@@ -191,11 +210,15 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
             Stage::Fruit => {
                 if warm {
                     let need = FRUIT_COST / FRUIT_DAYS;
+                    let need_n = FRUIT_N / FRUIT_DAYS;
                     let local = p.phytomers[f.node].sugar.max(0.0).min(need);
                     let from_store = need - local;
-                    if from_store <= 0.0 || p.root_sugar - from_store > rest_floor {
+                    let sugar_ok = from_store <= 0.0 || p.root_sugar - from_store > rest_floor;
+                    let n_ok = p.n_pool - need_n > n_floor;
+                    if sugar_ok && n_ok {
                         p.phytomers[f.node].sugar -= local;
                         p.root_sugar -= from_store;
+                        p.n_pool -= need_n;
                         p.report.spent_growth += need;
                         f.days += 1.0;
                         f.size = (f.days / FRUIT_DAYS).clamp(0.05, 1.0);
@@ -205,6 +228,9 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
                         if f.starved >= STARVE_DROP {
                             p.litter += FRUIT_COST * f.size;
                             day.dropped += 1;
+                            if sugar_ok {
+                                day.dropped_n += 1;
+                            }
                             regrow(p, f.node);
                             continue;
                         }
@@ -266,19 +292,26 @@ impl World {
             p.bloom.decided = p.bloom.season;
             let spare = p.root_sugar - p.rest_need();
             let per = FLOWER_COST + FRUIT_COST;
+            let spare_n = p.n_pool - p.n_floor();
+            let per_n = FLOWER_N + FRUIT_N;
             if p.flowering < 0.01 {
                 notes.push(format!("{name} is old enough to flower, but Flowers is at 0%: it keeps growing instead this year."));
             } else if spare < per * 2.0 {
                 notes.push(format!("{name} is old enough to flower, but its stores are too thin this year: it flowers once it has sugar to spare beyond the coming rest."));
+            } else if spare_n < per_n * 2.0 {
+                notes.push(format!("{name} is old enough to flower and has the sugar, but is short of nitrogen this year: seeds need it, and the leaves come first. More nitrogen from richer soil (steer the roots) or the fungus (Fungus) lets it flower."));
             } else {
                 let most = (4.0 + 36.0 * p.traits.fecundity) * p.flowering;
                 let afford = spare * SPEND_SHARE * p.flowering / per;
-                let n = most.min(afford).max(1.0) as usize;
+                let afford_n = spare_n * SPEND_SHARE * p.flowering / per_n;
+                let n = most.min(afford).min(afford_n).max(1.0) as usize;
+                let n_bound = afford_n < most.min(afford);
                 let made = p.start_flowers(n);
                 if made > 0 {
                     p.bloom.flowers = made as u32;
                     p.bloom.set = 0;
                     p.bloom.dropped = 0;
+                    p.bloom.dropped_n = 0;
                     p.bloom.season_seeds = 0;
                     let tips = if made == 1 { "one shoot tip".to_string() } else { format!("{made} shoot tips") };
                     if p.bloom.first_bud.is_none() {
@@ -286,6 +319,9 @@ impl World {
                         notes.push(format!("{name} is old and strong enough to flower: buds are forming at {tips}. Those tips stop growing, and the flowers and fruit draw on the stored sugar (Flowers)."));
                     } else {
                         notes.push(format!("Flower buds are forming at {tips}."));
+                    }
+                    if n_bound {
+                        notes.push("Nitrogen holds the flowers back this year: seeds need it, and the leaves come first. Richer soil (steer the roots) or the fungus (Fungus) would allow more.".to_string());
                     }
                 }
             }
@@ -296,6 +332,7 @@ impl World {
         let p = &mut self.player;
         p.bloom.set += d.set;
         p.bloom.dropped += d.dropped;
+        p.bloom.dropped_n += d.dropped_n;
         p.bloom.seeds += d.seeds;
         p.bloom.season_seeds += d.seeds;
         if d.opened > 0 && p.bloom.first_open.is_none() {
@@ -312,13 +349,14 @@ impl World {
             notes.push(format!("Your first seeds are ripe: {s} seed{} fall around your stem. {name} has made the next generation.", if s == 1 { "" } else { "s" }));
         } else if d.done {
             let b = &p.bloom;
-            let dropped = if b.dropped > 0 { format!("; {} young fruit dropped when sugar ran short", b.dropped) } else { String::new() };
+            let short = |b: &Bloom| if b.dropped_n == b.dropped { "nitrogen" } else if b.dropped_n == 0 { "sugar" } else { "sugar or nitrogen" };
+            let dropped = if b.dropped > 0 { format!("; {} young fruit dropped when {} ran short", b.dropped, short(b)) } else { String::new() };
             if b.season_seeds > 0 {
                 notes.push(format!("This season's fruit is done: {} seeds from {} flowers{dropped}. {} seeds in all.", b.season_seeds, b.flowers, b.seeds));
             } else if b.set == 0 {
                 notes.push(format!("No seeds this season: none of {} flowers was visited by insects. Rain and cold keep them away.", b.flowers));
             } else {
-                notes.push(format!("No seeds this season: the young fruit was dropped when sugar ran short ({} of {}).", b.dropped, b.set));
+                notes.push(format!("No seeds this season: the young fruit was dropped when {} ran short ({} of {}).", short(b), b.dropped, b.set));
             }
         }
         if d.opened + d.set + d.ripe + d.dropped > 0 || d.done || !notes.is_empty() {
@@ -356,7 +394,33 @@ mod tests {
         p.phytomers[0].age = 2000.0;
         p.root_mass = 5.0;
         p.root_sugar = 200.0;
+        p.n_pool = 5.0;
         p
+    }
+
+    #[test]
+    fn fruit_needs_nitrogen_beyond_what_the_leaves_need() {
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(5);
+        // Plenty of sugar, nitrogen only at the leaves' floor: the young fruit is dropped.
+        let mut p = grown();
+        p.start_flowers(6);
+        p.n_pool = p.n_floor();
+        let (mut seeds, mut dropped_n) = (0, 0);
+        for _ in 0..120 {
+            let d = develop(&mut p, 0.0, 20.0, &mut rng);
+            seeds += d.seeds;
+            dropped_n += d.dropped_n;
+        }
+        assert_eq!(seeds, 0, "no nitrogen to spare, no seeds");
+        assert!(dropped_n > 0, "the fruit is dropped for want of nitrogen");
+        // With nitrogen to spare, the fruit takes it.
+        let mut q = grown();
+        q.start_flowers(6);
+        let n0 = q.n_pool;
+        for _ in 0..120 {
+            develop(&mut q, 0.0, 20.0, &mut rng);
+        }
+        assert!(q.n_pool < n0 - FRUIT_N, "fruit is paid in nitrogen too: {} -> {}", n0, q.n_pool);
     }
 
     #[test]

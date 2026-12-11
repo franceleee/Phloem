@@ -25,6 +25,8 @@ fn default_light() -> LightField {
 }
 
 pub const MAX_RIVALS: usize = 400;
+/// The log tells of a heavy rain's washout when it took at least this share of the nitrogen.
+const WASHOUT_NOTE: f32 = 0.05;
 
 /// "An Annona squamosa", "a Hura crepitans".
 fn starts_with_vowel(name: &str) -> bool {
@@ -115,6 +117,10 @@ pub struct World {
     /// Leaf area snails ate during the running event, m2.
     #[serde(default)]
     pub grazed: f32,
+    /// During heavy rain: nitrogen in the root zone's litter and topsoil when it began, and how
+    /// much the rain has washed out since (g/m2).
+    #[serde(default)]
+    pub washout: [f32; 2],
     /// The scripted first visit of the snails has happened (or is no longer fitting).
     #[serde(default)]
     pub early_grazers_done: bool,
@@ -291,6 +297,7 @@ impl World {
             clearing: origin,
             site: super::site::Site::Clearing,
             grazed: 0.0,
+            washout: [0.0, 0.0],
             early_grazers_done: false,
             shade_rivals: Vec::new(),
             canopy_war_announced: false,
@@ -525,7 +532,9 @@ impl World {
             }
         }
 
+        let before = self.root_zone_n();
         self.soil.step(c.rain, c.temp, c.vpd, &self.ground_light, &biome.soil);
+        self.washout_step(before);
 
         // Who updates today: near rivals every day, distant ones less often (they catch up with dt).
         let p = self.player.origin;
@@ -660,6 +669,41 @@ impl World {
             HazardKind::LateRains => self.climate.modify(1.5, Some(0.0), None, 0.7),
             HazardKind::EarlyRains => self.climate.modify(-1.0, Some(h.strength), None, 1.25),
             HazardKind::Aphids | HazardKind::Grazers => {}
+        }
+    }
+
+    /// Mineral nitrogen in the litter and topsoil (the top two layers) where the player's roots
+    /// draw, g per m2 averaged over the root zone.
+    fn root_zone_n(&self) -> f32 {
+        let z = &self.player.root_zone;
+        let total: f32 = z.cells.iter().map(|c| c.2).sum();
+        if total <= 0.0 {
+            return 0.0;
+        }
+        z.cells.iter().filter(|c| c.1 < 2).map(|c| self.soil.nitrogen[c.0][c.1] * c.2).sum::<f32>() / total
+    }
+
+    /// Soaking rain (and early rains) wash nitrogen out of the litter and topsoil: count what
+    /// leaves the player's root zone over the event and say so when it ends.
+    fn washout_step(&mut self, before: f32) {
+        let Some(h) = self.hazards.current.clone() else { return };
+        if !matches!(h.kind, HazardKind::SoakingRain | HazardKind::EarlyRains) {
+            return;
+        }
+        let day = self.climate.day;
+        if day == h.start {
+            self.washout = [before, 0.0];
+        }
+        self.washout[1] += (before - self.root_zone_n()).max(0.0);
+        if day + 1 == h.start + h.days {
+            let [start, lost] = self.washout;
+            self.washout = [0.0, 0.0];
+            if start > 1e-6 && lost / start >= WASHOUT_NOTE {
+                self.log(format!(
+                    "The heavy rain washed about {:.0}% of the nitrogen out of the litter and topsoil where your roots draw. Good for water, hard on nitrogen: the fungus (Fungus) and roots steered to richer soil make up for it.",
+                    lost / start * 100.0
+                ));
+            }
         }
     }
 
