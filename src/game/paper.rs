@@ -1,7 +1,7 @@
 //! The shoebox-diorama look (prototype, rainforest only): the neighbouring plants are paper
 //! cut-outs from Franz's life-stage cards instead of 3D crowns and trunks. Each species has a strip
 //! of four stages (seedling, sapling, juvenile, mature, see `paper_cards`, made by
-//! tools/make_paper.py); a plant stands as the stage its height has reached, scaled to its real
+//! tools/make_paper.py); a plant stands in the stage selected by its age and height, scaled to its real
 //! height, turned to face the camera, tinted by its health and the season. The simulation is not
 //! touched. Gaea's "Paper look" switch (on by default) or the `--classic` argument turn it off.
 
@@ -185,8 +185,11 @@ fn card_for(r: &Rival, w: &World) -> usize {
     pool[((hash01(r.species, 43) * pool.len() as f32) as usize).min(pool.len() - 1)]
 }
 
-/// Life stage from height: seedling, sapling, juvenile, mature (metres, by growth form).
+/// The seedling card stays through the first six months; height then selects later stages.
 fn stage_for(r: &Rival) -> usize {
+    if super::rival_render::seedling_age(r.age) {
+        return 0;
+    }
     let [a, b, c] = match r.form {
         Form::Tree => [0.3, 2.0, 8.0],
         Form::Shrub => [0.3, 0.8, 1.6],

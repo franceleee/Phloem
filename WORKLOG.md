@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-11 [ChatGPT], branch 0.0.22 (version 0.0.22): rival seedlings
+- `tree_shapes.rs`: the shared classic seedling crown now has exactly two opposite cotyledon leaves; its four shared variants differ only slightly in angle and size.
+- `rival_render.rs`: new rivals keep that look for the first 180 days, regardless of height or growth form. The age rule has a boundary unit test; the existing renderer test now checks that a tall but young rival remains a seedling.
+- `paper.rs`: for the same first 180 days, a rival wears the seedling stage of its own species card; after that, the existing height-based sapling, juvenile and mature stages apply. The simulation is unchanged.
+- Guide: explained the two-leaf start and the paper life-stage cards; added the 0.0.22 What's new line.
+- Checks: not built or tested, as instructed. Source was reviewed against the Bevy 0.20.1 mesh and material patterns already used in the project. The new unit tests are committed but have not been run.
+
 ## 2026-12-11 [Claude], branch 0.0.21 (version 0.0.21): the nitrogen pinch
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in the clone E:\dev\ai_clones\Phloem (shared with Gemini, who works on the graphics: only my files committed). Franz: step 1 of his build order, nitrogen as a real bottleneck.
 - bloom.rs: a flower bud costs 0.004 g nitrogen, a fruit 0.05 g over its seven weeks (seeds are rich in protein). Flowers and fruit only use nitrogen above `Plant::n_floor`, 80% of what the leaves need; how many buds form is limited by the spare nitrogen as well as the spare sugar, and young fruit short of nitrogen is dropped like fruit short of sugar (`Bloom::dropped_n`, saved, `#[serde(default)]`). Log: when nitrogen holds the flowers back, when a ready plant is too short of nitrogen to flower, and whether dropped fruit lacked sugar or nitrogen. Leaves already cost nitrogen (regrowth after snails, storms or leaf fall included).

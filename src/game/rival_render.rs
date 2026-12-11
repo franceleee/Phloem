@@ -194,9 +194,16 @@ fn crown_kind(r: &Rival, rf: bool) -> usize {
 /// Crown kind of a seedling: a few young leaves on a hair-thin stem, whatever it will grow into.
 const SEEDLING_KIND: usize = 4;
 
-/// A plant this small is drawn as a seedling: herbs under 15 cm, anything else under 30 cm.
+/// New rivals keep the seedling look for their first six months, whatever their growth form.
+const SEEDLING_DAYS: f32 = 180.0;
+
+/// Whether an age in days still gets the seedling look (also used by the paper life-stage cards).
+pub(super) fn seedling_age(age_days: f32) -> bool {
+    age_days < SEEDLING_DAYS
+}
+
 fn seedling(r: &Rival) -> bool {
-    r.height < if r.form == Form::Herb { 0.15 } else { 0.3 }
+    seedling_age(r.age)
 }
 
 /// Share of rainforest tree species drawn as palms; the rest are dipterocarps.
@@ -633,17 +640,26 @@ mod tests {
         let dna = crate::sim::dna::Dna::random(&mut rand_chacha::ChaCha8Rng::seed_from_u64(9));
         let mut r = Rival::new(5, 3, 0.0, 0.0, dna, 0.0);
         r.form = Form::Shrub;
-        r.height = 0.1;
-        assert!(seedling(&r));
+        r.height = 1.0;
+        assert!(seedling(&r), "a young rival stays a seedling even if tall");
         assert_eq!(crown_kind(&r, false), SEEDLING_KIND);
         assert_eq!(crown_kind(&r, true), SEEDLING_KIND);
         assert!(slot(&r, false) / VARIANTS == SEEDLING_KIND && slot(&r, false) < (SEEDLING_KIND + 1) * VARIANTS);
-        r.height = 1.0;
+        r.age = SEEDLING_DAYS;
         assert!(!seedling(&r));
+        assert_eq!(crown_kind(&r, false), 2);
         r.form = Form::Herb;
-        r.height = 0.1;
+        r.age = 0.0;
         assert!(seedling(&r));
-        r.height = 0.5;
+        r.age = SEEDLING_DAYS;
         assert!(!seedling(&r));
+    }
+
+    #[test]
+    fn seedling_look_uses_the_first_six_months() {
+        assert!(seedling_age(0.0));
+        assert!(seedling_age(SEEDLING_DAYS - 1.0));
+        assert!(!seedling_age(SEEDLING_DAYS));
+        assert!(!seedling_age(SEEDLING_DAYS + 1.0));
     }
 }
