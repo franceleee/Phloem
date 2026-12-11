@@ -10,6 +10,7 @@ pub mod guide_text;
 mod interact;
 mod manual;
 mod marker;
+mod neighbours;
 pub mod palette;
 pub mod paper;
 mod paper_cards;
@@ -198,7 +199,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             settings::SettingsPlugin,
             gaea::GaeaPlugin,
         ))
-        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin))
+        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, neighbours::NeighboursPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
         app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).add_plugins(smoke::SmokePlugin);

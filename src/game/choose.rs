@@ -290,11 +290,19 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
             Tip(super::guide_text::tip("preview")),
         ))
         .with_children(|b| draw_preview(b, preview, scale, green));
-        card.spawn(Node { align_items: AlignItems::Center, margin: UiRect::bottom(px(4)), ..default() }).with_children(|r| {
-            r.spawn((Text::new(dna.summary()), font(TYPE_TITLE), TextColor(TEXT)));
+        let m = crate::sim::moniker::of(dna);
+        card.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|r| {
+            r.spawn((
+                Text::new(format!("The {}", m.name)),
+                font(TYPE_TITLE),
+                TextColor(TEXT),
+                RelativeCursorPosition::default(),
+                Tip(format!("The {}\n{}\n{}", m.name, m.about, super::guide_text::tip("monikers").split_once('\n').map_or("", |x| x.1))),
+            ));
             r.spawn(Node { flex_grow: 1.0, ..default() });
             r.spawn(gbutton("Keep", Action::KeepSeed(i)));
         });
+        card.spawn((Text::new(dna.summary()), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::bottom(px(4)), ..default() }));
         for t in dna.tendencies() {
             let tip = format!("{}\nFrom {} to {}. This seed: {}.", t.name, t.low, t.high, word(&t));
             card.spawn((

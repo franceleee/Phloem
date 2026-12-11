@@ -111,7 +111,75 @@ pub struct World {
     /// Running totals for the current season, summed up in the log when it ends.
     #[serde(default)]
     pub season_stats: SeasonStats,
+    /// The neighbours pressing on your plant lately (shade and root water), for the
+    /// Neighbourhood ledger and its trends.
+    #[serde(default)]
+    pub pressure: Vec<Pressure>,
 }
+
+/// How hard one neighbour has pressed on your plant lately: running averages of the shade it
+/// casts and the share of your soil water it takes. Saved, so the trends survive a reload.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Pressure {
+    pub id: u32,
+    /// Shade it casts on your plant, averaged over about the last week (0..1).
+    pub shade: f32,
+    /// The same over about the last month.
+    pub shade_slow: f32,
+    /// Share of the water drawn from your root cells that it takes, about the last week.
+    pub root: f32,
+    pub root_slow: f32,
+}
+
+/// Which way a neighbour's pressure is going: its last week against its last month.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trend {
+    Rising,
+    Steady,
+    Falling,
+}
+
+impl Trend {
+    fn of(fast: f32, slow: f32) -> Trend {
+        let d = fast - slow;
+        if d > PRESSURE_TREND && d > slow * 0.15 {
+            Trend::Rising
+        } else if -d > PRESSURE_TREND && -d > slow * 0.15 {
+            Trend::Falling
+        } else {
+            Trend::Steady
+        }
+    }
+    pub fn word(self) -> &'static str {
+        match self {
+            Trend::Rising => "rising",
+            Trend::Steady => "steady",
+            Trend::Falling => "falling",
+        }
+    }
+}
+
+/// One line of the Neighbourhood ledger.
+#[derive(Clone, Debug)]
+pub struct LedgerRow {
+    pub id: u32,
+    /// Shade (or water share) over about the last week, 0..1.
+    pub now: f32,
+    pub trend: Trend,
+}
+
+/// Weight of today in the week-long and month-long running averages.
+const PRESSURE_FAST: f32 = 1.0 / 7.0;
+const PRESSURE_SLOW: f32 = 1.0 / 30.0;
+/// A neighbour whose pressure fell below this (both averages) leaves the ledger's memory.
+const PRESSURE_GONE: f32 = 0.003;
+/// The ledger lists neighbours from this much shade or water share.
+const LEDGER_MIN: f32 = 0.01;
+/// The week must differ from the month by this much (and by 15%) to count as a trend.
+const PRESSURE_TREND: f32 = 0.01;
+/// The ledger lists this many neighbours per kind of pressure.
+pub const LEDGER_ROWS: usize = 3;
 
 fn one() -> f32 {
     1.0
@@ -204,6 +272,7 @@ impl World {
             shade_rivals: Vec::new(),
             canopy_war_announced: false,
             season_stats: SeasonStats::default(),
+            pressure: Vec::new(),
         };
         w.populate();
         w.player.season_rest = biome.params().climate.rest;
@@ -446,6 +515,7 @@ impl World {
         self.event_effects(first_day);
         self.grazers_step();
         self.update_shade_rivals();
+        self.update_pressure();
         // Gaea: switched-off events end now.
         let off = |k: HazardKind, g: &super::gaea::Gaea| if matches!(k, HazardKind::Aphids | HazardKind::Grazers) { !g.pests } else { !g.weather_events };
         let g = self.gaea;
@@ -759,6 +829,52 @@ impl World {
             self.canopy_war_announced = true;
             self.log(text);
         }
+    }
+
+    /// Fold today's shade and root sharing into each neighbour's running averages. Root shares
+    /// are only known for neighbours that updated today (distant ones skip days), so the others
+    /// keep their averages until they do.
+    fn update_pressure(&mut self) {
+        if !self.player.alive {
+            self.pressure.clear();
+            return;
+        }
+        let day = self.climate.day;
+        for &(id, _) in self.shade_rivals.iter().chain(self.root_rivals.iter()) {
+            if !self.pressure.iter().any(|p| p.id == id) {
+                self.pressure.push(Pressure { id, ..Default::default() });
+            }
+        }
+        let today = |list: &[(u32, f32)], id: u32| list.iter().find(|x| x.0 == id).map_or(0.0, |x| x.1);
+        let rivals = &self.rivals;
+        let (shade, roots) = (&self.shade_rivals, &self.root_rivals);
+        self.pressure.retain_mut(|p| {
+            let Some(r) = rivals.iter().find(|r| r.id == p.id && r.alive) else { return false };
+            let s = today(shade, p.id);
+            p.shade += (s - p.shade) * PRESSURE_FAST;
+            p.shade_slow += (s - p.shade_slow) * PRESSURE_SLOW;
+            if r.last_update == day {
+                let w = today(roots, p.id);
+                p.root += (w - p.root) * PRESSURE_FAST;
+                p.root_slow += (w - p.root_slow) * PRESSURE_SLOW;
+            }
+            p.shade.max(p.shade_slow).max(p.root).max(p.root_slow) >= PRESSURE_GONE
+        });
+    }
+
+    /// The Neighbourhood ledger: the neighbours shading your plant most over the last week
+    /// (`roots` false), or taking most of your soil water (`roots` true), with their trend.
+    pub fn ledger(&self, roots: bool) -> Vec<LedgerRow> {
+        let mut rows: Vec<LedgerRow> = self
+            .pressure
+            .iter()
+            .map(|p| if roots { (p.id, p.root, p.root_slow) } else { (p.id, p.shade, p.shade_slow) })
+            .filter(|&(_, now, _)| now >= LEDGER_MIN)
+            .map(|(id, now, slow)| LedgerRow { id, now, trend: Trend::of(now, slow) })
+            .collect();
+        rows.sort_by(|a, b| b.now.partial_cmp(&a.now).unwrap_or(std::cmp::Ordering::Equal));
+        rows.truncate(LEDGER_ROWS);
+        rows
     }
 
     /// One line on what the plant did in the season that just ended.
@@ -1166,6 +1282,46 @@ mod tests {
         let n = w.events.len();
         w.update_shade_rivals();
         assert_eq!(w.events.len(), n);
+    }
+
+    #[test]
+    fn ledger_names_a_new_shader_as_rising_then_steady() {
+        let mut w = World::new(23);
+        w.gaea.rivals = false; // the placed tree stays as it is
+        w.gaea.weather_events = false;
+        for _ in 0..10 {
+            w.step_day();
+        }
+        let o = w.player.origin;
+        let k = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
+        let r = &mut w.rivals[k];
+        r.x = o.x + 0.2;
+        r.z = o.z;
+        r.height = w.player.height() + 4.0;
+        r.crown_r = 1.5;
+        r.leaf_area = 20.0;
+        let id = r.id;
+        for _ in 0..5 {
+            w.step_day();
+        }
+        let rows = w.ledger(false);
+        assert_eq!(rows[0].id, id, "{rows:?}");
+        assert_eq!(rows[0].trend, Trend::Rising);
+        assert!(rows.len() <= LEDGER_ROWS && rows.windows(2).all(|p| p[0].now >= p[1].now));
+        for _ in 0..150 {
+            w.step_day();
+        }
+        let rows = w.ledger(false);
+        assert_eq!(rows[0].id, id);
+        assert_eq!(rows[0].trend, Trend::Steady, "{rows:?}");
+        // Gone: it falls out of the ledger's memory.
+        let k = w.rivals.iter().position(|r| r.id == id).unwrap();
+        w.rivals[k].die();
+        w.step_day();
+        assert!(w.pressure.iter().all(|p| p.id != id));
+        // Saved and loaded: the averages come back.
+        let back: World = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        assert_eq!(back.pressure.len(), w.pressure.len());
     }
 
     #[test]

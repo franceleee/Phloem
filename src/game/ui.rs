@@ -11,6 +11,7 @@ use crate::sim::biome::Rest;
 use crate::sim::events::{Hazard, HazardKind};
 use crate::sim::physiology::TENDER_LEAF_DAYS;
 use crate::sim::plant::{Bud, Plant};
+use crate::sim::moniker;
 use crate::sim::rival::species_name;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -680,10 +681,13 @@ fn tooltip(
             } else {
                 format!("{:.1} m shorter than you", -taller)
             };
+            let m = moniker::of(&r.dna);
             let mut s = format!(
-                "{} ({})\nHeight {:.1} m   Crown {:.1} m wide\n{}\nHealth {}   Light {}   Water {}\nLeaf area {:.2} m2   {:.1} m from you",
+                "{} ({})\n{}: {}\nHeight {:.1} m   Crown {:.1} m wide\n{}\nHealth {}   Light {}   Water {}\nLeaf area {:.2} m2   {:.1} m from you",
                 species_name(&r.dna),
                 r.form_name(),
+                m.name,
+                m.about,
                 r.height,
                 r.crown_r * 2.0,
                 rel,

@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): neighbour monikers, Neighbourhood ledger, monikers on the seeds
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: continue and follow the list (ROADMAP 0.0.21: the art pass was done, so rival personalities and seed monikers next).
+- src/sim/moniker.rs: a plant's character read from its DNA. Nine monikers: Fast Pioneer, Deep Drinker, Shade Lurker, Sky Racer, Slow Fortress, Careful Saver, Wide Sprawler, Root Miser, Steady Generalist (nothing stands out). Each scores the mean of the genes it names; it is never given when one of those genes leans the other way (below 0.4, where the seed screen names the opposite tendency), so a Deep Drinker is never cautious with water. In 2000 random seeds each turns up 114 to 372 times. Chemical Bully left out: neighbours have no root toxins yet.
+- world.rs: `pressure` (saved, `#[serde(default)]`): per neighbour, week and month running averages of the shade it casts on your plant and its share of the water drawn from your root cells (root shares only on days that neighbour updated). `World::ledger` lists the top three of each with a trend (rising, steady, falling: week against month). Dead or faded neighbours drop out.
+- src/game/neighbours.rs: Neighbours button at the bottom right opens the Neighbourhood ledger (name, form, moniker, share, trend; hover a line for what the moniker means). The top bar had no room: a button there pushed Guide off a 1600 px screen.
+- Rival tooltip: moniker and its meaning under the name. Seed screen: each card is titled "The <moniker>" (tooltip explains), the two-tendency summary below it.
+- Guide: new entries Neighbourhood ledger and Monikers; Seeds and Other plants mention them; What's new 0.0.21 (0.0.20 line shortened to stay under 400 words).
+- Smoke test opens the ledger once (14_neighbours, rf10_neighbours).
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 88 passed (new: monikers for neutral and extreme DNA, no moniker contradicts its genes, every moniker occurs; ledger names a new shader as rising, then steady, forgets it when it dies, survives a save).
+- Smoke: rainforest `--shots` SMOKE OK, woodland `--shots` SMOKE OK, rainforest `--saves` twice SMOKE OK (second continued to day 1427). Looked at rf10_neighbours, 14_neighbours, rf2_wet_season (button in the corner, Guide visible again) and 0a_choose_seed (rainforest run; the woodland run's seed-screen shot came out all black once, the known one-off capture glitch).
+- Not checked: clicking the button and hovering ledger lines by mouse (Franz's part).
+
 ## 2026-12-10 [Claude], branch 0.0.21 (version 0.0.21): warm field-notebook HUD; rule: own colours where it makes sense
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home, 4 jobs). Franz: amend the rules, different colours are allowed where it makes sense; it makes sense here.
 - AGENTS.md (UI) and VISION.md section 11: Phloem may use its own UI colours as named constants used consistently. Lalim's DESIGN_GUIDE.md (Colors) got the same exception, edited in place in E:\\dev\\Programs\\Lalim with Franz's leave; not committed there (download-only folder): Franz pushes it.

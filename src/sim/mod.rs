@@ -11,6 +11,7 @@ pub mod dna;
 pub mod events;
 pub mod explore;
 pub mod light;
+pub mod moniker;
 pub mod physiology;
 pub mod plant;
 pub mod preview;

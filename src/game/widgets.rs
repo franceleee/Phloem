@@ -90,6 +90,8 @@ pub enum Action {
     Site(usize),
     /// Left panel: cycle the plan for the coming rest (Auto, Drop, Keep).
     RestPlan,
+    /// Top bar: open or close the Neighbourhood ledger.
+    Neighbours,
 }
 
 impl Action {
@@ -101,6 +103,7 @@ impl Action {
             Action::Home => "home",
             Action::Autopilot => "autopilot",
             Action::RestPlan => "rest_plan",
+            Action::Neighbours => "neighbours",
             Action::Map(MapMode::Normal) => "map_normal",
             Action::Map(MapMode::Light) => "map_light",
             Action::Map(MapMode::Moisture) => "map_water",

@@ -162,6 +162,13 @@ fn smoke_drive(
         let c = &sim.0.climate;
         println!("SMOKE rainforest frame={} day={} season={} rest={:?} temp={:.1} wet_mm={:.0}", st.frames, c.day, c.season().name(), c.rest(), c.temp, c.wet_mm);
     }
+    // The Neighbourhood ledger once.
+    if st.frames == 244 || st.frames == 256 {
+        press.write(Pressed(Action::Neighbours));
+    }
+    if st.frames == 252 {
+        shot(&mut commands, if rainforest { "rf10_neighbours" } else { "14_neighbours" });
+    }
     // Settings once.
     if st.frames == 380 || st.frames == 392 {
         press.write(Pressed(Action::Settings));

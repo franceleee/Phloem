@@ -159,7 +159,7 @@ mod tests {
             Action::Layer(Layer::Above), Action::Layer(Layer::Below), Action::Reroll, Action::Plant,
             Action::Save, Action::Continue, Action::Load, Action::LoadGame(0), Action::Back,
             Action::Guide, Action::GuideTopic(0), Action::GuideEntry(0), Action::Biome(0), Action::Biome(1),
-            Action::RestPlan, Action::Site(0), Action::Site(1), Action::Site(2),
+            Action::RestPlan, Action::Site(0), Action::Site(1), Action::Site(2), Action::Neighbours,
         ];
         for a in all {
             assert!(entry(a.guide_key()).is_some(), "{a:?} has no Guide entry");
