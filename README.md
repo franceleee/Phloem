@@ -1,6 +1,6 @@
 # Phloem
 
-A cozy-looking plant grand strategy game: you are one plant in a lush woodland edge, and underneath the calm diorama runs a 4X-depth simulation of real plant physiology.
+[[Phloem]] is what happens when the wood resource in the 4X genre take up arms and throw away the Geneva conventions.
 
 See [VISION.md](VISION.md) for the design, [ROADMAP.md](ROADMAP.md) for milestones and [WORKLOG.md](WORKLOG.md) for what changed.
 
