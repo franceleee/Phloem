@@ -31,8 +31,26 @@ impl Plugin for UiPlugin {
 #[derive(Resource, Default)]
 pub struct PointerOverUi(pub bool);
 
-/// The event log's greatest height (px).
+/// The event log's greatest height (px), and the text lines and characters per line that fit.
 const LOG_MAX_H: f32 = 186.0;
+const LOG_LINES: usize = 10;
+const LOG_CHARS: usize = 56;
+
+/// How many lines a text takes when wrapped at word breaks to `width` characters.
+fn wrapped_lines(s: &str, width: usize) -> usize {
+    let mut lines = 1;
+    let mut col = 0;
+    for word in s.split(' ') {
+        let n = word.chars().count();
+        if col > 0 && col + 1 + n > width {
+            lines += 1;
+            col = n;
+        } else {
+            col += if col > 0 { 1 + n } else { n };
+        }
+    }
+    lines
+}
 
 /// Every HUD root: hidden while the seed is being chosen.
 #[derive(Component)]
@@ -613,7 +631,18 @@ fn update_texts(
         }
     }
     if let Ok(mut t) = texts.p3().single_mut() {
-        let lines: Vec<String> = w.events.iter().rev().take(5).map(|e| format!("Day {}: {}", e.day, e.text)).collect();
+        // The latest entries, as many whole ones as fit the log's height (at least one).
+        let mut lines: Vec<String> = Vec::new();
+        let mut used = 0;
+        for e in w.events.iter().rev().take(5) {
+            let s = format!("Day {}: {}", e.day, e.text);
+            let n = wrapped_lines(&s, LOG_CHARS);
+            if !lines.is_empty() && used + n > LOG_LINES {
+                break;
+            }
+            used += n;
+            lines.push(s);
+        }
         t.0 = lines.join("\n");
     }
     let below = *layer == super::Layer::Below;
@@ -979,6 +1008,13 @@ fn slider_drag(buttons: Res<ButtonInput<MouseButton>>, phase: Res<Phase>, q: Que
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_lines_wrap_at_word_breaks() {
+        assert_eq!(wrapped_lines("short", 56), 1);
+        assert_eq!(wrapped_lines(&"word ".repeat(20), 56), 2);
+        assert_eq!(wrapped_lines(&"abcdefghi ".repeat(12), 20), 6);
+    }
 
     #[test]
     fn gauge_numbers_run_from_0_to_100() {
