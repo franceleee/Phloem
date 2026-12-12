@@ -89,7 +89,7 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] DNA step 5, the new values: flowering eagerness, fungus terms, toxin strength, hardening speed, ready defence, each with its two tests (0.0.27)
 - [x] DNA: two tests each for the older values (root share, shade stretch, leaf power, leaf life, internode, branching and leader, wood density, seed number) (0.0.32)
 - [x] Steering the roots turns easily and names every hold-up (0.0.27, after Franz's test)
-- [ ] Play on as one of your seedlings (a player choice, later)
+- [x] Play on as one of your seedlings (a player choice, 0.0.35: click any plant of your lineage to fork to it while your previous plant stays alive in the plot)
 - [x] Later dilemmas: ant pact, seedling start split, emergency leaf drop (0.0.33-0.0.34)
 
 ## 0.0.19: Early game

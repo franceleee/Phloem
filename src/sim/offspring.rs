@@ -90,6 +90,8 @@ pub struct LineageBook {
     /// The log has told the first sprout and the first runner.
     pub told_sprout: bool,
     pub told_runner: bool,
+    /// Generation of the plant you are currently playing (0 for the original seed).
+    pub current_gen: u16,
 }
 
 /// What became of one day's seeds, for the log.
@@ -265,9 +267,10 @@ impl World {
         }
         let k = self.player.kind_index();
         let dna = self.player.dna.clone();
+        let gen_now = self.lineage.current_gen;
         let mut total = Shed::default();
         for &(at, n) in fallen {
-            let s = self.shed_seeds(k, &dna, 0, 0, at, 0.0, n, false);
+            let s = self.shed_seeds(k, &dna, 0, gen_now, at, 0.0, n, false);
             total.seeds += s.seeds;
             total.kept += s.kept;
             total.lost += s.lost;
@@ -290,7 +293,8 @@ impl World {
         p.root_sugar -= n as f32 * SPORE_COST;
         p.report.spent_growth += n as f32 * SPORE_COST;
         let (k, dna, at) = (p.kind_index(), p.dna.clone(), p.origin + Vec3::Y * p.height().max(0.1));
-        let s = self.shed_seeds(k, &dna, 0, 0, at, 0.0, n, true);
+        let gen_now = self.lineage.current_gen;
+        let s = self.shed_seeds(k, &dna, 0, gen_now, at, 0.0, n, true);
         let name = self.player_name.clone();
         self.log(format!("{name} sheds spores on the wind: {} settle on the plot.", s.kept));
         s.kept
@@ -386,7 +390,8 @@ impl World {
             let spare = p.root_sugar - p.store_floor();
             if p.alive && p.age_days() > 365.0 && spare > row.cost * 4.0 && day >= self.lineage.last_runner + row.every && self.rng.random::<f32>() < 1.0 / 7.0 {
                 let (o, dna) = (p.origin, p.dna.clone());
-                if let Some(d) = self.root_runner(k, &dna, 0, 0, o.x, o.z) {
+                let gen_now = self.lineage.current_gen;
+                if let Some(d) = self.root_runner(k, &dna, 0, gen_now, o.x, o.z) {
                     self.lineage.last_runner = day;
                     let p = &mut self.player;
                     p.root_sugar -= row.cost;
@@ -470,6 +475,70 @@ impl World {
         out
     }
 
+    /// Propagation as a fork (VISION.md section 10, ROADMAP 0.0.21): take over a living plant of
+    /// your lineage in the plot, starting as it while your previous plant stays alive as a member
+    /// of your lineage (so you can return to it later if the seedling dies or whenever you wish).
+    pub fn play_as_offspring(&mut self, rival_id: u32) -> bool {
+        let Some(pos) = self.rivals.iter().position(|r| r.id == rival_id && r.alive && r.lineage.is_some()) else {
+            return false;
+        };
+        let target = self.rivals.remove(pos);
+        let lin = target.lineage.clone().unwrap();
+
+        // Keep your previous plant alive in the plot as a lineage neighbour (if it is still alive).
+        if self.player.alive {
+            let old_k = self.player.kind_index();
+            let sp = self.lineage_species(old_k);
+            let id = self.next_id;
+            self.next_id += 1;
+            let age_years = (self.player.age_days() / 365.0).max(0.05);
+            let mut old_r = Rival::new_as(form_of(SPECIES[old_k].habit), id, sp, self.player.origin.x, self.player.origin.z, self.player.dna.clone(), age_years);
+            old_r.height = self.player.height().max(0.05);
+            old_r.leaf_area = self.player.leaf_area().max(0.004);
+            old_r.root_c = self.player.root_mass.max(0.1);
+            old_r.reserve = self.player.root_sugar.max(0.1);
+            old_r.n_pool = self.player.n_pool;
+            old_r.water_status = self.player.water_status;
+            old_r.last_update = self.climate.day;
+            old_r.lineage = Some(Lineage {
+                generation: self.lineage.current_gen,
+                mother: 0,
+                born: self.climate.day.saturating_sub(self.player.age_days() as u32),
+                runner: false,
+                species: old_k as u16,
+            });
+            self.rivals.push(old_r);
+        }
+
+        // Promote the chosen offspring into your controlled plant.
+        let origin = Vec3::new(target.x, self.soil.ground_height(target.x, target.z), target.z);
+        let mut next = super::plant::Plant::new(target.dna.clone(), origin);
+        next.species = Some(lin.species);
+        next.season_rest = self.biome().params().climate.rest;
+        if lin.runner {
+            next.acclim = self.player.acclim.carried(1.0);
+        } else if lin.generation > self.lineage.current_gen {
+            next.acclim = self.player.acclim.carried(0.25);
+        }
+        next.refresh_traits();
+        next.root_mass = target.root_c.max(0.25);
+        next.root_sugar = target.reserve.max(1.6);
+        next.n_pool = target.n_pool.max(0.06);
+        next.water_status = target.water_status;
+        next.growing_days = target.age as u32;
+        next.refresh_geometry();
+        self.player = next;
+        self.lineage.current_gen = lin.generation;
+        self.season_stats = super::world::SeasonStats::begin(self.player.height());
+        self.canopy_war_announced = false;
+        self.explored = vec![false; super::world::GRID * super::world::GRID];
+        self.explore_step();
+        let kind = if lin.runner { "runner" } else { "seedling" };
+        let generation = lin.generation;
+        self.log(format!("You now play on as a generation {generation} {kind} of your lineage; your previous plant lives on in the plot."));
+        self.version += 1;
+        true
+    }
 }
 
 #[cfg(test)]
@@ -647,5 +716,35 @@ mod tests {
         v.as_object_mut().unwrap().remove("lineage");
         let old: World = serde_json::from_value(v).unwrap();
         assert!(old.seed_bank.is_empty() && old.lineage == LineageBook::default());
+    }
+
+    #[test]
+    fn play_as_offspring_forks_and_keeps_original_alive() {
+        let mut w = world_of(k("Hura crepitans"));
+        w.player.acclim.set(Gene::WaterCaution, 0.12);
+        let orig_origin = w.player.origin;
+        let orig_dna = w.player.dna.clone();
+        // Sprout a generation-1 seedling of our lineage.
+        let child_dna = orig_dna.clone().with(Gene::ShadeStretch, 0.9);
+        let sp = w.lineage_species(k("Hura crepitans"));
+        let cid = w.next_id;
+        w.next_id += 1;
+        let mut child = Rival::new_as(Form::Tree, cid, sp, 2.0, -1.5, child_dna.clone(), 0.2);
+        child.lineage = Some(Lineage { generation: 1, mother: 0, born: 100, runner: false, species: k("Hura crepitans") as u16 });
+        w.rivals.push(child);
+
+        assert!(w.play_as_offspring(cid));
+        assert_eq!(w.player.dna, child_dna);
+        assert!((w.player.acclim.get(Gene::WaterCaution) - 0.03).abs() < 1e-5, "seedling carries a quarter of mother's acclimation");
+        assert!((w.player.origin.x - 2.0).abs() < 1e-4 && (w.player.origin.z + 1.5).abs() < 1e-4);
+        assert_eq!(w.lineage.current_gen, 1);
+        // The original plant stays alive as a generation-0 lineage rival in the plot.
+        let parent = w.rivals.iter().find(|r| r.alive && r.lineage.as_ref().is_some_and(|l| l.generation == 0)).expect("original plant lives on");
+        assert!((parent.x - orig_origin.x).abs() < 1e-4 && (parent.z - orig_origin.z).abs() < 1e-4);
+        let pid = parent.id;
+        // You can return to the original plant later.
+        assert!(w.play_as_offspring(pid));
+        assert_eq!(w.player.dna, orig_dna);
+        assert_eq!(w.lineage.current_gen, 0);
     }
 }

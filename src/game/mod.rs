@@ -274,6 +274,12 @@ fn button_actions(
             Action::InnerView => inner.0 = !inner.0,
             Action::AntPact => toggle_ant_pact(&mut sim),
             Action::EmergencyShed => emergency_shed(&mut sim),
+            Action::PlayOffspring(rid) => {
+                if sim.0.play_as_offspring(rid) {
+                    sim.0.autopilot = false;
+                    home.0 = true;
+                }
+            }
             _ => {}
         }
     }

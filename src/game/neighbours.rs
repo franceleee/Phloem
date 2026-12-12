@@ -58,7 +58,7 @@ fn ledger_input(phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut ledg
     for Pressed(a) in pressed.read() {
         if *a == Action::Neighbours {
             ledger.open = !ledger.open;
-        } else if *a == Action::CloseSpeciesCard {
+        } else if *a == Action::CloseSpeciesCard || matches!(a, Action::PlayOffspring(_)) {
             card.0 = None;
         }
     }
@@ -273,5 +273,10 @@ fn species_card_panel(
             p.spawn((Text::new(height_line), font(TYPE_BODY), TextColor(TEXT)));
             p.spawn((Text::new(moniker_line), font(TYPE_BODY), TextColor(TEXT)));
             p.spawn((Text::new(note), font(TYPE_BODY), TextColor(MUTED)));
+            if let Some(lin) = &r.lineage {
+                let kind = if lin.runner { "runner" } else { "seedling" };
+                p.spawn((Text::new(format!("Your lineage: generation {} ({kind})", lin.generation)), font(TYPE_BODY), TextColor(TEXT)));
+                p.spawn(gbutton("Play as this plant", Action::PlayOffspring(rid)));
+            }
         });
 }

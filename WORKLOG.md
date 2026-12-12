@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.35 (version 0.0.35): Play on as one of your seedlings (propagation as a fork)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.34`.
+- **Propagation as a fork (`src/sim/offspring.rs`, `src/sim/world.rs`)**: added `World::play_as_offspring(rival_id)` so you can take over any living seedling or runner of your lineage in the plot, controlling it at its spot with its own DNA, species, carried acclimation (a quarter from the mother for seedlings, full for runners), and generation (carried forward into future seeds/runners) while your previous plant stays alive in the plot as a lineage neighbour (so you can return to it later if your seedling dies or whenever you wish).
+- **UI, Guide & Roadmap (`src/game/neighbours.rs`, `src/game/mod.rs`, `src/game/widgets.rs`, `src/game/guide.rs`, `src/game/guide_text.rs`, `ROADMAP.md`, `Cargo.toml`)**: clicking any plant of your lineage opens its card with a **Play as this plant** button (`Action::PlayOffspring(u32)`) that forks the campaign and glides the camera to the new plant; added the `play_offspring` Guide entry, `0.0.35` What's new line, and ticked the final unchecked item in the `0.0.21` milestone on `ROADMAP.md`.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 178 passed, 0 failed, 1 ignored (including `play_as_offspring_forks_and_keeps_original_alive`).
+- Smoke: `--smoke-test --shots` (`exit=0`) and `--smoke-test --saves` twice (save + Continue, `exit=0` each).
+
 ## 2026-12-12 [Gemini], branch 0.0.34 (version 0.0.34): biological dilemmas — Ant pact & Emergency leaf drop
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.33`.
 - **Ant pact (`src/sim/plant.rs`, `src/sim/bloom.rs`)**: added `Plant::ant_pact` (`#[serde(default)]`) and `Plant::ants_active()`. When active on warm growing days (with stored sugar above 0.05 g), extrafloral nectaries pay a daily sugar tribute (`0.04 + 0.08 * leaf_area`, capped at 15% of `root_sugar`) to recruit mercenary ants that cut snail grazing by 75%, aphid settling by 75%, aphid feeding/breeding by 70%, and clear existing colonies (`-0.06/day`) without raising leaf upkeep. Cross-system trade-off: active ants deter shy insect pollinators during flowering (`visit *= 0.65` for `Pollination::Insects`, leaving wind/self-pollinated species unaffected).

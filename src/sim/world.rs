@@ -236,7 +236,7 @@ pub struct SeasonStats {
 }
 
 impl SeasonStats {
-    fn begin(height: f32) -> Self {
+    pub(super) fn begin(height: f32) -> Self {
         SeasonStats { started: true, start_height: height, ..Default::default() }
     }
 }

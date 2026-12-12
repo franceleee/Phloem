@@ -112,6 +112,8 @@ pub enum Action {
     EmergencyShed,
     /// Close the clicked neighbour's botanical species info card.
     CloseSpeciesCard,
+    /// Propagation as a fork: take over this living plant of your lineage (by rival id).
+    PlayOffspring(u32),
 }
 
 impl Action {
@@ -128,6 +130,7 @@ impl Action {
             Action::AntPact => "ant_pact",
             Action::EmergencyShed => "emergency_shed",
             Action::CloseSpeciesCard => "species_card",
+            Action::PlayOffspring(_) => "play_offspring",
             Action::Map(MapMode::Normal) => "map_normal",
             Action::Map(MapMode::Light) => "map_light",
             Action::Map(MapMode::Moisture) => "map_water",
