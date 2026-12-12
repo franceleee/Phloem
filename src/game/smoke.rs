@@ -53,7 +53,7 @@ fn smoke_drive(
     save_as: Res<super::manual::SaveAsUi>,
     mut rig: Query<&mut CameraRig>,
     mut exit: MessageWriter<AppExit>,
-    (biome, gaps): (Res<SmokeBiome>, Res<super::gaps::Gaps>),
+    (biome, gaps, fallen): (Res<SmokeBiome>, Res<super::gaps::Gaps>, Res<super::fallen::Fallen>),
 ) {
     let rainforest = biome.0 == Biome::Rainforest;
     if st.started.is_none() {
@@ -302,6 +302,17 @@ fn smoke_drive(
             r.follow = true;
         }
     }
+    // Make sure the storm breaks something, so the broken branches on the ground get a shot.
+    if st.frames == 287 {
+        use rand::SeedableRng;
+        let mut r = rand_chacha::ChaCha8Rng::seed_from_u64(11);
+        let broken = sim.0.player.storm(1.0, &mut r);
+        sim.0.version += 1;
+        println!("SMOKE storm broke {broken} branches");
+    }
+    if st.frames == 290 {
+        println!("SMOKE storm-broken branches lying={}", fallen.lying());
+    }
     // A storm, so its gusts and blown leaves get a shot.
     if st.frames == 274 {
         let day = sim.0.climate.day;
@@ -313,7 +324,8 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let woodland: [(u32, f32, MapMode, &str, f32); 21] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 22] = [
+            (291, 1.8, MapMode::Normal, "18_storm_branches", 0.54),
             (147, 1.2, MapMode::Normal, "16_inner_view", 0.54),
             (326, 8.0, MapMode::Normal, "17_fungus_trading", 0.54),
             (176, 7.0, MapMode::Normal, "3c_fruit_a", 0.54),
@@ -338,7 +350,8 @@ fn smoke_drive(
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 18] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 19] = [
+            (291, 1.8, MapMode::Normal, "rf17_storm_branches", 0.54),
             (322, 9.0, MapMode::Normal, "rf16_light_gap", 0.5),
             (182, 10.0, MapMode::Normal, "rf15_late_dry_close", 0.54),
             (147, 1.2, MapMode::Normal, "rf12_inner_view", 0.54),

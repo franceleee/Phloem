@@ -21,6 +21,9 @@ impl Plugin for MilestonesPlugin {
 
 /// Firsts of weather are only announced while the plant is this young (days).
 const YOUNG_DAYS: f32 = 400.0;
+/// A seedling's first true leaves come within this many days (later, leaves coming back after a
+/// rest are not a first).
+const TRUE_LEAF_DAYS: f32 = 90.0;
 /// Height marks (m) announced as the plant passes them.
 const MARKS: [f32; 6] = [0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
 
@@ -73,7 +76,7 @@ pub fn lines(w: &World, before: &Seen, now: &Seen, told: &mut HashSet<String>) -
         return out;
     }
     let young = p.age_days() < YOUNG_DAYS;
-    if before.leaves < 3 && now.leaves >= 3 && young {
+    if before.leaves < 3 && now.leaves >= 3 && p.age_days() < TRUE_LEAF_DAYS {
         out.push("Your plant has unfolded its first true leaves.".to_string());
     }
     if before.branches == 0 && now.branches > 0 && p.age_days() < 2.0 * 365.0 {

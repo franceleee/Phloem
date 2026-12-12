@@ -6,6 +6,7 @@ mod camera;
 mod choose;
 mod copy;
 mod gaea;
+mod fallen;
 mod gaps;
 mod guide;
 pub mod guide_text;
@@ -205,7 +206,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             gaea::GaeaPlugin,
         ))
         .add_plugins(signals::SignalsPlugin)
-        .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin))
+        .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin, fallen::FallenPlugin))
         .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, neighbours::NeighboursPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
