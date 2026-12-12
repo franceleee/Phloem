@@ -209,6 +209,20 @@ fn section_mesh(sim: &Sim, mode: MapMode, point: Vec3, toward: Vec3) -> Mesh {
             ta -= d;
             tb -= d;
         }
+        // The floor of the cut-away part of the box, at the slab's bottom: the roots shown in
+        // front of the cut hang over soil, not over empty space.
+        let reach_out = |p: Vec3| -> f32 {
+            let lx = if toward.x > 1e-4 { (half - p.x) / toward.x } else if toward.x < -1e-4 { (-half - p.x) / toward.x } else { f32::MAX };
+            let lz = if toward.z > 1e-4 { (half - p.z) / toward.z } else if toward.z < -1e-4 { (-half - p.z) / toward.z } else { f32::MAX };
+            lx.min(lz).max(0.0)
+        };
+        // Plain deep soil (not a cell of the map, so no map colour or fog).
+        let deep = if sim.0.biome() == crate::sim::biome::Biome::Rainforest { pal::LATERITE } else { pal::BARE_SOIL };
+        let fc = lin(pal::shade(deep, 0.5));
+        let (ab, bb) = (Vec3::new(a.x, ta, a.z), Vec3::new(b.x, tb, b.z));
+        let (af, bf) = (ab + toward * reach_out(a), bb + toward * reach_out(b));
+        tri(&mut pos, &mut nor, &mut col, ab, bf, bb, fc, fc, fc);
+        tri(&mut pos, &mut nor, &mut col, ab, af, bf, fc, fc, fc);
     }
     build_mesh(pos, nor, col)
 }
