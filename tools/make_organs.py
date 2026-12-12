@@ -216,13 +216,22 @@ def cut_leaf(a, plant, pick):
 
 
 def leaf_png(cut):
-    """The leaf scaled to LEAF_H tall, a soft 1 px edge, and the white patch column on the right."""
+    """The leaf scaled to LEAF_H tall, a soft 1 px de-fringed edge, and the white patch column on the right."""
     hgt, wid = cut["alpha"].shape
     k = LEAF_H / hgt
     W = max(8, int(round(wid * k)))
     rgb = cv2.resize(cut["rgb"], (W, LEAF_H), interpolation=cv2.INTER_AREA)
     al = cv2.resize(cut["alpha"], (W, LEAF_H), interpolation=cv2.INTER_AREA)
     al = cv2.GaussianBlur(al, (3, 3), 0)
+    # Decontaminate edge RGB so bilinear filtering never samples cream-paper halo at leaf margins.
+    solid = (al >= 220).astype(np.uint8)
+    solid = cv2.erode(solid, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    if solid.any():
+        _, labels = cv2.distanceTransformWithLabels((1 - solid).astype(np.uint8), cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_PIXEL)
+        ys, xs = np.nonzero(solid)
+        fringe = (al > 0) & (solid == 0)
+        idx = np.clip(labels[fringe] - 1, 0, len(ys) - 1)
+        rgb[fringe] = rgb[ys[idx], xs[idx]]
     out = np.zeros((LEAF_H, W + 2 * GAP + PATCH, 4), np.uint8)
     out[:, :W, :3] = rgb
     out[:, :W, 3] = al

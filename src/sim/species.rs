@@ -201,6 +201,18 @@ impl SpeciesRow {
         self.values.iter().fold(Dna::from_str(""), |d, v| d.with(v.0, v.1))
     }
 
+    /// A random individual of this species: each listed value drawn near its typical setting
+    /// inside its range, unlisted values random, so every seed is distinct yet genuinely this species.
+    pub fn random_dna(&self, rng: &mut impl rand::Rng) -> Dna {
+        let mut d = Dna::random(rng);
+        for &(g, t, lo, hi) in self.values {
+            let spread = (hi - lo) * 0.38;
+            let v = (t + rng.random_range(-spread..=spread)).clamp(lo, hi);
+            d = d.with(g, v);
+        }
+        d
+    }
+
     /// The plant words for its ways, for the Guide and the log ("exploding pods, insects").
     pub fn ways(&self) -> String {
         let pol = match self.pollination {
@@ -338,5 +350,20 @@ mod tests {
             seen[closest(|g| d.value(g))] += 1;
         }
         assert!(seen.iter().filter(|&&n| n > 0).count() >= 4, "{seen:?}");
+    }
+
+    #[test]
+    fn random_dna_for_a_species_stays_in_its_ranges_and_resolves_to_it() {
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(99);
+        for (k, s) in SPECIES.iter().enumerate() {
+            for _ in 0..20 {
+                let d = s.random_dna(&mut rng);
+                assert_eq!(closest(|g| d.value(g)), k, "{}", s.binomial);
+                for &(g, _, lo, hi) in s.values {
+                    let v = d.value(g);
+                    assert!(v >= lo - 0.02 && v <= hi + 0.02, "{} {g:?}: {v} not in {lo}..{hi}", s.binomial);
+                }
+            }
+        }
     }
 }

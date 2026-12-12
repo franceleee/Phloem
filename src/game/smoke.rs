@@ -66,9 +66,9 @@ fn smoke_drive(
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
     };
-    // The seed screen, then planting the first seed the way the player would; a rainforest run
-    // picks Rainforest under Place first.
-    if st.frames == 10 && biome.0 != Biome::Woodland {
+    // The seed screen, then planting the first seed the way the player would; if --biome differs
+    // from the starting biome, switch Place first.
+    if st.frames == 10 && biome.0 != sim.0.biome() {
         let i = Biome::ALL.iter().position(|b| *b == biome.0).unwrap_or(0);
         press.write(Pressed(Action::Biome(i)));
     }

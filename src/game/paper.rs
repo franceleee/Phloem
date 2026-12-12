@@ -187,12 +187,12 @@ impl PaperSway {
     }
 }
 
-/// A 2x2 curved and gently V-folded sub-card mesh (8 triangles) for a single modular block,
-/// centred around `b.pivot` so scaling and swaying pivot cleanly at the stem/branch anchor.
+/// A 4x4 smoothly curved dome sub-card mesh for a single cohesive piece, centred around
+/// `b.pivot` so swaying pivots cleanly at the stem/trunk-fork anchor without creasing or seams.
 fn block_mesh(stage: usize, b: &PaperBlock) -> Mesh {
     let (u0, u1) = (stage as f32 / 4.0, (stage + 1) as f32 / 4.0);
-    const COLS: usize = 2;
-    const ROWS: usize = 2;
+    const COLS: usize = 4;
+    const ROWS: usize = 4;
     let mut pos = Vec::with_capacity(COLS * ROWS * 6);
     let mut nrm = Vec::with_capacity(COLS * ROWS * 6);
     let mut uv = Vec::with_capacity(COLS * ROWS * 6);
@@ -206,13 +206,16 @@ fn block_mesh(stage: usize, b: &PaperBlock) -> Mesh {
         let x = rx0 + (rx1 - rx0) * sx;
         let y = ry0 + (ry1 - ry0) * sy;
         let tx = x + 0.5;
-        let arch = (std::f32::consts::PI * y).sin() * 0.75 + y * 0.25;
-        let v_fold = 1.0 - 2.0 * x.abs();
-        let z = 0.045 * v_fold * arch;
-        let facet = -x * 2.0;
-        let shade = 1.0 + 0.07 * facet * (0.35 + 0.65 * y);
+        let arch = (std::f32::consts::PI * y).sin() * 0.7 + y * 0.3;
+        // Smooth cylindrical dome camber instead of a sharp crease.
+        let dome = (1.0 - 4.0 * x * x).max(0.0);
+        let z = 0.045 * dome * arch;
+        let facet = -x * 1.6;
+        // Subtle ground-contact AO near the base (y=0) and warm top-left light on the crown.
+        let ao = 0.88 + 0.12 * (y / 0.18).clamp(0.0, 1.0);
+        let shade = ao * (1.0 + 0.065 * facet * (0.35 + 0.65 * y));
         let c = [shade * (1.0 + 0.015 * facet), shade, shade * (1.0 - 0.02 * facet), 1.0];
-        let dz_dx = if x.abs() < 1e-4 { 0.0 } else { -0.09 * x.signum() * arch };
+        let dz_dx = -0.36 * x * arch;
         let n = Vec3::new(-dz_dx, 0.72, 0.66).normalize();
         (Vec3::new(x - px, y - py, z), n, [u0 + (u1 - u0) * tx, 1.0 - y], c)
     };
@@ -467,17 +470,10 @@ fn stage_progress(r: &Rival, card: usize) -> f32 {
     ((r.height - lo) / (hi - lo).max(0.05)).clamp(0.0, 1.0)
 }
 
-/// Stop-motion quantized growth scale + per-individual variation for one modular block.
-fn block_growth_scale(b: &PaperBlock, progress: f32, seed: u32) -> f32 {
-    let vary = 0.92 + 0.16 * hash01(seed, 70 + b.order as u32);
-    if b.role == 0 {
-        return vary;
-    }
-    let start = (b.order.saturating_sub(1) as f32) * 0.12 + hash01(seed, 60 + b.order as u32) * 0.10;
-    let raw = ((progress - start) / 0.55).clamp(0.0, 1.0);
-    // Keep canopy/branch blocks anchored at >= 0.76 so trunks never look chopped bare.
-    let stepped = 0.76 + 0.24 * (raw * 6.0).ceil() / 6.0;
-    stepped * vary
+/// Keep trunk and crown locked at uniform scale (1.0) so pieces always read as one cohesive
+/// whole plant with zero misaligned seams.
+fn block_growth_scale(_b: &PaperBlock, _progress: f32, _seed: u32) -> f32 {
+    1.0
 }
 
 /// A paper plant's canopy: (share of its canopy blocks still up, size of the ones up). A plant
@@ -825,16 +821,17 @@ fn animate_paper(
         tf.rotation = base_rot * Quat::from_euler(EulerRot::XYZ, lx + sx, 0.0, lz + sz);
     }
 
-    // Secondary local sway on individual modular canopy/frond/leaf blocks around their pivots.
+    // Subtle, cohesive secondary flex on the crown around its trunk-fork pivot so the upper
+    // canopy breathes naturally as part of the whole tree without opening seams.
     if !far {
-        let micro_amp = 0.028 + 0.025 * sim.0.climate.cloud;
+        let micro_amp = 0.015 + 0.014 * sim.0.climate.cloud;
         for (mut btf, node) in &mut bq {
             if node.role == 0 || node.fallen {
                 continue;
             }
-            let w1 = (t * 2.1 + node.phase).sin();
-            let w2 = (t * 3.3 + node.phase * 1.4).cos();
-            btf.rotation = Quat::from_euler(EulerRot::XYZ, w2 * micro_amp * 0.55, 0.0, w1 * micro_amp);
+            let w1 = (t * 1.7 + node.phase).sin();
+            let w2 = (t * 2.5 + node.phase * 1.3).cos();
+            btf.rotation = Quat::from_euler(EulerRot::XYZ, w2 * micro_amp * 0.45, 0.0, w1 * micro_amp);
         }
     }
 }

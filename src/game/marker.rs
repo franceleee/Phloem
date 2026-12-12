@@ -22,6 +22,8 @@ impl Plugin for MarkerPlugin {
 #[derive(Component)]
 struct Halo;
 #[derive(Component)]
+struct PlayerShadow;
+#[derive(Component)]
 struct Label;
 
 #[derive(Resource)]
@@ -72,8 +74,30 @@ pub fn halo_image() -> Image {
     )
 }
 
+/// Soft radial contact shadow disc under the player's plant, grounding it onto the moss floor.
+fn player_shadow_image() -> Image {
+    let n = 64usize;
+    let mut px = vec![0u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, (y as f32 + 0.5) / n as f32 * 2.0 - 1.0);
+            let r2 = (dx * dx + dy * dy).min(1.0);
+            let a = (1.0 - r2).powi(2);
+            px[(y * n + x) * 4 + 3] = (a * 255.0) as u8;
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        px,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
 fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let tex = images.add(halo_image());
+    let shadow_tex = images.add(player_shadow_image());
     let mat = materials.add(StandardMaterial {
         base_color: pal::PLAYER_HALO,
         base_color_texture: Some(tex.clone()),
@@ -84,7 +108,17 @@ fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         cull_mode: None,
         ..default()
     });
-    commands.spawn((Mesh3d(meshes.add(ground_quad())), MeshMaterial3d(mat.clone()), Transform::default(), Visibility::Hidden, Halo, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
+    let shadow_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.12, 0.09, 0.06, 0.58),
+        base_color_texture: Some(shadow_tex),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        depth_bias: 45.0,
+        ..default()
+    });
+    let quad = meshes.add(ground_quad());
+    commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(shadow_mat), Transform::default(), Visibility::Hidden, PlayerShadow, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
+    commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(mat.clone()), Transform::default(), Visibility::Hidden, Halo, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
     commands.insert_resource(HaloMat(mat));
     let kin = materials.add(StandardMaterial {
         base_color: pal::LINEAGE_HALO.with_alpha(0.55),
@@ -96,7 +130,6 @@ fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         cull_mode: None,
         ..default()
     });
-    let quad = meshes.add(ground_quad());
     for k in 0..KIN_MAX {
         commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(kin.clone()), Transform::default(), Visibility::Hidden, KinHalo(k), bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
     }
@@ -126,8 +159,9 @@ fn place(
     mat: Option<Res<HaloMat>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     cams: Query<(&Camera, &GlobalTransform, &CameraRig)>,
-    mut halo: Query<(&mut Transform, &mut Visibility), (With<Halo>, Without<Label>)>,
-    mut label: Query<(&mut Node, &mut Text, &mut TextColor, &mut Visibility, &ComputedNode), (With<Label>, Without<Halo>)>,
+    mut halo: Query<(&mut Transform, &mut Visibility), (With<Halo>, Without<Label>, Without<PlayerShadow>)>,
+    mut shadow: Query<(&mut Transform, &mut Visibility), (With<PlayerShadow>, Without<Label>, Without<Halo>)>,
+    mut label: Query<(&mut Node, &mut Text, &mut TextColor, &mut Visibility, &ComputedNode), (With<Label>, Without<Halo>, Without<PlayerShadow>)>,
     mut spread: Local<(u64, f32)>,
     clock: Res<super::Clock>,
 ) {
@@ -142,6 +176,27 @@ fn place(
     let foot = Vec3::new(p.origin.x, ground, p.origin.z);
     let t = time.elapsed_secs();
     let pulse = 0.82 + 0.18 * (t * 2.2).sin();
+    if let Ok((mut tf, mut v)) = shadow.single_mut() {
+        if show && *layer == Layer::Above {
+            let sr = (spread.1 * 0.92).max(0.10);
+            let sun = w.climate.sun_dir(clock.hour());
+            let (ox, oz, sx, sz, yaw) = if let Some(d) = sun {
+                let sun_y = d[1].clamp(0.12, 1.0);
+                let hlen = d[0].hypot(d[2]).max(1e-4);
+                let (ux, uz) = (-d[0] / hlen, -d[2] / hlen);
+                let stretch = (1.0 + (1.0 - sun_y) * 1.1).clamp(1.0, 2.0);
+                (ux * sr * 0.25 * (stretch - 1.0), uz * sr * 0.25 * (stretch - 1.0), sr, sr * stretch, ux.atan2(uz))
+            } else {
+                (0.0, 0.0, sr, sr, 0.0)
+            };
+            tf.translation = foot + Vec3::new(ox, 0.006, oz);
+            tf.rotation = Quat::from_rotation_y(yaw);
+            tf.scale = Vec3::new(sx, 1.0, sz);
+            *v = Visibility::Inherited;
+        } else {
+            *v = Visibility::Hidden;
+        }
+    }
     if let Ok((mut tf, mut v)) = halo.single_mut() {
         if show {
             // Below, only round the stem, clear of the roots.

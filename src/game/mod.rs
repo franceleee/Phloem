@@ -169,7 +169,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
     }
     // A real game remembers its settings and notices a session that ended badly.
     let (settings, crashed) = if smoke { (files::Settings::default(), false) } else { (files::load_settings(), files::begin_session()) };
-    let mut world = World::new(seed);
+    let mut world = World::new_in(seed, Biome::Rainforest);
     world.autopilot = settings.autopilot;
     let mut plugins = DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() });
     if !smoke {

@@ -96,6 +96,8 @@ pub enum Action {
     Biome(usize),
     /// Seed screen: where the seed sprouts (index into `Site::ALL`).
     Site(usize),
+    /// Seed screen: choose a species to offer seeds from (`None` = any species).
+    Species(Option<usize>),
     /// Left panel: cycle the plan for the coming rest (Auto, Drop, Keep).
     RestPlan,
     /// Top bar: open or close the Neighbourhood ledger.
@@ -133,11 +135,12 @@ impl Action {
             Action::Guide | Action::GuideTopic(_) | Action::GuideEntry(_) => "guide",
             Action::Settings => "settings",
             Action::KeepSeed(_) => "keep_seed",
-            Action::Biome(0) => "woodland",
-            Action::Biome(_) => "rainforest",
+            Action::Biome(0) => "rainforest",
+            Action::Biome(_) => "woodland",
             Action::Site(0) => "site_clearing",
             Action::Site(1) => "site_shade",
             Action::Site(_) => "site_rock",
+            Action::Species(_) => "species",
             Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) | Action::GaeaBloomMode | Action::GaeaBloomParam(..) | Action::GaeaBloomDefaults | Action::GaeaBloomSave => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
         }

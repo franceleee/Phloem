@@ -14,7 +14,7 @@ pub enum Biome {
 }
 
 impl Biome {
-    pub const ALL: [Biome; 2] = [Biome::Woodland, Biome::Rainforest];
+    pub const ALL: [Biome; 2] = [Biome::Rainforest, Biome::Woodland];
 
     pub fn params(self) -> &'static BiomeParams {
         match self {

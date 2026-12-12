@@ -56,6 +56,8 @@ pub struct PlantMats {
     pub leaf_cut: bool,
     /// The veined leaf of the drawn (3D) look.
     veins: Option<Handle<Image>>,
+    /// Fallback painted bark texture so every woody species wears real bark on its 3D frame.
+    default_bark: Option<Handle<Image>>,
 }
 
 /// Leaves move at most this often (seconds): smooth enough, and keeps the upload small.
@@ -63,12 +65,13 @@ const SWAY_STEP: f32 = 1.0 / 30.0;
 
 fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let veins = super::textures::load(&mut images, "leaves", super::textures::LEAVES);
+    let default_bark = super::textures::load(&mut images, "bark", super::textures::BARK);
     let (s, bk, l, sway) = plant_meshes_swaying(&sim.0.player, None);
     let stems = meshes.add(s);
     let bark = meshes.add(bk);
     let leaves = meshes.add(l);
     let stem_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.85, ..default() });
-    let bark_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() });
+    let bark_mat = materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: default_bark.clone(), perceptual_roughness: 0.9, ..default() });
     let leaf_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         // The veined leaf from Franz's coffee card; the vertex colours still carry health and season.
@@ -78,7 +81,7 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
         cull_mode: None,
         ..default()
     });
-    commands.insert_resource(PlantMats { stem: stem_mat.clone(), leaf: leaf_mat.clone(), bark: bark_mat.clone(), leaf_cut: false, veins });
+    commands.insert_resource(PlantMats { stem: stem_mat.clone(), leaf: leaf_mat.clone(), bark: bark_mat.clone(), leaf_cut: false, veins, default_bark });
     commands.spawn((Mesh3d(stems.clone()), MeshMaterial3d(stem_mat)));
     commands.spawn((Mesh3d(bark.clone()), MeshMaterial3d(bark_mat)));
     commands.spawn((Mesh3d(leaves.clone()), MeshMaterial3d(leaf_mat)));
@@ -121,7 +124,7 @@ fn rebuild_plant(
             m.base_color_texture = leaf_img.or_else(|| mats.veins.clone());
         }
         if let Some(mut m) = materials.get_mut(&mats.bark) {
-            m.base_color_texture = bark_img;
+            m.base_color_texture = bark_img.or_else(|| mats.default_bark.clone());
         }
         pm.built_version = u64::MAX;
         pm.since = 1.0;
@@ -284,11 +287,87 @@ fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32;
     }
 }
 
-/// Rows along the midrib of a card leaf; across it, a left and a right half (a shallow V-fold).
+/// Rows along the midrib of a 3D cupped card leaf; 5 columns across for organic botanical camber.
 const CARD_ROWS: usize = 6;
-const CARD_COLS: [f32; 3] = [-1.0, 0.0, 1.0];
-/// The paper thickness of a card leaf's edge, in leaf lengths.
-const EDGE_THICK: f32 = 0.022;
+const CARD_COLS: [f32; 5] = [-1.0, -0.5, 0.0, 0.5, 1.0];
+
+/// Metroid Prime 3-style baked 3D hemisphere + key-light + AO shading factor, so low-poly
+/// textured stems, root buttresses and cupped leaves keep rich 3D volume even in unlit paper mode.
+fn bake_shade(n: Vec3, ao: f32) -> [f32; 3] {
+    let sun = Vec3::new(0.45, 0.82, 0.35).normalize();
+    let ndl = n.normalize_or(Vec3::Y).dot(sun);
+    let hemi = 0.5 + 0.5 * n.y.clamp(-1.0, 1.0);
+    let key = 0.70 + 0.34 * (ndl * 0.5 + 0.5);
+    let fill = 0.86 + 0.14 * hemi;
+    let base = (key * fill * ao).clamp(0.35, 1.25);
+    // Warm sunlit highlight, cool shaded underside.
+    let warm = (ndl * 0.06).clamp(-0.04, 0.05);
+    [base * (1.0 + warm), base, base * (1.0 - warm * 1.1)]
+}
+
+fn mul_tint(t: [f32; 4], s: [f32; 3]) -> [f32; 4] {
+    [t[0] * s[0], t[1] * s[1], t[2] * s[2], t[3]]
+}
+
+/// Sculpted 3D root collar and flared buttress roots anchoring node 0 solidly into the soil,
+/// wrapped in the bark texture with dark ground-contact AO so the plant never looks floaty.
+#[allow(clippy::too_many_arguments)]
+fn root_flare(bp: &mut Vec<[f32; 3]>, bn: &mut Vec<[f32; 3]>, bc: &mut Vec<[f32; 4]>, bu: &mut Vec<[f32; 2]>, base: Vec3, r: f32, target: Color, bark_col: Color) {
+    let lobes = 5usize;
+    let flare_h = (r * 6.5).clamp(0.032, 0.42);
+    let spread = (r * 2.8).clamp(0.014, 0.24);
+    let sink = (r * 1.4).clamp(0.008, 0.05);
+    // Grounded flared collar ring from flare_h down into the soil (y - sink).
+    let ring_pt = |k: usize, y: f32, rad: f32| {
+        let ang = k as f32 / (lobes * 2) as f32 * std::f32::consts::TAU;
+        let ridge = if k % 2 == 0 { 1.38 } else { 0.86 };
+        base + Vec3::new(ang.cos() * rad * ridge, y, ang.sin() * rad * ridge)
+    };
+    let n_ring = lobes * 2;
+    let top_r = r * 1.05;
+    let mid_r = r * 1.35 + spread * 0.35;
+    let bot_r = r * 1.55 + spread;
+    let levels = [(flare_h, top_r, 0.96f32, 0.6f32), (flare_h * 0.32, mid_r, 0.80, 0.3), (-sink, bot_r, 0.50, 0.0)];
+    for lv in 0..2 {
+        let (y0, r0, ao0, v0) = levels[lv];
+        let (y1, r1, ao1, v1) = levels[lv + 1];
+        for k in 0..n_ring {
+            let (a0, a1) = (ring_pt(k, y0, r0), ring_pt(k + 1, y0, r0));
+            let (b0, b1) = (ring_pt(k, y1, r1), ring_pt(k + 1, y1, r1));
+            let nrm = (b0 - a0).cross(b1 - a0).normalize_or(Vec3::Y);
+            let t_col = organs::tint(target, bark_col);
+            let c0 = mul_tint(t_col, bake_shade(nrm, ao0));
+            let c1 = mul_tint(t_col, bake_shade(nrm, ao1));
+            tri(bp, bn, bc, a0, b1, b0, c0, c1, c1);
+            tri(bp, bn, bc, a0, a1, b1, c0, c0, c1);
+            let (u0, u1) = (bark_u(k % 6), bark_u((k + 1) % 6));
+            bu.extend([[u0, v0], [u1, v1], [u0, v1], [u0, v0], [u1, v0], [u1, v1]]);
+        }
+    }
+}
+
+/// A real 3D tapered 3-sided petiole stalk connecting the stem solidly into the leaf base,
+/// with darker AO at the node socket so leaves never look detached or floating.
+#[allow(clippy::too_many_arguments)]
+fn petiole_tube(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, start: Vec3, end: Vec3, r: f32, col: Color, patch_uv: [f32; 2], phase: f32, end_reach: f32) {
+    let axis = (end - start).normalize_or(Vec3::X);
+    let side = if axis.y.abs() < 0.92 { axis.cross(Vec3::Y).normalize() } else { axis.cross(Vec3::X).normalize() };
+    let up = side.cross(axis);
+    let base_c = lin(shade(col, 0.72));
+    let tip_c = lin(shade(col, 0.95));
+    let pt = |c: Vec3, rad: f32, k: usize| {
+        let a = k as f32 / 3.0 * std::f32::consts::TAU;
+        c + (side * a.cos() + up * a.sin()) * rad
+    };
+    for k in 0..3 {
+        let (a0, a1) = (pt(start, r, k), pt(start, r, k + 1));
+        let (b0, b1) = (pt(end, r * 0.65, k), pt(end, r * 0.65, k + 1));
+        tri(lp, ln, lc, a0, b0, b1, base_c, tip_c, tip_c);
+        tri(lp, ln, lc, a0, b1, a1, base_c, tip_c, base_c);
+        lu.extend([patch_uv; 6]);
+        lr.extend([[0.0, phase], [end_reach, phase], [end_reach, phase], [0.0, phase], [end_reach, phase], [0.0, phase]]);
+    }
+}
 
 /// A leaf's colour: from its species' base colour, lime when young, yellowing with too little
 /// nitrogen or failing health, brown when dying, pale in shade, dull when short of water.
@@ -305,50 +384,47 @@ fn leaf_colour(start: Color, l: &Leaf) -> Color {
     pal::mix(col, pal::LEAF_DRY, (1.0 - l.water).clamp(0.0, 1.0) * 0.4)
 }
 
-/// One leaf cut from the species' card: the picture on a bent strip (the midrib arches and droops
-/// like a drawn blade, the halves fold up a little), cut to the leaf's outline by the picture's own
-/// alpha. `tint` turns the picture's colours (see `organs::tint`); `flip` mirrors it, so the
-/// same leaf repeated up the stem does not look stamped. `edge` (thickness, colour): a strip of
-/// paper along the outline, back from the face, so a leaf seen edge-on is a sliver of card.
+/// One 3D cupped leaf wrapped in the species' botanical card texture: arched midrib with organic
+/// lateral camber (5 columns across), baked 3D hemisphere/sun/AO vertex shading so the texture
+/// carries rich botanical detail over a tactile low-poly 3D frame (Metroid Prime 3 style).
 #[allow(clippy::too_many_arguments)]
-fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: &OrganCard, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], flip: bool, edge: Option<(f32, [f32; 4])>) {
+fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: &OrganCard, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool) {
     let w = k.half * len;
     let point = |t: f32, s: f32| -> Vec3 {
         let tc = t.clamp(0.0, 1.0);
-        let arch = (tc * std::f32::consts::PI).sin() * 0.10 - tc * tc * (0.10 + droop * 0.35);
-        base + dir * (len * t) + normal * (len * arch) + side * (s * w) + normal * (s.abs() * w * 0.18)
+        // Natural lengthwise midrib arch + water-stress droop.
+        let arch = (tc * std::f32::consts::PI).sin() * 0.13 - tc * tc * (0.11 + droop * 0.38);
+        // Organic 3D cupped lamina camber: rises gently off the midrib, then rolls softly down at margins.
+        let as_ = s.abs();
+        let camber = (as_ * 0.24 - as_ * as_ * 0.16) * (0.4 + 0.6 * (tc * std::f32::consts::PI).sin());
+        base + dir * (len * t) + normal * (len * arch + w * camber) + side * (s * w)
     };
     let [t0, t1] = k.blade;
     let uv = |t: f32, s: f32| -> [f32; 2] {
         let si = if flip { -s } else { s };
         [(si + 1.0) * 0.5 * k.leaf_u, (t1 - t) / (t1 - t0)]
     };
-    // How far each point swings in the breeze: more toward the tip and the rims.
-    let reach = |t: f32, s: f32| [t.max(0.0) * len * (1.0 + 0.2 * s.abs()), phase];
+    let reach = |t: f32, s: f32| [t.max(0.0) * len * (1.0 + 0.22 * s.abs()), phase];
+    let vert_col = |t: f32, s: f32, n: Vec3| -> [f32; 4] {
+        // Subtle ambient occlusion near the petiole base and central midrib crease.
+        let tc = t.clamp(0.0, 1.0);
+        let base_ao = 0.80 + 0.20 * (tc / 0.25).clamp(0.0, 1.0);
+        let crease_ao = 0.94 + 0.06 * s.abs();
+        mul_tint(tint, bake_shade(n, crown_ao * base_ao * crease_ao))
+    };
     for r in 0..CARD_ROWS {
         let ta = t0 + (t1 - t0) * r as f32 / CARD_ROWS as f32;
         let tb = t0 + (t1 - t0) * (r + 1) as f32 / CARD_ROWS as f32;
         for c in 0..CARD_COLS.len() - 1 {
             let (sa, sb) = (CARD_COLS[c], CARD_COLS[c + 1]);
-            tri(lp, ln, lc, point(ta, sa), point(ta, sb), point(tb, sb), tint, tint, tint);
-            tri(lp, ln, lc, point(ta, sa), point(tb, sb), point(tb, sa), tint, tint, tint);
+            let (p00, p10, p11, p01) = (point(ta, sa), point(ta, sb), point(tb, sb), point(tb, sa));
+            let n1 = (p10 - p00).cross(p11 - p00).normalize_or(normal);
+            let n2 = (p11 - p00).cross(p01 - p00).normalize_or(normal);
+            let (c00, c10, c11, c01) = (vert_col(ta, sa, n1), vert_col(ta, sb, n1), vert_col(tb, sb, n1), vert_col(tb, sa, n2));
+            tri(lp, ln, lc, p00, p10, p11, c00, c10, c11);
+            tri(lp, ln, lc, p00, p11, p01, vert_col(ta, sa, n2), vert_col(tb, sb, n2), c01);
             lu.extend([uv(ta, sa), uv(ta, sb), uv(tb, sb), uv(ta, sa), uv(tb, sb), uv(tb, sa)]);
             lr.extend([reach(ta, sa), reach(ta, sb), reach(tb, sb), reach(ta, sa), reach(tb, sb), reach(tb, sa)]);
-        }
-    }
-    if let Some((th, col)) = edge {
-        let back = -normal * th;
-        let patch = [k.patch_u, 0.5];
-        let n = k.outline.len();
-        for i in 0..n {
-            let [sa, ta] = k.outline[i];
-            let [sb, tb] = k.outline[(i + 1) % n];
-            let (sa, sb) = if flip { (-sa, -sb) } else { (sa, sb) };
-            let (a, b) = (point(ta, sa), point(tb, sb));
-            tri(lp, ln, lc, a, b, b + back, col, col, col);
-            tri(lp, ln, lc, a, b + back, a + back, col, col, col);
-            lu.extend([patch; 6]);
-            lr.extend([reach(ta, sa), reach(tb, sb), reach(tb, sb), reach(ta, sa), reach(tb, sb), reach(ta, sa)]);
         }
     }
 }
@@ -403,46 +479,38 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
             let t = k as f32 / 6.0 * std::f32::consts::TAU;
             center + (side * t.cos() + up2 * t.sin()) * rad
         };
-        // The species' own bark, tinted green on young shoots and turning to the bark as drawn
-        // as the stem thickens; the picture runs up the stem, once per turn round it.
-        if let Some(kc) = bark {
-            let bark_col = kc.bark_colour();
-            let mut target = pal::mix(pal::STEM_GREEN, bark_col, woody);
-            if ph.strain > STRAIN_SHOWN {
-                let t = ((ph.strain - STRAIN_SHOWN) / (1.0 - STRAIN_SHOWN)).clamp(0.0, 1.0);
-                target = pal::mix(target, pal::STEM_STRAIN, 0.2 + 0.4 * t);
-            }
-            let v0 = hash01(i as u32, 61);
-            let v1 = v0 + (b - a).length() / (std::f32::consts::TAU * r);
-            for k in 0..6 {
-                let n = hash01(i as u32, k as u32);
-                let top = organs::tint(shade(target, 0.9 + n * 0.16), bark_col);
-                let low = organs::tint(shade(target, (0.9 + n * 0.16) * 0.86), bark_col);
-                let (a0, a1) = (ring(a, r, k), ring(a, r, k + 1));
-                let (b0, b1) = (ring(b, r * 0.92, k), ring(b, r * 0.92, k + 1));
-                tri(&mut bp, &mut bn, &mut bc, a0, b0, b1, low, top, top);
-                tri(&mut bp, &mut bn, &mut bc, a0, b1, a1, low, top, low);
-                let (u0, u1) = (bark_u(k), bark_u(k + 1));
-                bu.extend([[u0, v0], [u0, v1], [u1, v1], [u0, v0], [u1, v1], [u1, v0]]);
-            }
+        // Every stem wears painted bark texture (the species' own macro bark when available, else
+        // the embedded botanical bark texture tinted to the plant's stem/bark colour), with baked
+        // 3D directional + ground-contact AO shading and a sculpted root flare at the soil base.
+        let bark_col = bark.map(|kc| kc.bark_colour()).unwrap_or(Color::srgb(0.50, 0.45, 0.40));
+        let mut target = if bark.is_some() {
+            pal::mix(pal::STEM_GREEN, bark_col, woody)
+        } else {
+            stem
+        };
+        if ph.strain > STRAIN_SHOWN {
+            let t = ((ph.strain - STRAIN_SHOWN) / (1.0 - STRAIN_SHOWN)).clamp(0.0, 1.0);
+            target = pal::mix(target, pal::STEM_STRAIN, 0.2 + 0.4 * t);
         }
-        // Otherwise the drawn stem: green, then tan, then grey-brown bark with dark furrows.
-        let rings = if bark.is_some() { 0 } else { 6 };
-        for k in 0..rings {
+        if ph.parent.is_none() {
+            root_flare(&mut bp, &mut bn, &mut bc, &mut bu, a, r, target, bark_col);
+        }
+        let base_ao = if ph.parent.is_none() { 0.65 } else { 0.90 };
+        let v0 = hash01(i as u32, 61);
+        let v1 = v0 + (b - a).length() / (std::f32::consts::TAU * r);
+        for k in 0..6 {
             let n = hash01(i as u32, k as u32);
-            let mut c = shade(stem, 0.9 + n * 0.16);
-            if woody > 0.5 && (k + i) % 3 == 0 {
-                c = pal::mix(c, pal::BARK_FURROW, 0.35 * woody);
-            }
-            let top = lin(c);
-            // The node end of each internode is a touch darker: reads as rings along the stem.
-            let low = lin(shade(c, 0.86));
-            let a0 = ring(a, r, k);
-            let a1 = ring(a, r, k + 1);
-            let b0 = ring(b, r * 0.92, k);
-            let b1 = ring(b, r * 0.92, k + 1);
-            tri(&mut sp, &mut sn, &mut sc, a0, b0, b1, low, top, top);
-            tri(&mut sp, &mut sn, &mut sc, a0, b1, a1, low, top, low);
+            let (a0, a1) = (ring(a, r, k), ring(a, r, k + 1));
+            let (b0, b1) = (ring(b, r * 0.92, k), ring(b, r * 0.92, k + 1));
+            let fnrm = (b0 - a0).cross(b1 - a0).normalize_or(Vec3::Y);
+            let t_top = organs::tint(shade(target, 0.92 + n * 0.14), bark_col);
+            let t_low = organs::tint(shade(target, (0.92 + n * 0.14) * 0.88), bark_col);
+            let top = mul_tint(t_top, bake_shade(fnrm, 1.0));
+            let low = mul_tint(t_low, bake_shade(fnrm, base_ao));
+            tri(&mut bp, &mut bn, &mut bc, a0, b0, b1, low, top, top);
+            tri(&mut bp, &mut bn, &mut bc, a0, b1, a1, low, top, low);
+            let (u0, u1) = (bark_u(k), bark_u(k + 1));
+            bu.extend([[u0, v0], [u0, v1], [u1, v1], [u0, v0], [u1, v1], [u1, v0]]);
         }
 
         // Aphids: a colony of small pale-green bodies crowding the shoot just below the node,
@@ -486,23 +554,21 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
             let phase = hash01(i as u32, 7) * std::f32::consts::TAU;
             let vary = 0.95 + hash01(i as u32, 99) * 0.1;
 
-            // A leaf cut from the species' card, its picture tinted the way the drawn leaves are
-            // coloured, an ink outline under it as on the drawn leaves, and a paper edge.
+            // A sculpted 3D cupped leaf wrapped in the species' botanical card texture, anchored
+            // cleanly onto the stem by a real 3D petiole stalk (zero floating gap, baked 3D depth).
             if let Some(k) = kit {
-                // As long as needed for the leaf's real area.
                 let len = (l.area / k.area.max(0.08)).sqrt();
                 let mean = k.leaf_colour();
                 let col = leaf_colour(shade(mean, vary), l);
-                let rim = pal::mix(pal::PLAYER_RIM, col, 0.15);
                 let flip = hash01(i as u32, 13) < 0.5;
-                let th = len * EDGE_THICK;
-                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, base - dir * (len * 0.03) - normal * (th + 0.0008), dir, side, normal, len * 1.09, droop, organs::tint(rim, mean), flip, None);
-                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, base, dir, side, normal, len, droop, organs::tint(col, mean), flip, Some((th, lin(pal::PAPER_EDGE))));
-                // Petiole: a thin sliver from the node to the blade (the picture's white patch, tinted).
-                let pc = lin(pal::STEM_GREEN);
-                tri(&mut lp, &mut ln, &mut lc, ph.top(), base + side * 0.001, base - side * 0.001, pc, pc, pc);
-                lr.extend([[0.0, phase]; 3]);
-                lu.extend([[k.patch_u, 0.5]; 3]);
+                // Deeper/shaded inner-crown leaves get richer ambient occlusion so the crown has 3D depth.
+                let crown_ao = 0.72 + 0.28 * l.light.clamp(0.0, 1.0);
+                let petiole_len = (len * 0.12).clamp(0.008, 0.045);
+                let leaf_base = ph.top() + dir * petiole_len;
+                let pet_r = (r * 0.38).clamp(0.0012, 0.0045);
+                let start_in_stem = ph.top() - dir * (r * 0.35);
+                petiole_tube(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, start_in_stem, leaf_base + dir * 0.002, pet_r, pal::mix(pal::STEM_GREEN, col, 0.3), [k.patch_u, 0.5], phase, petiole_len * 0.25);
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip);
                 continue;
             }
 

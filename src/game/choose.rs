@@ -53,6 +53,8 @@ pub struct ChooseState {
     pub biome: Biome,
     /// Where the seed sprouts (index into `Site::ALL`).
     pub site: usize,
+    /// Optional species filter on the seed screen (`None` = any species).
+    pub species: Option<usize>,
 }
 
 #[derive(Component)]
@@ -69,11 +71,22 @@ const PREVIEW_H: f32 = 190.0;
 /// Share of the preview box above the ground line.
 const ABOVE_SHARE: f32 = 0.66;
 
+fn offer_seeds(world: &crate::sim::World, round: u32, species: Option<usize>) -> Vec<Dna> {
+    if let Some(k) = species.filter(|&k| k < crate::sim::species::SPECIES.len()) {
+        use rand::SeedableRng;
+        let seed = world.seed ^ ((round as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)) ^ ((k as u64 + 1) << 20);
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
+        let sp = &crate::sim::species::SPECIES[k];
+        return (0..3).map(|_| sp.random_dna(&mut rng)).collect();
+    }
+    world.seed_offers(round)
+}
+
 fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
-    let offers = sim.0.seed_offers(0);
+    let offers = offer_seeds(&sim.0, 0, None);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome(), site: 0 });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome(), site: 0, species: None });
 }
 
 impl ChooseState {
@@ -151,18 +164,31 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     row.spawn(Node { flex_grow: 1.0, ..default() });
                     row.spawn((Text::new(format!("Version {}", env!("CARGO_PKG_VERSION"))), font(TYPE_BODY), TextColor(MUTED)));
                 });
-                // Where the new game is: one button per biome, the chosen one lit.
+                // Place and sprout site on one compact row; Rainforest is first.
                 panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
                     row.spawn((Text::new("Place"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
                     for (i, b) in Biome::ALL.iter().enumerate() {
                         row.spawn(gbutton(b.name(), Action::Biome(i)));
                     }
-                });
-                // Where the seed sprouts: one button per kind of spot, the chosen one lit.
-                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                    row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(10)), ..default() }));
+                    row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(18), px(4), px(0), px(0)), ..default() }));
                     for (i, s) in Site::ALL.iter().enumerate() {
                         row.spawn(gbutton(s.name(), Action::Site(i)));
+                    }
+                });
+                // Species choice: Any or one of the real species so you can pick what you play.
+                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                    row.spawn((Text::new("Species"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
+                    row.spawn(gbutton("Any", Action::Species(None)));
+                    for (i, sp) in crate::sim::species::SPECIES.iter().enumerate() {
+                        let tip = format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways());
+                        let label = {
+                            let mut cs = sp.common.chars();
+                            match cs.next() {
+                                Some(c) => format!("{}{}", c.to_uppercase(), cs.as_str()),
+                                None => sp.binomial.to_string(),
+                            }
+                        };
+                        row.spawn(button(label, Action::Species(Some(i)), tip));
                     }
                 });
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
@@ -303,7 +329,15 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
             r.spawn(Node { flex_grow: 1.0, ..default() });
             r.spawn(gbutton("Keep", Action::KeepSeed(i)));
         });
-        card.spawn((Text::new(dna.summary()), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::bottom(px(4)), ..default() }));
+        let sp = &crate::sim::species::SPECIES[crate::sim::species::closest(|g| dna.value(g))];
+        card.spawn((
+            Text::new(format!("{}, {}", sp.binomial, sp.common)),
+            font(TYPE_SMALL),
+            TextColor(TEXT),
+            RelativeCursorPosition::default(),
+            Tip(format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways())),
+        ));
+        card.spawn((Text::new(dna.summary()), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::bottom(px(2)), ..default() }));
         for t in dna.tendencies() {
             let tip = format!("{}\nFrom {} to {}. This seed: {}.", t.name, t.low, t.high, word(&t));
             card.spawn((
@@ -500,6 +534,12 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                     b.on = on;
                 }
             }
+            Action::Species(s) => {
+                let on = s == st.species;
+                if b.on != on {
+                    b.on = on;
+                }
+            }
             Action::Reroll => {
                 let any = st.kept.iter().any(|k| !k);
                 if b.enabled != any {
@@ -553,7 +593,7 @@ fn actions(
         match *a {
             Action::Reroll => {
                 st.round += 1;
-                let fresh = sim.0.seed_offers(st.round);
+                let fresh = offer_seeds(&sim.0, st.round, st.species);
                 for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                     if !st.kept[i] {
                         st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
@@ -564,6 +604,22 @@ fn actions(
                     st.selected = None;
                 }
                 st.dirty = true;
+            }
+            Action::Species(s) => {
+                if s != st.species {
+                    st.species = s;
+                    let fresh = offer_seeds(&sim.0, st.round, st.species);
+                    for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
+                        if !st.kept[i] {
+                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            st.offers[i] = dna;
+                        }
+                    }
+                    if st.selected.is_some_and(|i| !st.kept[i]) {
+                        st.selected = None;
+                    }
+                    st.dirty = true;
+                }
             }
             Action::KeepSeed(i) => {
                 st.kept[i] = !st.kept[i];

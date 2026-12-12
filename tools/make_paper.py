@@ -9,6 +9,7 @@ Also writes src/game/paper_cards.rs: the species list and how much of its cell e
 """
 import os, sys
 import numpy as np
+import cv2
 from PIL import Image, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -200,6 +201,57 @@ def stages(im, expect):
     return found
 
 
+def refine_cutout(crop, mm):
+    """Turn a boolean plant mask into a crisp, de-papered, de-fringed RGBA cutout:
+    - punches out warm cream-paper pockets trapped between fine twigs, leaflets and fronds
+    - removes soft warm drop shadows on the paper
+    - drops tiny isolated specks without bridging narrow gaps (no morphological closing!)
+    - bleeds nearest solid plant RGB across the 1 px alpha fringe so zero white halo remains."""
+    a = np.asarray(crop, dtype=np.float32) / 255.0
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    mx, mn = a.max(axis=2), a.min(axis=2)
+    sat = (mx - mn) / (mx + 1e-6)
+    lum = a.mean(axis=2)
+
+    # Reject warm smooth drop shadows on the cream paper.
+    std = np.sqrt(np.maximum(cv2.blur(lum * lum, (9, 9)) - cv2.blur(lum, (9, 9)) ** 2, 0.0))
+    hue = np.degrees(np.arctan2(np.sqrt(3.0) * (g - b), 2.0 * r - g - b)) % 360.0
+    shadow = (g < r * 0.97) & (hue > 15.0) & (hue < 55.0) & (mx < 0.72) & (std < 0.028)
+
+    # Punch out trapped interior warm cream-paper pockets between fine branches/leaflets.
+    # Require smooth texture (std < 0.025) so pale textured bark (e.g. Hevea) stays solid!
+    paper = (lum > 0.78) & (sat < 0.12) & (std < 0.025) & (r >= g * 0.97) & (g >= b * 1.02)
+    m = (mm & ~shadow & ~paper).astype(np.uint8)
+
+    # Drop tiny isolated noise specks (<12 px) while keeping every fine twig and leaflet intact.
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    if n > 2:
+        areas = st[:, cv2.CC_STAT_AREA]
+        keep_ids = areas >= 12
+        keep_ids[0] = False
+        m = keep_ids[lab].astype(np.uint8)
+
+    # Crisp 1 px anti-aliased alpha edge (no wide blur that smears cream into the silhouette).
+    alpha = cv2.GaussianBlur(m * 255, (3, 3), 0.7)
+    alpha[m == 0] = np.minimum(alpha[m == 0], 110)
+
+    # Edge RGB decontamination: replace semi-transparent / outer-fringe RGB with the nearest
+    # solid interior plant pixel so bilinear filtering never samples cream-paper halo.
+    rgb = np.asarray(crop, dtype=np.uint8).copy()
+    solid = cv2.erode(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    if solid.any():
+        _, labels = cv2.distanceTransformWithLabels((1 - solid).astype(np.uint8), cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_PIXEL)
+        ys, xs = np.nonzero(solid)
+        # distanceTransformWithLabels numbers zero-pixels (solid) 1..K in row-major order.
+        fringe = (alpha > 0) & (solid == 0)
+        idx = labels[fringe] - 1
+        idx = np.clip(idx, 0, len(ys) - 1)
+        rgb[fringe] = rgb[ys[idx], xs[idx]]
+
+    out = np.dstack([rgb, alpha])
+    return Image.fromarray(out, "RGBA")
+
+
 def cut(im, box):
     c0, r0, c1, r1 = box
     pad = 6
@@ -217,11 +269,8 @@ def cut(im, box):
         # Thin strokes of lettering vanish under an opening; leaves and twigs survive it.
         band = Image.fromarray((mm[:title_rows] * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(7)).filter(ImageFilter.MaxFilter(7))
         mm[:title_rows] &= np.asarray(band) > 127
-    m = Image.fromarray((mm * 255).astype(np.uint8))
-    m = m.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(1.0))
-    rgba = crop.convert("RGBA")
-    rgba.putalpha(m)
-    bb = m.point(lambda v: 255 if v > 60 else 0).getbbox()
+    rgba = refine_cutout(crop, mm)
+    bb = rgba.getchannel("A").point(lambda v: 255 if v > 60 else 0).getbbox()
     return rgba.crop(bb) if bb else rgba
 
 
@@ -267,13 +316,10 @@ def main_plant(path):
         if (row & (sat > 0.2)).sum() >= 0.3 * row.sum():
             break
         keep[r] = False
-    mm = Image.fromarray((keep * 255).astype(np.uint8))
-    mm = mm.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(1.0))
-    rgba = im.convert("RGBA")
-    rgba.putalpha(mm)
+    rgba = refine_cutout(im, keep)
     # The whole card with the plant cut out, and the plant's box on it: a hero and its habit are
     # drawn at the same size and place, so both are cut with one box (see mature_pass).
-    return rgba, mm.point(lambda v: 255 if v > 60 else 0).getbbox()
+    return rgba, rgba.getchannel("A").point(lambda v: 255 if v > 60 else 0).getbbox()
 
 
 def place_in_cell(strip, s, c):
@@ -332,30 +378,38 @@ def mature_pass(rows):
     return out
 
 
-def add_cardboard_edge(im, px=3):
-    """Add a 2-3 px die-cut kraft/cream cardboard rim around the cut-out with a subtle
-    top-left bevel highlight and bottom-right shadow edge."""
+def add_cardboard_edge(im, px=1):
+    """Add a subtle 1 px die-cut kraft/cream rim ONLY around the exterior silhouette (never
+    filling interior branch/leaflet gaps with cream), with a gentle top-left bevel highlight."""
     w, h = im.size
     canvas = Image.new("RGBA", (w + px * 2, h + px), (0, 0, 0, 0))
     canvas.paste(im, (px, px))
     arr = np.asarray(canvas, dtype=np.float32)
     alpha = arr[..., 3]
-    # Softened mask for smooth directional bevel normals on the cut edge.
-    outer_img = canvas.getchannel("A").filter(ImageFilter.MaxFilter(px * 2 + 1))
-    outer = np.asarray(outer_img, dtype=np.float32)
-    blur = np.asarray(outer_img.filter(ImageFilter.GaussianBlur(1.5)), dtype=np.float32)
+    # Flood-fill from the image border to identify exterior background only, so interior gaps
+    # between fine twigs and leaflets stay cleanly transparent instead of filling with cream.
+    ch, cw = alpha.shape
+    empty = (alpha < 40).astype(np.uint8)
+    ff = empty.copy()
+    mask = np.zeros((ch + 2, cw + 2), np.uint8)
+    for sx, sy in [(0, 0), (cw - 1, 0), (0, ch - 1), (cw - 1, ch - 1)]:
+        if ff[sy, sx] == 1:
+            cv2.floodFill(ff, mask, (sx, sy), 2)
+    exterior = ff == 2
+    outer = cv2.dilate((alpha >= 40).astype(np.uint8) * 255, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (px * 2 + 1, px * 2 + 1))).astype(np.float32)
+    rim_mask = (outer > 0) & exterior
+    blur = cv2.GaussianBlur(outer, (3, 3), 1.0)
     gy, gx = np.gradient(blur)
-    # Top-left sun direction (-0.7, -0.7): positive dot = lit edge, negative = shadow edge.
     bevel = np.clip((-gx - gy) / 40.0, -1.0, 1.0)
-    base_rgb = np.array([212.0, 198.0, 170.0], dtype=np.float32)
-    lit_rgb = np.array([235.0, 226.0, 204.0], dtype=np.float32)
-    shd_rgb = np.array([170.0, 152.0, 124.0], dtype=np.float32)
+    base_rgb = np.array([204.0, 190.0, 162.0], dtype=np.float32)
+    lit_rgb = np.array([224.0, 214.0, 192.0], dtype=np.float32)
+    shd_rgb = np.array([158.0, 142.0, 114.0], dtype=np.float32)
     t = bevel[..., None]
     edge_rgb = np.where(t >= 0, base_rgb + t * (lit_rgb - base_rgb), base_rgb + (-t) * (shd_rgb - base_rgb))
-    # Blend the printed plant over the cardboard backing so the 1px transition reads as a crisp cut.
-    plant_a = np.clip(alpha / 255.0, 0.0, 1.0)[..., None]
-    out_rgb = edge_rgb * (1.0 - plant_a) + arr[..., :3] * plant_a
-    out_a = np.maximum(alpha, outer)
+    out_rgb = arr[..., :3].copy()
+    out_a = alpha.copy()
+    out_rgb[rim_mask] = edge_rgb[rim_mask]
+    out_a[rim_mask] = np.maximum(out_a[rim_mask], outer[rim_mask] * 0.85)
     out = np.dstack([np.clip(out_rgb, 0, 255), np.clip(out_a, 0, 255)]).astype(np.uint8)
     return Image.fromarray(out, "RGBA")
 
@@ -389,8 +443,11 @@ def find_split_cols(mask, c0, c1, r0, r1, n):
 
 
 def plan_blocks(alpha, form, stage):
-    """Analyse the cut-out's silhouette in a 512x512 cell and return a shape-guided list of
-    modular blocks: (rect(x0,y0,x1,y1), pivot(px,py), z_layer, role(0=base,1=canopy), order)."""
+    """Analyse the cut-out's silhouette in a 512x512 cell and return cohesive, seam-free pieces:
+    - herbs, understory, and seedlings: one unified whole-plant piece (zero cut seams).
+    - trees, shrubs, and palms (stages 1..3): trunk (role=0) + one unified organic crown (role=1)
+      pivoted at the true trunk fork/crownshaft neck with generous overlap, so the crown sways
+      smoothly as part of one whole plant and drops cleanly in the dry season for deciduous trees."""
     mask = alpha >= 128
     ys, xs = np.where(mask)
     if len(xs) == 0:
@@ -398,105 +455,35 @@ def plan_blocks(alpha, form, stage):
     c0, c1 = int(xs.min()), int(xs.max()) + 1
     r0, r1 = int(ys.min()), int(ys.max()) + 1
     bounds = (c0, r0, c1, r1)
-    w, h = c1 - c0, r1 - r0
+    h = r1 - r0
     cx = (c0 + c1) * 0.5 / CELL - 0.5
     y_bot = 1.0 - r1 / CELL
-    pad = 8  # slight seam overlap so swaying blocks never reveal hairline gaps
+    pad = 14  # generous overlap at the trunk/crown junction so sway never reveals a seam
 
-    blocks = []
-    if form in ("herb", "understory"):
-        # Broad-leaved herbs (e.g. Alocasia): 1-2 blocks as seedlings, 2-3 petiole/leaf blocks later.
-        n = 1 if (stage == 0 and w < h * 0.65) else (3 if w > h * 0.72 and stage >= 2 else 2)
-        splits = find_split_cols(mask, c0, c1, r0, r1, n)
-        edges = [c0] + splits + [c1]
-        z_layers = [0.0, -0.025, 0.03]
-        for i in range(len(edges) - 1):
-            bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, r1, bounds)
-            if bc1 - bc0 < 4 or br1 - br0 < 4:
-                continue
-            rect = out_box(bc0, br0, bc1, br1)
-            # Petioles bend from near the shared root/base centre.
-            piv = (cx, y_bot + 0.03)
-            blocks.append((rect, piv, z_layers[i % len(z_layers)], 0 if i == 0 else 1, i))
-    elif form == "palm":
-        # Trunk block + 2-3 frond-fan blocks pivoted at the crownshaft neck.
-        row_w = []
-        for r in range(r0, r1):
-            row_xs = np.where(mask[r, c0:c1])[0]
-            row_w.append(int(row_xs.max() - row_xs.min()) if len(row_xs) else 0)
-        row_w = np.array(row_w, dtype=np.float32)
-        trunk_r = r0 + int(h * 0.42)
-        if h > 40 and len(row_w) > 10:
-            bot_w = max(8.0, float(np.median(row_w[int(len(row_w) * 0.65) :])))
-            wide = np.where(row_w[: int(len(row_w) * 0.7)] > bot_w * 1.75)[0]
-            if len(wide):
-                trunk_r = r0 + int(wide.max()) + 4
-        trunk_r = max(r0 + 8, min(r1 - 8, trunk_r))
-        # Trunk
-        tbox = clamp_box(c0, trunk_r - pad, c1, r1, bounds)
-        blocks.append((out_box(*tbox), (cx, y_bot), 0.0, 0, 0))
-        # Fronds
-        n_fronds = 2 if stage == 0 else 3
-        splits = find_split_cols(mask, c0, c1, r0, trunk_r, n_fronds)
-        edges = [c0] + splits + [c1]
-        y_neck = 1.0 - trunk_r / CELL
-        z_layers = [-0.03, 0.04, -0.01]
-        for i in range(len(edges) - 1):
-            fc0, fr0, fc1, fr1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, trunk_r + pad, bounds)
-            if fc1 - fc0 < 4 or fr1 - fr0 < 4:
-                continue
-            blocks.append((out_box(fc0, fr0, fc1, fr1), (cx, y_neck), z_layers[i % len(z_layers)], 1, i + 1))
-    else:
-        # Trees & shrubs: stage 0 = 1-2 leaf blocks; stage 1 = stem + 2 twig blocks;
-        # stage 2 = trunk + 3 branch blocks; stage 3 = trunk + 4 layered canopy blocks.
-        if stage == 0:
-            n = 2 if w > h * 0.7 else 1
-            splits = find_split_cols(mask, c0, c1, r0, r1, n)
-            edges = [c0] + splits + [c1]
-            for i in range(len(edges) - 1):
-                bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, r1, bounds)
-                blocks.append((out_box(bc0, br0, bc1, br1), (cx, y_bot), 0.015 * i, i, i))
-        else:
-            trunk_r = r0 + int(h * (0.58 if stage == 1 else 0.54))
-            tbox = clamp_box(c0, trunk_r - pad, c1, r1, bounds)
-            blocks.append((out_box(*tbox), (cx, y_bot), 0.0, 0, 0))
-            y_fork = 1.0 - trunk_r / CELL
-            if stage == 1:
-                splits = find_split_cols(mask, c0, c1, r0, trunk_r, 2)
-                edges = [c0] + splits + [c1]
-                for i in range(len(edges) - 1):
-                    bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, trunk_r + pad, bounds)
-                    blocks.append((out_box(bc0, br0, bc1, br1), (cx, y_fork), -0.02 if i == 0 else 0.03, 1, i + 1))
-            elif stage == 2:
-                mid_r = r0 + int((trunk_r - r0) * 0.45)
-                splits = find_split_cols(mask, c0, c1, mid_r, trunk_r, 2)
-                edges = [c0] + splits + [c1]
-                for i in range(len(edges) - 1):
-                    bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, mid_r - pad, edges[i + 1] + pad, trunk_r + pad, bounds)
-                    blocks.append((out_box(bc0, br0, bc1, br1), (cx, y_fork), -0.025 if i == 0 else 0.025, 1, i + 1))
-                top_box = clamp_box(c0, r0, c1, mid_r + pad, bounds)
-                blocks.append((out_box(*top_box), (cx, 1.0 - mid_r / CELL), 0.04, 1, 3))
-            else:
-                # Mature: lower-left, lower-right, upper-left, upper-right canopy sections.
-                mid_r = r0 + int((trunk_r - r0) * 0.5)
-                z_grid = [(-0.04, 0.035), (-0.015, 0.055)]
-                order = 1
-                for row_i, (ra, rb) in enumerate([(mid_r - pad, trunk_r + pad), (r0, mid_r + pad)]):
-                    splits = find_split_cols(mask, c0, c1, max(r0, ra), min(r1, rb), 2)
-                    edges = [c0] + splits + [c1]
-                    py = y_fork if row_i == 0 else (1.0 - mid_r / CELL)
-                    for col_i in range(len(edges) - 1):
-                        bc0, br0, bc1, br1 = clamp_box(edges[col_i] - pad, ra, edges[col_i + 1] + pad, rb, bounds)
-                        if bc1 - bc0 < 4 or br1 - br0 < 4:
-                            continue
-                        rect = out_box(bc0, br0, bc1, br1)
-                        px = (rect[0] + rect[2]) * 0.35 + cx * 0.65
-                        blocks.append((rect, (px, py), z_grid[row_i][col_i % 2], 1, order))
-                        order += 1
+    if form in ("herb", "understory") or stage == 0:
+        return [(out_box(c0, r0, c1, r1), (cx, y_bot), 0.0, 0, 0)]
 
-    if not blocks:
-        blocks = [(out_box(c0, r0, c1, r1), (cx, y_bot), 0.0, 0, 0)]
-    return blocks
+    # Find the natural trunk-to-crown fork / crownshaft neck from row widths.
+    row_w = np.zeros(h, dtype=np.float32)
+    for idx, r in enumerate(range(r0, r1)):
+        row_xs = np.where(mask[r, c0:c1])[0]
+        if len(row_xs):
+            row_w[idx] = float(row_xs.max() - row_xs.min())
+    trunk_r = r0 + int(h * (0.44 if form == "palm" else 0.54))
+    if h > 40:
+        bot_w = max(8.0, float(np.median(row_w[int(h * 0.65):])))
+        wide = np.where(row_w[:int(h * 0.72)] > bot_w * (1.7 if form == "palm" else 1.55))[0]
+        if len(wide):
+            trunk_r = r0 + int(wide.max()) + 4
+    trunk_r = max(r0 + 10, min(r1 - 10, trunk_r))
+
+    tbox = clamp_box(c0, trunk_r - pad, c1, r1, bounds)
+    cbox = clamp_box(c0, r0, c1, trunk_r + pad, bounds)
+    y_neck = 1.0 - trunk_r / CELL
+    return [
+        (out_box(*tbox), (cx, y_bot), 0.0, 0, 0),
+        (out_box(*cbox), (cx, y_neck), 0.015, 1, 1),
+    ]
 
 
 def main():

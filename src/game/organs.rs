@@ -28,6 +28,7 @@ pub struct OrganCard {
     pub bark: Option<&'static [u8]>,
     pub bark_mean: [f32; 3],
     /// The leaf's outer edge as (across: -1 left .. 1 right of the picture, along: 0 base .. 1 tip).
+    #[allow(dead_code)]
     pub outline: &'static [[f32; 2]],
 }
 
