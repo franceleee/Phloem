@@ -72,6 +72,14 @@ pub struct Traits {
     /// Toxin strength 0..1: how strong and costly its root toxins are (0.5 as before).
     #[serde(default = "half")]
     pub toxin_strength: f32,
+    /// Hardening speed 0..1: how fast it toughens to the cold, and how much hardened tissue slows
+    /// its growth (the middle as before).
+    #[serde(default = "half")]
+    pub hardening_speed: f32,
+    /// Ready defence 0..1: how much of its defence is kept up all the time, rather than raised
+    /// only after an attack (the middle and above as before; above it, some always-on defence).
+    #[serde(default = "half")]
+    pub ready_defence: f32,
 }
 
 fn half() -> f32 {
@@ -102,6 +110,8 @@ impl Traits {
             flowering_eagerness: v(Gene::FloweringEagerness),
             fungus_terms: v(Gene::FungusTerms),
             toxin_strength: v(Gene::ToxinStrength),
+            hardening_speed: v(Gene::HardeningSpeed),
+            ready_defence: v(Gene::ReadyDefence),
         }
     }
 }
@@ -229,6 +239,8 @@ impl Dna {
             t("Flowering", "late", "early", g(Gene::FloweringEagerness)),
             t("Fungus", "thrifty", "generous", g(Gene::FungusTerms)),
             t("Toxins", "mild", "strong", g(Gene::ToxinStrength)),
+            t("Hardening", "slow", "quick", g(Gene::HardeningSpeed)),
+            t("Defence", "when bitten", "kept up", g(Gene::ReadyDefence)),
         ]
     }
 
@@ -253,6 +265,8 @@ impl Dna {
                     ("Flowering", _) => (if high { "flowers early" } else { "flowers late" }).to_string(),
                     ("Fungus", _) => (if high { "generous to its fungus" } else { "thrifty with its fungus" }).to_string(),
                     ("Toxins", _) => (if high { "strong toxins" } else { "mild toxins" }).to_string(),
+                    ("Hardening", _) => (if high { "hardens quickly" } else { "hardens slowly" }).to_string(),
+                    ("Defence", _) => (if high { "defence kept up" } else { "defends when bitten" }).to_string(),
                     _ => (if high { "strong leaves" } else { "modest leaves" }).to_string(),
                 }
             })

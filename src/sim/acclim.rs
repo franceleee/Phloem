@@ -37,6 +37,9 @@ pub const N_SHORT_DAY: f32 = 0.0003;
 pub const N_PLENTY_DAY: f32 = 0.0001;
 /// Toxin strength: a growing day spent making root toxins.
 pub const TOXIN_DAY: f32 = 0.0003;
+/// Ready defence: a day it was attacked, and a quiet growing day.
+pub const ATTACK_DAY: f32 = 0.003;
+pub const QUIET_DAY: f32 = 0.0001;
 /// A shift is told in the log when it first passes this, and can be told again once it has
 /// faded below the other.
 const NOTE_AT: f32 = 0.05;
@@ -144,7 +147,15 @@ impl World {
             if p.toxin > 0.2 {
                 a.nudge(Gene::ToxinStrength, TOXIN_DAY);
             }
+            if !p.attacked {
+                a.nudge(Gene::ReadyDefence, -QUIET_DAY);
+            }
         }
+        // Ready defence: attacks raise it.
+        if p.attacked {
+            a.nudge(Gene::ReadyDefence, ATTACK_DAY);
+        }
+        p.attacked = false;
         // Foraging reach: reaching out, and what was found out there.
         if steered_out {
             a.nudge(Gene::ForagingReach, STEER_DAY);
@@ -195,6 +206,8 @@ pub fn note(g: Gene, raised: bool, name: &str) -> String {
         (Gene::FungusTerms, false) => format!("With nitrogen to spare, {name} offers its fungus a little less sugar than it did."),
         (Gene::ToxinStrength, true) => format!("{name}'s root toxins have grown a little stronger with use, and cost a little more."),
         (Gene::ToxinStrength, false) => format!("{name}'s root toxins have grown a little milder."),
+        (Gene::ReadyDefence, true) => format!("After the attacks it has lived through, {name} keeps more of its defence up all the time."),
+        (Gene::ReadyDefence, false) => format!("After quiet seasons, {name} keeps less of its defence up and raises it when bitten."),
         _ => String::new(),
     }
 }
@@ -242,6 +255,26 @@ mod tests {
         p.compute_demand(soil, 1.0, 22.0);
         let (w, n) = (water(p.water_demand), nitrogen(p.n_demand));
         p.step(w, n, par, 22.0, 16.0, Rest::None, rng, &field);
+    }
+
+    /// One day at these temperatures (mean, night low), water and nitrogen as needed.
+    fn day_t(p: &mut Plant, soil: &Soil, rng: &mut ChaCha8Rng, temp: f32, low: f32) {
+        let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
+        p.refresh_geometry();
+        p.deposit_leaves(&mut field);
+        p.update_light(&field);
+        p.compute_demand(soil, 1.0, temp);
+        let (w, n) = (p.water_demand, p.n_demand);
+        p.step(w, n, 30.0, temp, low, Rest::None, rng, &field);
+    }
+
+    /// Two copies of a grown plant, one with a value at 0 and one at 1 (set on the traits).
+    fn twins(set: impl Fn(&mut Plant, f32)) -> ((Plant, ChaCha8Rng), (Plant, ChaCha8Rng), Soil) {
+        let (base, soil, rng) = grown(Dna::from_str(BASE), 40);
+        let (mut lo, mut hi) = (base.clone(), base);
+        set(&mut lo, 0.0);
+        set(&mut hi, 1.0);
+        ((lo, rng.clone()), (hi, rng), soil)
     }
 
     fn pair(g: Gene, days: u32) -> ((Plant, Soil, ChaCha8Rng), (Plant, Soil, ChaCha8Rng)) {
@@ -334,6 +367,62 @@ mod tests {
         }
         let size = |p: &Plant| p.leaf_area() + p.living().count() as f32 * 1e-4;
         assert!(size(&spends) > size(&keeps), "grown: spends {} against keeps back {}", size(&spends), size(&keeps));
+    }
+
+    #[test]
+    fn quick_hardening_saves_leaves_in_a_sudden_frost() {
+        let ((mut slow, mut r1), (mut quick, mut r2), soil) = twins(|p, v| p.traits.hardening_speed = v);
+        for _ in 0..5 {
+            day_t(&mut slow, &soil, &mut r1, 7.0, 3.0);
+            day_t(&mut quick, &soil, &mut r2, 7.0, 3.0);
+        }
+        assert!(quick.hardiness > slow.hardiness + 0.1, "hardened: quick {} against slow {}", quick.hardiness, slow.hardiness);
+        for _ in 0..2 {
+            day_t(&mut slow, &soil, &mut r1, 3.0, -6.0);
+            day_t(&mut quick, &soil, &mut r2, 3.0, -6.0);
+        }
+        let health = |p: &Plant| p.living().filter_map(|(_, ph)| ph.leaf.as_ref().map(|l| l.health * l.area)).sum::<f32>();
+        assert!(health(&quick) > health(&slow) * 1.05, "leaf health after the frost: quick {} against slow {}", health(&quick), health(&slow));
+    }
+
+    #[test]
+    fn quick_hardening_costs_growth_in_a_false_alarm() {
+        let ((mut slow, mut r1), (mut quick, mut r2), soil) = twins(|p, v| p.traits.hardening_speed = v);
+        // A cool spell with no frost.
+        for _ in 0..20 {
+            day_t(&mut slow, &soil, &mut r1, 9.0, 5.0);
+            day_t(&mut quick, &soil, &mut r2, 9.0, 5.0);
+        }
+        let size = |p: &Plant| p.leaf_area() + p.living().count() as f32 * 1e-4;
+        assert!(size(&slow) > size(&quick), "grown: slow {} against quick {}", size(&slow), size(&quick));
+    }
+
+    #[test]
+    fn kept_up_defence_meets_the_first_bite() {
+        let ((mut raised, _), (mut kept, _), _) = twins(|p, v| {
+            p.traits.ready_defence = v;
+            p.defence = 1.0;
+        });
+        let (a, b) = (raised.graze(2.0, 9.0), kept.graze(2.0, 9.0));
+        assert!(b < a * 0.6, "first bite: kept up {b} against raised when bitten {a}");
+        // Once bitten, the plant that raises its defence catches up.
+        assert!(raised.defence_now() > 0.25 && raised.induced > 0.0);
+    }
+
+    #[test]
+    fn kept_up_defence_costs_sugar_in_quiet_years() {
+        let ((mut raised, mut r1), (mut kept, mut r2), soil) = twins(|p, v| {
+            p.traits.ready_defence = v;
+            p.defence = 1.0;
+        });
+        let (mut ua, mut ub) = (0.0, 0.0);
+        for _ in 0..20 {
+            day_t(&mut raised, &soil, &mut r1, 20.0, 14.0);
+            day_t(&mut kept, &soil, &mut r2, 20.0, 14.0);
+            ua += raised.report.respiration;
+            ub += kept.report.respiration;
+        }
+        assert!(ub > ua * 1.05, "upkeep in a quiet spell: kept up {ub} against raised when bitten {ua}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Phloem: DNA design
 
-Status: steps 1 to 4 of section 10 built in 0.0.27 (2026-12-12, [Claude]); step 5 (the remaining values) is next. Franz's answers are in section 11. Notes from building are in section 12.
+Status: steps 1 to 4 of section 10 and the new values of step 5 built in 0.0.27 (2026-12-12, [Claude]); left of step 5: the two tests for each older value. Franz's answers are in section 11. Notes from building are in section 12.
 
 ## 1. The idea in one paragraph
 
@@ -144,3 +144,5 @@ Hidden (Franz): no bars, no numbers. As in the real world, the player comes to f
 - **The player's plant is still the procedural placeholder**, so a plant closest to the moriche palm or the Boston fern is drawn branching. A fern makes no flowers: it sheds spores (weak seeds) and makes runners.
 - **Offspring are neighbours** simulated in summary, marked as your line; they do not acclimate. The carried acclimation (a quarter from the mother, all of it for a runner) is ready in `Acclim::carried` for when you can play on as one of them.
 - **Foraging reach's cost** shows as upkeep of wide, thin roots and spending further into the stores; extra root mass was tried first but made the stores larger (more roots, a bigger sink), so it was dropped.
+- **Values whose low end is not "less of today".** Toxin strength, hardening speed and ready defence add a cost that did not exist before (leaking toxins, slower hardened growth, defence held back until bitten). So that a missing value still behaves as before, that cost only applies on one side of the middle, and the other side is the cheaper, weaker choice. Each still has its two tests between a low and a high setting.
+- **Middle.** A missing slot reads the neutral codon, 32 of 63 (`genes::MIDDLE`, about 0.508), not 0.5; every new value's effect is measured from it, so old plants behave exactly as before.

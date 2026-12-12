@@ -175,6 +175,16 @@ const MARGIN_SINK: f32 = 0.8;
 const MARGIN_HOLD: f32 = 0.8;
 const MARGIN_FLOOR: f32 = 0.6;
 
+/// Hardening speed (about -0.5..0.5 around today's): how much faster it hardens, and how much
+/// slower a quick hardener grows when fully hardened.
+const HARDEN_SPEED: f32 = 1.2;
+const HARDEN_GROWTH: f32 = 0.35;
+/// Ready defence: always-on defence of a plant that keeps it up the most, and how fast defence
+/// raised by an attack rises and fades (a day's share).
+const INNATE_DEFENCE: f32 = 0.25;
+pub const INDUCE_BITE: f32 = 0.3;
+pub const INDUCE_FADE: f32 = 0.97;
+
 /// Extra leaf upkeep at full defence (the plant makes bitter, tough leaves).
 const DEFENCE_UPKEEP: f32 = 0.5;
 /// How much of the aphids' feeding and breeding full defence stops.
@@ -253,6 +263,13 @@ pub struct Plant {
     /// What the log has already said about the current root target (see `steer`).
     #[serde(default)]
     pub steer_note: u8,
+    /// Defence raised after an attack, 0..1: rises with each bite or colony, fades over weeks.
+    /// How much it matters depends on the ready defence in the DNA. None for older saves.
+    #[serde(default)]
+    pub induced: f32,
+    /// It was attacked today (aphids or grazers); read and cleared by the acclimation.
+    #[serde(skip)]
+    pub attacked: bool,
     /// What the steered roots do today, or what holds them back (not saved; set every day).
     #[serde(skip)]
     pub steer_state: super::steer::SteerState,
@@ -343,6 +360,8 @@ impl Plant {
             root_shift: [0.0, 0.0],
             steer_note: 0,
             steer_state: Default::default(),
+            induced: 0.0,
+            attacked: false,
             flowering: default_flowering(),
             flowers: Vec::new(),
             bloom: Bloom::default(),
@@ -436,6 +455,21 @@ impl Plant {
     /// Recompute the traits from today's values (after the acclimation moved).
     pub fn refresh_traits(&mut self) {
         self.traits = Traits::from_values(|g| self.value(g));
+    }
+
+    /// How fast it grows while hardened: a quick hardener's hardened tissue grows slower.
+    pub fn hardened_growth(&self) -> f32 {
+        1.0 - HARDEN_GROWTH * self.hardiness * ((self.traits.hardening_speed - MIDDLE) * 2.0).max(0.0)
+    }
+
+    /// The defence the leaves have today: the Defence setting, kept up all the time or raised
+    /// only after attacks (ready defence), plus some always-on defence for a plant that keeps it
+    /// up more than the middle.
+    pub fn defence_now(&self) -> f32 {
+        let k = self.traits.ready_defence - MIDDLE;
+        let kept = (k * 2.0 + 1.0).clamp(0.0, 1.0);
+        let innate = INNATE_DEFENCE * (k * 2.0).max(0.0);
+        (self.defence.clamp(0.0, 1.0) * (kept + (1.0 - kept) * self.induced) + innate).min(1.0)
     }
 
     /// Foraging reach and reserve margin as about -0.5..0.5 around today's behaviour (the middle
@@ -636,7 +670,8 @@ impl Plant {
         self.rest = rest;
         // Cold hardening: cool days and the autumn rest harden the plant; warm growing days undo it.
         if rest == Rest::Cold || temp < 10.0 {
-            self.hardiness = (self.hardiness + if temp < 5.0 { 0.04 } else { 0.025 }).min(1.0);
+            let speed = 1.0 + HARDEN_SPEED * (self.traits.hardening_speed - MIDDLE);
+            self.hardiness = (self.hardiness + (if temp < 5.0 { 0.04 } else { 0.025 }) * speed).min(1.0);
         } else if rest == Rest::None && temp > 10.0 {
             self.hardiness = (self.hardiness - 0.04).max(0.0);
         }
@@ -659,6 +694,9 @@ impl Plant {
 
         // 1. Leaves: earn, pay upkeep, age.
         let resist_ref = 2.5e-1;
+        // Defence raised by attacks fades over a few weeks.
+        self.induced *= INDUCE_FADE;
+        let defence_now = self.defence_now();
         let seedling_phytomers = self.phytomers.len();
         for (idx, ph) in self.phytomers.iter_mut().enumerate().filter(|(_, p)| !p.dead) {
             let hyd = 1.0 / (1.0 + ph.resist * resist_ref);
@@ -666,7 +704,7 @@ impl Plant {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
                 let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
                 let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp);
-                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * (1.0 + DEFENCE_UPKEEP * self.defence);
+                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * (1.0 + DEFENCE_UPKEEP * defence_now);
                 let net = gross - resp;
                 l.last_gain = net;
                 l.balance = l.balance * 0.85 + net * 0.15;
@@ -747,7 +785,7 @@ impl Plant {
 
         // 4. Growth.
         if tf > 0.05 && self.water_status > 0.35 {
-            self.grow(tf, short_days, rng, field, &mut rep);
+            self.grow(tf * self.hardened_growth(), short_days, rng, field, &mut rep);
         }
 
         // 5. Roots grow from the stored sugar.
@@ -1205,8 +1243,13 @@ impl Plant {
 
     fn pests_step(&mut self, temp: f32, rng: &mut impl Rng) {
         self.pest_drain = 0.0;
-        let defence = self.defence.clamp(0.0, 1.0);
+        let defence = self.defence_now();
         let n = self.phytomers.len();
+        // Colonies feeding raise the defence (after today's feeding: the first bites hurt).
+        if self.phytomers.iter().any(|p| !p.dead && p.pests > 0.0) {
+            self.induced = (self.induced + INDUCE_BITE * 0.5).min(1.0);
+            self.attacked = true;
+        }
         let mut spread = Vec::new();
         for i in 0..n {
             let ph = &mut self.phytomers[i];
@@ -1256,7 +1299,7 @@ impl Plant {
         });
         let mut done = 0;
         for i in tips.into_iter().take(count * 2) {
-            if rng.random::<f32>() < 0.6 * (1.0 - DEFENCE_SETTLE_CUT * self.defence.clamp(0.0, 1.0)) && done < count {
+            if rng.random::<f32>() < 0.6 * (1.0 - DEFENCE_SETTLE_CUT * self.defence_now()) && done < count {
                 self.phytomers[i].pests = 0.5;
                 done += 1;
             }
@@ -1272,7 +1315,7 @@ impl Plant {
             return 0.0;
         }
         let ground = self.origin.y;
-        let put_off = 1.0 - 0.8 * self.defence.clamp(0.0, 1.0);
+        let put_off = 1.0 - 0.8 * self.defence_now();
         let budget = self.leaf_area() * 0.05 * put_off;
         let bite = 0.15 * strength * put_off;
         let mut eaten = 0.0;
@@ -1290,6 +1333,11 @@ impl Plant {
                 ph.leaf = None;
                 left -= 1;
             }
+        }
+        // Being bitten raises the defence, for the next bites.
+        if eaten > 0.0 {
+            self.induced = (self.induced + INDUCE_BITE).min(1.0);
+            self.attacked = true;
         }
         eaten
     }

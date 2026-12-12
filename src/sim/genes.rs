@@ -31,6 +31,8 @@ pub enum Gene {
     FloweringEagerness,
     FungusTerms,
     ToxinStrength,
+    HardeningSpeed,
+    ReadyDefence,
 }
 
 /// Where a value belongs (DNA_DESIGN.md section 4).
@@ -86,6 +88,8 @@ pub const TABLE: &[GeneInfo] = &[
     GeneInfo { gene: Gene::FloweringEagerness, id: "flowering_eagerness", name: "Flowering eagerness", group: Group::StoresAndTiming, slot: 16, low: "late, sparing", high: "early, lavish", payoff: "Short lives and open ground: more seeds, sooner.", cost: "A bad year: fruit dropped and stores thin before the rest.", acclimates: "A season whose fruit all ripened raises it a little; dropped fruit lowers it." },
     GeneInfo { gene: Gene::FungusTerms, id: "fungus_terms", name: "Fungus terms", group: Group::RootsAndWater, slot: 17, low: "thrifty", high: "generous", payoff: "Poor soil and a rival courting the same fungus: the better payer gets the bigger share.", cost: "Rich soil, or a fungus with no more to give: paying for nitrogen it does not get.", acclimates: "Nitrogen shortage raises it; plenty lowers it." },
     GeneInfo { gene: Gene::ToxinStrength, id: "toxin_strength", name: "Toxin strength", group: Group::RootsAndWater, slot: 18, low: "mild, cheap", high: "strong, costly", payoff: "Crowded soil and small neighbours: more harm a day.", cost: "More sugar, and strong toxins leak into its own soil and slow its own fungus.", acclimates: "Using the Toxin setting raises it." },
+    GeneInfo { gene: Gene::HardeningSpeed, id: "hardening_speed", name: "Hardening speed", group: Group::StoresAndTiming, slot: 19, low: "slow", high: "quick", payoff: "Sudden cold snaps: hardened in days, its leaves survive the frost.", cost: "Hardened tissue grows slower, so a cool spell that brings no frost (a false alarm) costs growth.", acclimates: "" },
+    GeneInfo { gene: Gene::ReadyDefence, id: "ready_defence", name: "Ready defence", group: Group::LightAndLeaves, slot: 20, low: "raised when bitten", high: "kept up", payoff: "Grazers and aphids come often: the first bite already meets tough, bitter leaves.", cost: "Quiet years: sugar spent on defence nothing tests. Low: cheap until an attack, and the first bites hurt.", acclimates: "Attacks raise it; quiet growing seasons lower it." },
 ];
 
 /// What a value reads when its slot is missing (the neutral codon, 32 of 0..63): the value's
@@ -93,7 +97,7 @@ pub const TABLE: &[GeneInfo] = &[
 pub const MIDDLE: f32 = 32.0 / 63.0;
 
 /// How many codon slots the DNA has today.
-pub const SLOTS: usize = 19;
+pub const SLOTS: usize = 21;
 
 impl Gene {
     pub const ALL: [Gene; SLOTS] = [
@@ -116,6 +120,8 @@ impl Gene {
         Gene::FloweringEagerness,
         Gene::FungusTerms,
         Gene::ToxinStrength,
+        Gene::HardeningSpeed,
+        Gene::ReadyDefence,
     ];
 
     /// Its row in the table.
@@ -129,7 +135,7 @@ impl Gene {
     }
 
     /// The values that shift in one life (acclimation), DNA_DESIGN.md section 6.
-    pub const ACCLIMATING: [Gene; 6] = [Gene::WaterCaution, Gene::ForagingReach, Gene::ReserveMargin, Gene::FloweringEagerness, Gene::FungusTerms, Gene::ToxinStrength];
+    pub const ACCLIMATING: [Gene; 7] = [Gene::WaterCaution, Gene::ForagingReach, Gene::ReserveMargin, Gene::FloweringEagerness, Gene::FungusTerms, Gene::ToxinStrength, Gene::ReadyDefence];
 }
 
 #[cfg(test)]
