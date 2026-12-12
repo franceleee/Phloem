@@ -180,7 +180,8 @@ fn section_mesh(sim: &Sim, mode: MapMode, point: Vec3, toward: Vec3) -> Mesh {
     let half = GRID as f32 * CELL * 0.5 - 0.001;
     let right = Vec3::new(toward.z, 0.0, -toward.x);
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
-    let step = CELL * 0.5;
+    // Fine steps along the floor's own surface, so the cut face meets the ground without a gap.
+    let step = CELL * 0.25;
     let reach = GRID as f32 * CELL;
     let mut t = -reach;
     while t < reach {
@@ -194,7 +195,8 @@ fn section_mesh(sim: &Sim, mode: MapMode, point: Vec3, toward: Vec3) -> Mesh {
         let mid = (a + b) * 0.5;
         let Some((cx, cz)) = s.cell_at(mid.x, mid.z) else { continue };
         let i = s.idx(cx, cz);
-        let (mut ta, mut tb) = (s.ground_height(a.x, a.z), s.ground_height(b.x, b.z));
+        let lip = 0.006;
+        let (mut ta, mut tb) = (super::scene::floor_height(sim, a.x, a.z) + lip, super::scene::floor_height(sim, b.x, b.z) + lip);
         for l in 0..LAYERS {
             let d = LAYER_DEPTH[l];
             let c = lin(layer_colour(sim, mode, i, l));

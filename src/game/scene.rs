@@ -415,6 +415,40 @@ pub(super) fn regen_scene(
 }
 
 /// Corner height: average of the cells touching a grid corner.
+/// The drawn floor's height at a point: the same surface as the ground mesh (corner heights,
+/// two triangles per cell), not the cell's flat height, so things set on it sit on it.
+pub fn floor_height(sim: &Sim, wx: f32, wz: f32) -> f32 {
+    floor_at(&sim.0, wx, wz)
+}
+
+/// `floor_height` for a world.
+pub fn floor_at(w: &crate::sim::world::World, wx: f32, wz: f32) -> f32 {
+    let s = &w.soil;
+    let corner = |cx: usize, cz: usize| -> f32 {
+        let mut h = 0.0f32;
+        let mut n = 0.0f32;
+        for (dx, dz) in [(0i32, 0i32), (-1, 0), (0, -1), (-1, -1)] {
+            let (x, z) = (cx as i32 + dx, cz as i32 + dz);
+            if x >= 0 && z >= 0 && (x as usize) < s.nx && (z as usize) < s.nz {
+                h += s.height[s.idx(x as usize, z as usize)];
+                n += 1.0;
+            }
+        }
+        h / n.max(1.0)
+    };
+    let half = GRID as f32 * CELL * 0.5;
+    let fx = ((wx + half) / CELL).clamp(0.0, s.nx as f32 - 1e-4);
+    let fz = ((wz + half) / CELL).clamp(0.0, s.nz as f32 - 1e-4);
+    let (x, z) = (fx.floor() as usize, fz.floor() as usize);
+    let (u, v) = (fx - x as f32, fz - z as f32);
+    let (h00, h10, h01, h11) = (corner(x, z), corner(x + 1, z), corner(x, z + 1), corner(x + 1, z + 1));
+    if v >= u {
+        h00 + (h11 - h01) * u + (h01 - h00) * v
+    } else {
+        h00 + (h10 - h00) * u + (h11 - h10) * v
+    }
+}
+
 fn corner_height(sim: &Sim, cx: usize, cz: usize) -> f32 {
     let s = &sim.0.soil;
     let mut h = 0.0f32;
@@ -542,6 +576,43 @@ pub fn ramp(stops: &[(f32, Color)], t: f32) -> Color {
     stops.last().unwrap().1
 }
 
+/// How far a point lies on the cut-away side of the plane (positive: removed).
+fn cut_side(cut: &GroundCut, p: Vec3) -> f32 {
+    match cut.0 {
+        Some((o, toward)) => (Vec3::new(p.x, 0.0, p.z) - Vec3::new(o.x, 0.0, o.z)).dot(toward),
+        None => -1.0,
+    }
+}
+
+/// A ground triangle with the part on the cut-away side clipped off at the plane, so the cut
+/// edge of the floor runs straight along the cross-section instead of in cell-sized steps.
+fn clipped_tri(pos: &mut Vec<[f32; 3]>, nor: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>, cut: &GroundCut, p: [Vec3; 3], c: [[f32; 4]; 3]) {
+    let d = p.map(|v| cut_side(cut, v));
+    if d.iter().all(|&x| x <= 0.0) {
+        tri(pos, nor, col, p[0], p[1], p[2], c[0], c[1], c[2]);
+        return;
+    }
+    // Sutherland-Hodgman against one plane: keep the side where d <= 0.
+    let mut poly: Vec<(Vec3, [f32; 4])> = Vec::with_capacity(4);
+    for k in 0..3 {
+        let (a, b) = (k, (k + 1) % 3);
+        if d[a] <= 0.0 {
+            poly.push((p[a], c[a]));
+        }
+        if (d[a] <= 0.0) != (d[b] <= 0.0) {
+            let t = d[a] / (d[a] - d[b]);
+            let mut cc = [0.0; 4];
+            for j in 0..4 {
+                cc[j] = c[a][j] + (c[b][j] - c[a][j]) * t;
+            }
+            poly.push((p[a].lerp(p[b], t), cc));
+        }
+    }
+    for k in 1..poly.len().saturating_sub(1) {
+        tri(pos, nor, col, poly[0].0, poly[k].0, poly[k + 1].0, poly[0].1, poly[k].1, poly[k + 1].1);
+    }
+}
+
 fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -> Mesh {
     let s = &sim.0.soil;
     let half = GRID as f32 * CELL * 0.5;
@@ -558,7 +629,9 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
         for x in 0..s.nx {
             let i = s.idx(x, z);
             let (wx, wz) = s.cell_centre(x, z);
-            if cut.removes(Vec3::new(wx, 0.0, wz)) {
+            // A cell wholly on the cut-away side goes; one the plane crosses is clipped below.
+            let h = CELL * 0.5;
+            if [(-h, -h), (h, -h), (-h, h), (h, h)].iter().all(|(dx, dz)| cut.removes(Vec3::new(wx + dx, 0.0, wz + dz))) {
                 continue;
             }
             let mut base = cell_colour(sim, mode, i, grass);
@@ -615,12 +688,15 @@ fn ground_mesh(sim: &Sim, mode: MapMode, cut: &GroundCut, snow: f32, rf: bool) -
         let p01 = Vec3::new(x0, corner_height(sim, x, z + 1), z0 + CELL);
         let p11 = Vec3::new(x0 + CELL, corner_height(sim, x + 1, z + 1), z0 + CELL);
         let (c00, c10, c01, c11) = (corner(x, z), corner(x + 1, z), corner(x, z + 1), corner(x + 1, z + 1));
-        tri(&mut pos, &mut nor, &mut col, p00, p01, p11, c00, c01, c11);
-        tri(&mut pos, &mut nor, &mut col, p00, p11, p10, c00, c11, c10);
+        clipped_tri(&mut pos, &mut nor, &mut col, cut, [p00, p01, p11], [c00, c01, c11]);
+        clipped_tri(&mut pos, &mut nor, &mut col, cut, [p00, p11, p10], [c00, c11, c10]);
     }
     let ground_verts = pos.len();
     for &(x, z, i, _) in &cells {
-        if mode == MapMode::Normal && !s.rock[i] && snow < 0.5 {
+        let (wx, wz) = s.cell_centre(x, z);
+        let h = CELL * 0.5;
+        let straddles = [(-h, -h), (h, -h), (-h, h), (h, h)].iter().any(|(dx, dz)| cut.removes(Vec3::new(wx + dx, 0.0, wz + dz)));
+        if mode == MapMode::Normal && !s.rock[i] && snow < 0.5 && !straddles {
             let x0 = x as f32 * CELL - half;
             let z0 = z as f32 * CELL - half;
             let p00 = Vec3::new(x0, corner_height(sim, x, z), z0);
@@ -1093,6 +1169,35 @@ fn update_sun(
                     m.base_color = Color::linear_rgb(t.red * lc.red * strength, t.green * lc.green * strength, t.blue * lc.blue * strength);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cut_clips_ground_triangles_along_the_plane() {
+        let cut = GroundCut(Some((Vec3::ZERO, Vec3::X)));
+        let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
+        let p = [Vec3::new(-1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 1.0)];
+        clipped_tri(&mut pos, &mut nor, &mut col, &cut, p, [[1.0; 4]; 3]);
+        assert!(!pos.is_empty());
+        assert!(pos.iter().all(|v| v[0] <= 1e-5), "nothing left on the cut-away side");
+        assert!(pos.iter().any(|v| v[0].abs() < 1e-5), "the edge runs along the plane");
+        let (mut pos2, mut nor2, mut col2) = (Vec::new(), Vec::new(), Vec::new());
+        clipped_tri(&mut pos2, &mut nor2, &mut col2, &GroundCut(None), p, [[1.0; 4]; 3]);
+        assert_eq!(pos2.len(), 3, "no cut: the whole triangle");
+    }
+
+    #[test]
+    fn floor_height_meets_the_cell_corners() {
+        let sim = Sim(crate::sim::world::World::new_in(5, crate::sim::biome::Biome::Rainforest));
+        let half = GRID as f32 * CELL * 0.5;
+        for (x, z) in [(3usize, 4usize), (10, 7)] {
+            let (wx, wz) = (x as f32 * CELL - half, z as f32 * CELL - half);
+            assert!((floor_height(&sim, wx + 1e-4, wz + 1e-4) - corner_height(&sim, x, z)).abs() < 1e-3);
         }
     }
 }

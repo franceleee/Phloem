@@ -581,7 +581,7 @@ fn sync_paper(
         alive.insert(r.id);
         let card = card_for(r, &sim.0);
         let stage = stage_for(r, card);
-        let ground = w.soil.ground_height(r.x, r.z);
+        let ground = super::scene::floor_at(w, r.x, r.z);
         let tf = place(r, ground, card, stage);
         // The shadow: about as wide as the cut-out's base mound, a little wider for big crowns.
         let width = tf.scale.y * CARDS[card].fill[stage].0;
@@ -941,7 +941,7 @@ fn place_understory(
             let stage = rng.random_range(1..4usize);
             let height = rng.random_range(0.3..0.8);
             let h = height / CARDS[card].fill[stage].1.max(0.2);
-            let ground = w.soil.ground_height(px, pz);
+            let ground = super::scene::floor_at(w, px, pz);
             let flip = if rng.random::<bool>() { -1.0 } else { 1.0 };
             let lean = PaperLean(rng.random_range(-0.04..0.04), rng.random_range(-0.04..0.04));
             let seed = ((x as u32) << 16) ^ (z as u32) ^ (card as u32 * 97);

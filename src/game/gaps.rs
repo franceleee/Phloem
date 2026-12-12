@@ -130,7 +130,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: R
 impl Gaps {
     /// The nearest gap that lets light through now, on the floor.
     pub fn nearest_lit(&self, w: &World) -> Option<Vec3> {
-        self.open.iter().find(|g| g.light > GAP_SHUT).map(|g| Vec3::new(g.x, w.soil.ground_height(g.x, g.z), g.z))
+        self.open.iter().find(|g| g.light > GAP_SHUT).map(|g| Vec3::new(g.x, super::scene::floor_at(w, g.x, g.z), g.z))
     }
 
     /// How many gaps are open and how many of them let light through.
@@ -147,7 +147,7 @@ pub fn tall_now(w: &World) -> HashMap<u32, (f32, f32, f32, f32)> {
 
 /// Share of open-sky light reaching the floor at a spot (0..1).
 pub fn floor_light(w: &World, x: f32, z: f32) -> f32 {
-    let y = w.soil.ground_height(x, z) + 0.3;
+    let y = super::scene::floor_at(w, x, z) + 0.3;
     w.light.daily_light([x, y, z], 0.0).clamp(0.0, 1.0)
 }
 
@@ -270,7 +270,7 @@ fn show_gaps(
         let Some(d) = sun.filter(|_| on) else { continue };
         // Bright when the sun is high and the sky clear.
         let sky = d.y.clamp(0.0, 1.0).sqrt() * (1.0 - 0.75 * c.cloud);
-        let ground = w.soil.ground_height(g.x, g.z);
+        let ground = super::scene::floor_at(w, g.x, g.z);
         let foot = Vec3::new(g.x, ground, g.z);
         // The shaft leans toward the sun, never flatter than about 50 degrees.
         let axis = Vec3::new(d.x, d.y.max(1.2 * d.xz().length()), d.z).normalize();

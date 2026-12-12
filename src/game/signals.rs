@@ -43,7 +43,7 @@ pub fn inner_active(inner: &InnerView, keys: &ButtonInput<KeyCode>) -> bool {
 const FLAT: Quat = Quat::from_xyzw(0.70710677, 0.0, 0.0, 0.70710677);
 
 fn ground_at(w: &World, x: f32, z: f32) -> Vec3 {
-    Vec3::new(x, w.soil.ground_height(x, z), z)
+    Vec3::new(x, super::scene::floor_at(w, x, z), z)
 }
 
 /// A circle on the ground drawn in dashes.

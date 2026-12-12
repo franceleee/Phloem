@@ -115,7 +115,7 @@ fn place(
         *spread = (w.version, leaf_spread(p));
     }
     let show = *phase == Phase::Playing && p.alive;
-    let ground = w.soil.ground_height(p.origin.x, p.origin.z);
+    let ground = super::scene::floor_at(w, p.origin.x, p.origin.z);
     let foot = Vec3::new(p.origin.x, ground, p.origin.z);
     let t = time.elapsed_secs();
     let pulse = 0.82 + 0.18 * (t * 2.2).sin();

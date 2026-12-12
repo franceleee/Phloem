@@ -743,7 +743,7 @@ fn snail_progress(day: u32, hour: f32, start: u32, days: u32) -> f32 {
     ((day.saturating_sub(start)) as f32 + hour / 24.0) / days.max(1) as f32
 }
 
-fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Snail)>) {
+fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, mut q: Query<(&mut Transform, &Snail)>) {
     let w = &sim.0;
     let here = w.hazards.current.as_ref().filter(|h| h.kind == crate::sim::events::HazardKind::Grazers);
     let t = time.elapsed_secs();
@@ -759,9 +759,10 @@ fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: 
         let o = w.player.origin;
         let (x, z) = (o.x + s.angle.cos() * d, o.z + s.angle.sin() * d);
         let toward = Vec3::new(o.x - x, 0.0, o.z - z).normalize_or(Vec3::Z);
-        tf.translation = Vec3::new(x, w.soil.ground_height(x, z), z);
+        tf.translation = Vec3::new(x, super::scene::floor_at(w, x, z), z);
         tf.rotation = Quat::from_rotation_y(toward.x.atan2(toward.z));
-        tf.scale = Vec3::splat(1.8);
+        // In Below, none crawl on the ground that is cut away.
+        tf.scale = if cut.removes(tf.translation) { Vec3::ZERO } else { Vec3::splat(1.8) };
     }
 }
 
