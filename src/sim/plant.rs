@@ -606,14 +606,51 @@ impl Plant {
         joint || crown_top
     }
 
-    /// Chance (0..0.9) that phytomer `i` snaps at its base in a storm of `strength`: a long, heavy
-    /// limb (leaf area carried times length) on a thin stem is the one that goes; denser wood holds.
-    pub fn branch_storm_risk(&self, i: usize, strength: f32) -> f32 {
+    /// Structural load ratio at phytomer `i`: lever (carried leaf area × length) divided by
+    /// stem bending strength (radius³ × wood density). Above 1.0 is heavily strained; above 2.2
+    /// a side limb can buckle under its own weight even without wind.
+    pub fn branch_static_load(&self, i: usize) -> f32 {
         let Some(ph) = self.phytomers.get(i) else { return 0.0 };
         let lever = ph.area_above * 40.0 * (ph.length + 0.1);
         let wood_factor = (self.traits.wood_density / 0.55).max(0.2);
         let strength_of_stem = (ph.radius / 0.0015).powi(3) * wood_factor;
-        (lever / strength_of_stem * strength).min(0.9)
+        lever / strength_of_stem
+    }
+
+    /// Chance (0..0.9) that phytomer `i` snaps at its base in a storm of `strength`: a long, heavy
+    /// limb (leaf area carried times length) on a thin stem is the one that goes; denser wood holds.
+    pub fn branch_storm_risk(&self, i: usize, strength: f32) -> f32 {
+        (self.branch_static_load(i) * strength).min(0.9)
+    }
+
+    /// Allometric stem buckling: a side branch carrying more than 2.2× its safe static load
+    /// (long, leafy, thin-stemmed, or soft-wooded) snaps under its own weight. At most one limb
+    /// buckles per day, and never the main stem base. Returns the number of buckled branches.
+    pub fn buckling_step(&mut self) -> usize {
+        if !self.alive {
+            return 0;
+        }
+        let mut worst: Option<(usize, f32)> = None;
+        for (i, ph) in self.living() {
+            if ph.order == 0 {
+                continue;
+            }
+            let Some(p) = ph.parent else { continue };
+            if self.phytomers[p].order == ph.order {
+                continue;
+            }
+            let load = self.branch_static_load(i);
+            if load > 2.2 && worst.is_none_or(|(_, l)| load > l) {
+                worst = Some((i, load));
+            }
+        }
+        if let Some((i, _)) = worst {
+            let mut rep = DayReport::default();
+            self.kill_subtree(i, &mut rep);
+            self.refresh_geometry();
+            return 1;
+        }
+        0
     }
 
     /// Stats of the branch rooted at `root` (that phytomer and everything above it).
@@ -1915,5 +1952,29 @@ mod tests {
         assert!(nod.report.n_got > 0.0 && plain.report.n_got == 0.0, "nodules fixed N: {} vs {}", nod.report.n_got, plain.report.n_got);
         assert!(nod.n_pool > plain.n_pool, "nodules kept higher N pool: {} vs {}", nod.n_pool, plain.n_pool);
         assert!(nod.report.respiration > plain.report.respiration, "nodules cost sugar: {} vs {}", nod.report.respiration, plain.report.respiration);
+    }
+
+    #[test]
+    fn overloaded_thin_side_branch_buckles_while_thick_branch_holds() {
+        let (mut p, _, _, _) = grown(60);
+        // Add a critically overloaded thin side branch (order 1 off node 0).
+        let mut thin = p.phytomers[0].clone();
+        thin.parent = Some(0);
+        thin.order = 1;
+        thin.length = 0.25;
+        thin.radius = 0.0012;
+        thin.area_above = 0.25;
+        let idx = p.phytomers.len();
+        p.phytomers.push(thin);
+
+        // With dense/thick radius it holds.
+        let mut thick = p.clone();
+        thick.phytomers[idx].radius = 0.006;
+        assert_eq!(thick.buckling_step(), 0, "thick branch holds: load {}", thick.branch_static_load(idx));
+
+        // Thin overloaded limb buckles under its own weight.
+        assert!(p.branch_static_load(idx) > 2.2);
+        assert_eq!(p.buckling_step(), 1);
+        assert!(p.phytomers[idx].dead);
     }
 }

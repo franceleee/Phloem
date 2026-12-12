@@ -616,6 +616,10 @@ impl World {
             self.version += 1;
         }
         self.version += 1; // leaf colours and sizes change daily
+        if self.player.buckling_step() > 0 {
+            self.season_stats.branches_snapped += 1;
+            self.log("A long, overloaded side branch buckled under its own weight. Pruning lanky limbs or denser wood prevents snapping.".into());
+        }
         self.return_litter(p.x, p.z, self.player.litter);
         if was_alive && !self.player.alive {
             self.log("Your plant has died.".into());
