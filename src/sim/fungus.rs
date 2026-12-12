@@ -159,6 +159,7 @@ impl World {
         let area = soil.cell * soil.cell;
         let mut cells = Vec::new();
         let mut held = 0.0;
+        let mut tox_sum = 0.0;
         for cz in 0..soil.nz {
             for cx in 0..soil.nx {
                 let (x, z) = soil.cell_centre(cx, cz);
@@ -166,10 +167,12 @@ impl World {
                 if self.fungus.covers(x, z) && !soil.rock[i] {
                     cells.push(i);
                     held += soil.nitrogen[i][0] + soil.nitrogen[i][1];
+                    tox_sum += soil.toxin_at(i);
                 }
             }
         }
-        let have = self.fungus.capacity().min(held * area * SOIL_TAKE);
+        let avg_tox = if cells.is_empty() { 0.0 } else { tox_sum / cells.len() as f32 };
+        let have = self.fungus.capacity().min(held * area * SOIL_TAKE) * (1.0 - 0.5 * avg_tox).max(0.25);
         let (want_p, want_s) = (paid * N_PER_SUGAR, suitor_paid * N_PER_SUGAR);
         // Short of nitrogen, it shares by payment: the better payer gets the bigger share.
         let scale = if want_p + want_s > have { have / (want_p + want_s) } else { 1.0 };

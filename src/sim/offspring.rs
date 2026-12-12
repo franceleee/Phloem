@@ -330,9 +330,13 @@ impl World {
                 keep.push(s);
                 continue;
             }
-            // Light, a big seed's store, burial, and room decide whether it takes.
+            // Light, a big seed's store, burial, room, and soil toxins decide whether it takes.
             let light = self.ground_light[i];
             let mut chance = 0.15 + 0.5 * light + 0.35 * big;
+            let tox = self.soil.toxin_at(i);
+            if tox > 0.01 {
+                chance *= (1.0 - 0.75 * tox).max(0.05);
+            }
             if s.buried {
                 chance *= 1.2;
             }

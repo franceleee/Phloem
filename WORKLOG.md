@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.36 (version 0.0.36): Soil toxin tile layer & Storm nutrient pulse
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.35`.
+- **Soil toxin tile layer (`src/sim/soil.rs`, `src/sim/world.rs`, `src/sim/offspring.rs`, `src/sim/fungus.rs`)**: added `Soil::toxin` (`#[serde(default)]`, 0..1 per cell) with daily decay that accelerates in heavy rain. `allelopathy_step` writes root toxins into the soil cells of your `root_zone`; waking seeds in `seed_bank_step` suffer up to 75% lower germination on toxic tiles (making seed travel distance matter strategically); fungal networks gather less nitrogen from poisoned soil tiles.
+- **Storm nutrient pulse (`src/sim/soil.rs`, `src/sim/world.rs`)**: added `Soil::add_wood_pulse(wx, wz, height)` which deposits decaying wood organic matter across a fallen tall tree's footprint and immediate neighbours, naturally mineralizing into a 1–2 year nitrogen hotspot right under the new light gap (triggered both on storm-toppled rivals and natural deaths of trees >= 3 m).
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.36` and added the `0.0.36` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 180 passed, 0 failed, 1 ignored (including `soil_toxin_decays_faster_in_heavy_rain` and `wood_pulse_enriches_organic_matter_and_mineralizes_nitrogen`).
+- Smoke: `--smoke-test --shots` and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.35 (version 0.0.35): Play on as one of your seedlings (propagation as a fork)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.34`.
 - **Propagation as a fork (`src/sim/offspring.rs`, `src/sim/world.rs`)**: added `World::play_as_offspring(rival_id)` so you can take over any living seedling or runner of your lineage in the plot, controlling it at its spot with its own DNA, species, carried acclimation (a quarter from the mother for seedlings, full for runners), and generation (carried forward into future seeds/runners) while your previous plant stays alive in the plot as a lineage neighbour (so you can return to it later if your seedling dies or whenever you wish).

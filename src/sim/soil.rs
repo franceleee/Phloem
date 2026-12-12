@@ -29,6 +29,9 @@ pub struct Soil {
     pub rock: Vec<bool>,
     /// Surface height for the terrain (small undulations), metres.
     pub height: Vec<f32>,
+    /// Allelopathic root toxins in the topsoil (0..1 per cell). Decays daily and washes out in heavy rain.
+    #[serde(default)]
+    pub toxin: Vec<f32>,
 }
 
 impl Soil {
@@ -53,6 +56,7 @@ impl Soil {
             organic: vec![0.0; n],
             rock: vec![false; n],
             height: vec![0.0; n],
+            toxin: vec![0.0; n],
         };
         for z in 0..nz {
             for x in 0..nx {
@@ -82,6 +86,43 @@ impl Soil {
 
     pub fn idx(&self, x: usize, z: usize) -> usize {
         z * self.nx + x
+    }
+
+    /// Topsoil allelopathic toxin at cell `i` (0..1; safe on older saves with empty `toxin`).
+    pub fn toxin_at(&self, i: usize) -> f32 {
+        self.toxin.get(i).copied().unwrap_or(0.0)
+    }
+
+    /// Deposit allelopathic root toxin into cell `i` (clamped to 0..1).
+    pub fn add_toxin(&mut self, i: usize, amount: f32) {
+        let n = self.nx * self.nz;
+        if self.toxin.len() < n {
+            self.toxin.resize(n, 0.0);
+        }
+        if let Some(t) = self.toxin.get_mut(i) {
+            *t = (*t + amount).clamp(0.0, 1.0);
+        }
+    }
+
+    /// Storm/treefall nutrient pulse: a fallen tall tree deposits decaying wood organic matter
+    /// across its footprint and immediate neighbours, feeding a 1-2 year nitrogen hotspot.
+    pub fn add_wood_pulse(&mut self, wx: f32, wz: f32, height: f32) {
+        let Some((cx, cz)) = self.cell_at(wx, wz) else { return };
+        let base = 18.0 + height.max(0.0) * 4.0;
+        for dz in -1i32..=1 {
+            for dx in -1i32..=1 {
+                let (x, z) = (cx as i32 + dx, cz as i32 + dz);
+                if x < 0 || z < 0 || x >= self.nx as i32 || z >= self.nz as i32 {
+                    continue;
+                }
+                let i = self.idx(x as usize, z as usize);
+                if self.rock[i] {
+                    continue;
+                }
+                let w = if dx == 0 && dz == 0 { 1.0 } else { 0.45 };
+                self.organic[i] += base * w;
+            }
+        }
     }
 
     /// Cell index of a world position (x, z in metres, origin at the plot centre).
@@ -169,6 +210,16 @@ impl Soil {
                 let rel = self.organic[i] * rate;
                 self.organic[i] -= rel;
                 self.nitrogen[i][0] += rel;
+            }
+        }
+        // Soil toxins decay daily and wash out faster in heavy rain.
+        if !self.toxin.is_empty() {
+            let decay = (0.94 - (rain / 200.0).min(0.18)).max(0.75);
+            for t in &mut self.toxin {
+                *t *= decay;
+                if *t < 1e-4 {
+                    *t = 0.0;
+                }
             }
         }
         self.diffuse_water();
@@ -473,5 +524,35 @@ mod tests {
         b.step(0.0, 25.0, 0.5, &light, sp);
         b.step(0.0, 25.0, 0.5, &light, sp);
         assert!(top(&b) < top(&a), "a soaking day washes more out: {n0} -> {} vs {}", top(&a), top(&b));
+    }
+
+    #[test]
+    fn soil_toxin_decays_faster_in_heavy_rain() {
+        let sp = &crate::sim::biome::Biome::Rainforest.params().soil;
+        let mut dry = Soil::generate(8, 8, 0.5, 4);
+        dry.add_toxin(20, 0.9);
+        let mut wet = dry.clone();
+        let light = vec![0.5; 64];
+        dry.step(0.0, 25.0, 0.8, &light, sp);
+        wet.step(50.0, 25.0, 0.2, &light, sp);
+        assert!(dry.toxin_at(20) < 0.9 && wet.toxin_at(20) < dry.toxin_at(20), "wet {} < dry {}", wet.toxin_at(20), dry.toxin_at(20));
+    }
+
+    #[test]
+    fn wood_pulse_enriches_organic_matter_and_mineralizes_nitrogen() {
+        let sp = &crate::sim::biome::Biome::Rainforest.params().soil;
+        let mut s = Soil::generate(8, 8, 0.5, 5);
+        s.rock.fill(false);
+        let (cx, cz) = s.cell_at(0.0, 0.0).unwrap();
+        let center = s.idx(cx, cz);
+        let mut control = s.clone();
+        s.add_wood_pulse(0.0, 0.0, 10.0);
+        assert!(s.organic[center] > control.organic[center] + 50.0);
+        let light = vec![0.5; 64];
+        for _ in 0..30 {
+            s.step(4.0, 26.0, 0.5, &light, sp);
+            control.step(4.0, 26.0, 0.5, &light, sp);
+        }
+        assert!(s.nitrogen[center][0] > control.nitrogen[center][0], "rotting trunk releases nitrogen: {} vs {}", s.nitrogen[center][0], control.nitrogen[center][0]);
     }
 }

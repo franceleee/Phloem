@@ -635,8 +635,11 @@ impl World {
             let r = &mut self.rivals[i];
             r.step(dt, wg, ng, c.par, c.temp, c.temp_min, rest);
             r.last_update = day;
-            let (x, z, lit, dead) = (r.x, r.z, r.litter, !r.alive);
+            let (x, z, lit, dead, hgt) = (r.x, r.z, r.litter, !r.alive, r.height);
             self.return_litter(x, z, lit);
+            if dead && hgt >= 3.0 {
+                self.soil.add_wood_pulse(x, z, hgt);
+            }
             if dead && self.rivals[i].lineage.is_some() {
                 self.lineage.died += 1;
                 let r = &self.rivals[i];
@@ -820,17 +823,18 @@ impl World {
                     format!("The storm snapped {broken} of your branches. Thicker stems would have held.")
                 };
                 self.log(msg);
-                // Tall, weakened rivals may topple, opening gaps in the canopy.
+                // Tall, weakened rivals may topple, opening gaps in the canopy and feeding a wood nutrient pulse.
                 let mut fell = Vec::new();
                 for r in self.rivals.iter_mut().filter(|r| r.alive && r.height > 2.0) {
                     let p = 0.08 * h.strength * (1.3 - r.health).max(0.0);
                     if self.rng.random::<f32>() < p {
                         r.die();
-                        fell.push((r.height, ((r.x - self.player.origin.x).powi(2) + (r.z - self.player.origin.z).powi(2)).sqrt()));
+                        fell.push((r.x, r.z, r.height, ((r.x - self.player.origin.x).powi(2) + (r.z - self.player.origin.z).powi(2)).sqrt()));
                     }
                 }
-                for (hgt, d) in fell {
-                    self.log(format!("A {:.1} m rival toppled in the storm, {:.0} m from you. Light floods the gap.", hgt, d));
+                for (rx, rz, hgt, d) in fell {
+                    self.soil.add_wood_pulse(rx, rz, hgt);
+                    self.log(format!("A {:.1} m rival toppled in the storm, {:.0} m from you. Light floods the gap and the rotting trunk enriches the soil.", hgt, d));
                 }
             }
             HazardKind::Aphids => {
@@ -896,6 +900,11 @@ impl World {
         }
         let (reach, height) = (p.root_radius(), p.height());
         let power = power * (1.0 + TOXIN_STRENGTH_HARM * strength);
+        // Write allelopathic toxin into the shared soil grid across your root zone.
+        let zone_cells: Vec<(usize, f32)> = p.root_zone.cells.iter().map(|&(c, _, w)| (c, w)).collect();
+        for (c, w) in zone_cells {
+            self.soil.add_toxin(c, (0.12 * power * (0.4 + w)).min(0.35));
+        }
         let p = &self.player;
         let dists: Vec<f32> = self.rivals.iter().map(|r| p.root_distance(r.x, r.z)).collect();
         for (r, &d) in self.rivals.iter_mut().zip(&dists).filter(|(r, _)| r.alive) {
