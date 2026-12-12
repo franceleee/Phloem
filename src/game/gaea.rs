@@ -159,7 +159,7 @@ fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<E
             p.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
                 row.spawn((Text::new("Gaea mode"), font(TYPE_TITLE), TextColor(TEXT)));
                 row.spawn(Node { flex_grow: 1.0, ..default() });
-                row.spawn(button("Close", Action::Gaea, "Close\nCloses Gaea mode. The switches stay as they are.\nKey: F2"));
+                row.spawn(button("Close", Action::Gaea, "Close\nCloses Gaea mode. The switches stay as they are."));
             });
             section(p, "Switches");
             p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {

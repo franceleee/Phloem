@@ -92,6 +92,8 @@ pub enum Action {
     RestPlan,
     /// Top bar: open or close the Neighbourhood ledger.
     Neighbours,
+    /// Plant panel: fade the leaves to see the branches and aphids inside.
+    InnerView,
     /// Close the clicked neighbour's botanical species info card.
     CloseSpeciesCard,
 }
@@ -106,6 +108,7 @@ impl Action {
             Action::Autopilot => "autopilot",
             Action::RestPlan => "rest_plan",
             Action::Neighbours => "neighbours",
+            Action::InnerView => "inner_view",
             Action::CloseSpeciesCard => "species_card",
             Action::Map(MapMode::Normal) => "map_normal",
             Action::Map(MapMode::Light) => "map_light",

@@ -22,6 +22,7 @@ mod rival_render;
 mod saves;
 mod scene;
 mod settings;
+mod signals;
 mod smoke;
 pub mod species_db;
 mod textures;
@@ -200,6 +201,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             settings::SettingsPlugin,
             gaea::GaeaPlugin,
         ))
+        .add_plugins(signals::SignalsPlugin)
         .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, neighbours::NeighboursPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
@@ -247,6 +249,7 @@ fn button_actions(
     mut layer: ResMut<Layer>,
     mut sim: ResMut<Sim>,
     mut home: ResMut<HomeRequest>,
+    mut inner: ResMut<signals::InnerView>,
 ) {
     for Pressed(a) in pressed.read() {
         if *phase != Phase::Playing {
@@ -260,6 +263,7 @@ fn button_actions(
             Action::Home => home.0 = true,
             Action::Autopilot => sim.0.autopilot = !sim.0.autopilot,
             Action::RestPlan => cycle_rest_plan(&mut sim),
+            Action::InnerView => inner.0 = !inner.0,
             _ => {}
         }
     }
@@ -300,9 +304,13 @@ fn keyboard_controls(
     mut layer: ResMut<Layer>,
     mut sim: ResMut<Sim>,
     mut home: ResMut<HomeRequest>,
+    mut inner: ResMut<signals::InnerView>,
 ) {
     if *phase != Phase::Playing {
         return;
+    }
+    if keys.just_pressed(KeyCode::KeyI) {
+        inner.0 = !inner.0;
     }
     if keys.just_pressed(KeyCode::Space) {
         toggle_pause(&mut clock);

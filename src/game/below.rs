@@ -160,7 +160,7 @@ fn layer_colour(sim: &Sim, mode: MapMode, i: usize, l: usize) -> Color {
     let (r, g, b) = STRATA[l];
     let base = Color::srgb(r, g, b);
     match mode {
-        MapMode::Moisture | MapMode::Nitrogen if !known => pal::UNEXPLORED,
+        MapMode::Moisture | MapMode::Nitrogen if !known => pal::mix(base, pal::UNEXPLORED, 0.72),
         MapMode::Moisture => ramp(&[(0.0, Color::srgb(0.70, 0.52, 0.30)), (0.5, Color::srgb(0.55, 0.65, 0.55)), (1.0, Color::srgb(0.15, 0.35, 0.75))], moist),
         MapMode::Nitrogen => {
             let n = (s.nitrogen[i][l] / 4.0).clamp(0.0, 1.0);

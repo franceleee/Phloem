@@ -23,7 +23,7 @@ impl Plugin for UiPlugin {
         app.init_resource::<PointerOverUi>()
             .add_systems(Startup, spawn_ui)
             .add_systems(PreUpdate, detect_pointer_over_ui.after(bevy::ui::UiSystems::Focus))
-            .add_systems(Update, (update_texts, update_buttons, update_sliders, slider_drag, show_hud, update_weather_chip, tooltip));
+            .add_systems(Update, (update_texts, update_buttons, update_sliders, slider_drag, show_hud, update_weather_chip, tooltip, update_day_length, update_small_texts));
     }
 }
 
@@ -56,6 +56,21 @@ struct TooltipBox;
 struct TooltipText;
 #[derive(Component)]
 struct DeadText;
+/// Second line of the date block: temperature and weather.
+#[derive(Component)]
+struct WeatherText;
+/// Top bar: one bar per fortnight of the year, its height the day length then.
+#[derive(Component)]
+struct DayBar(usize);
+/// Top bar: today's day length and whether days grow or shrink.
+#[derive(Component)]
+struct DayLengthText;
+/// The 0-100 number written on a meter.
+#[derive(Component)]
+struct MeterNum(MeterKind);
+/// The 0-100 number written on a slider.
+#[derive(Component)]
+struct SliderNum(Slider);
 /// Top right, under the legend: the running or coming weather event, while there is one.
 #[derive(Component)]
 struct WeatherChip;
@@ -90,7 +105,7 @@ enum Slider {
 struct SliderFill(Slider);
 #[derive(Component)]
 struct Meter(MeterKind);
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum MeterKind {
     Water,
     Sugar,
@@ -103,6 +118,29 @@ const BAR_H: f32 = 42.0;
 const RIGHT_W: f32 = 240.0;
 /// Net sugar closer to zero than this (g a day) is shown in the plain text colour.
 const NET_NEAR_ZERO: f32 = 0.0005;
+/// Meters and sliders: their size, and the number written on them (0 empty or closed, 100 full or open).
+const GAUGE_W: f32 = 150.0;
+const GAUGE_H: f32 = 15.0;
+/// The day-length strip in the top bar: one bar per fortnight, between these day lengths (h).
+const DAY_BARS: usize = 26;
+const DAY_MIN_H: f32 = 8.0;
+const DAY_MAX_H: f32 = 16.0;
+
+/// The 0-100 number laid over a meter or slider.
+fn gauge_number(marker: impl Component) -> impl Bundle {
+    (
+        Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), bottom: px(0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+        children![(Text::new(""), font(TYPE_SMALL), TextColor(TEXT), TextShadow { offset: Vec2::splat(1.0), color: Color::srgba(0.0, 0.0, 0.0, 0.85) }, TextLayout::default().with_no_wrap(), marker)],
+    )
+}
+
+/// Hours of daylight on a day of the year at a latitude (degrees), as the climate reckons them.
+pub fn day_length(latitude: f32, doy: f32) -> f32 {
+    let lat = latitude.to_radians();
+    let dec = 23.44f32.to_radians() * (std::f32::consts::TAU * (doy - 80.0) / 365.0).sin();
+    let cos_h = (-lat.tan() * dec.tan()).clamp(-1.0, 1.0);
+    2.0 * cos_h.acos().to_degrees() / 15.0
+}
 
 fn row() -> Node {
     Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, width: percent(100), ..default() }
@@ -111,7 +149,7 @@ fn row() -> Node {
 fn speed_tip(n: usize) -> String {
     let s = DAY_SECONDS[n - 1];
     let secs = if s >= 1.0 { format!("{s:.0} second{}", if s == 1.0 { "" } else { "s" }) } else { format!("{s:.1} seconds") };
-    format!("Speed {n}\nA day takes {secs}.{}\nKey: {n}", if n == 1 { " The slowest speed." } else { "" })
+    format!("Speed {n}\nA day takes {secs}.{}", if n == 1 { " The slowest speed." } else { "" })
 }
 
 fn spawn_ui(mut commands: Commands) {
@@ -138,7 +176,22 @@ fn spawn_ui(mut commands: Commands) {
             Hud,
         ))
         .with_children(|bar| {
-            bar.spawn((Node { width: px(250), flex_shrink: 0.0, ..default() }, children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), TextLayout::default().with_no_wrap(), DateText)]));
+            // The date, and under it the weather and the day-length strip (how long the days are
+            // across the year, today's bar lit).
+            bar.spawn(Node { width: px(250), flex_shrink: 0.0, flex_direction: FlexDirection::Column, ..default() }).with_children(|d| {
+                d.spawn((Text::new(""), font(TYPE_BODY), TextColor(TEXT), TextLayout::default().with_no_wrap(), DateText));
+                d.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                    r.spawn((Text::new(""), font(TYPE_BODY), TextColor(TEXT), TextLayout::default().with_no_wrap(), WeatherText, Node { min_width: px(92), ..default() }));
+                    r.spawn((Node { align_items: AlignItems::Center, column_gap: px(5), ..default() }, RelativeCursorPosition::default(), Tip(super::guide_text::tip("day_length")))).with_children(|dl| {
+                        dl.spawn(Node { width: px(DAY_BARS as f32 * 2.0), height: px(12), align_items: AlignItems::FlexEnd, ..default() }).with_children(|bars| {
+                            for k in 0..DAY_BARS {
+                                bars.spawn((Node { width: px(2), height: percent(50), ..default() }, BackgroundColor(MUTED), DayBar(k)));
+                            }
+                        });
+                        dl.spawn((Text::new(""), font(TYPE_SMALL), TextColor(MUTED), TextLayout::default().with_no_wrap(), DayLengthText));
+                    });
+                });
+            });
             bar.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|mid| {
                 mid.spawn(gbutton("Play", Action::Pause));
                 for n in 1..=5 {
@@ -208,12 +261,13 @@ fn spawn_ui(mut commands: Commands) {
             ] {
                 p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
-                    r.spawn((Node { width: px(150), height: px(8), ..default() }, BackgroundColor(FIELD_FILL))).with_children(|b| {
+                    r.spawn((Node { width: px(GAUGE_W), height: px(GAUGE_H), border: UiRect::all(px(1)), ..default() }, BackgroundColor(FIELD_FILL), BorderColor::all(PANEL_EDGE))).with_children(|b| {
                         b.spawn((Node { width: percent(50), height: percent(100), ..default() }, BackgroundColor(col), Meter(kind)));
                         b.spawn((
                             Node { position_type: PositionType::Absolute, left: percent(mark), top: px(0), width: px(1), height: percent(100), ..default() },
                             BackgroundColor(pal::UI_METER_MARK),
                         ));
+                        b.spawn(gauge_number(MeterNum(kind)));
                     });
                 });
             }
@@ -230,7 +284,7 @@ fn spawn_ui(mut commands: Commands) {
                 p.spawn((row(), RelativeCursorPosition::default(), Tip(super::guide_text::tip(tip)))).with_children(|r| {
                     r.spawn((Text::new(label), font(TYPE_BODY), TextColor(MUTED)));
                     r.spawn((
-                        Node { width: px(150), height: px(14), border: UiRect::all(px(1)), ..default() },
+                        Node { width: px(GAUGE_W), height: px(GAUGE_H), border: UiRect::all(px(1)), ..default() },
                         BackgroundColor(FIELD_FILL),
                         BorderColor::all(PANEL_EDGE),
                         RelativeCursorPosition::default(),
@@ -238,6 +292,7 @@ fn spawn_ui(mut commands: Commands) {
                     ))
                     .with_children(|b| {
                         b.spawn((Node { width: percent(50), height: percent(100), ..default() }, BackgroundColor(Color::srgb(0.55, 0.78, 0.45)), SliderFill(s)));
+                        b.spawn(gauge_number(SliderNum(s)));
                     });
                 });
             }
@@ -245,6 +300,10 @@ fn spawn_ui(mut commands: Commands) {
             p.spawn(row()).with_children(|r| {
                 r.spawn((Text::new("Rest"), font(TYPE_BODY), TextColor(MUTED), RelativeCursorPosition::default(), Tip(super::guide_text::tip("rest_plan"))));
                 r.spawn(gbutton("Auto", Action::RestPlan));
+            });
+            p.spawn(row()).with_children(|r| {
+                r.spawn((Text::new("Branches"), font(TYPE_BODY), TextColor(MUTED), RelativeCursorPosition::default(), Tip(super::guide_text::tip("inner_view"))));
+                r.spawn(gbutton("Inner view", Action::InnerView));
             });
         });
 
@@ -436,7 +495,8 @@ fn prune_line(p: &Plant, i: usize) -> String {
     format!("\nPrune: cuts {}, {}", count(st.nodes, "node", "nodes"), count(st.leaves, "leaf", "leaves"))
 }
 
-fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: Res<super::Layer>, mut q: Query<(&mut Btn, &mut Tip, &Children)>, mut labels: Query<&mut Text, With<BtnLabel>>) {
+#[allow(clippy::too_many_arguments)]
+fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: Res<super::Layer>, inner: Res<super::signals::InnerView>, mut q: Query<(&mut Btn, &mut Tip, &Children)>, mut labels: Query<&mut Text, With<BtnLabel>>) {
     for (mut b, mut tip, children) in &mut q {
         if b.action == Action::RestPlan {
             // The label is the plan; the tooltip names it too.
@@ -460,6 +520,7 @@ fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: R
             Action::Map(m) => *mode == m,
             Action::Layer(l) => *layer == l,
             Action::Autopilot => sim.0.autopilot,
+            Action::InnerView => inner.0,
             _ => continue,
         };
         if b.on != on {
@@ -509,18 +570,11 @@ fn update_texts(
     let w = &sim.0;
     let c = &w.climate;
     let hour = clock.hour();
-    let weather = if c.rain > 0.5 { format!("rain {:.0} mm", c.rain) } else if c.cloud > 0.6 { "cloudy".into() } else { "clear".into() };
     if let Ok(mut t) = texts.p0().single_mut() {
-        t.0 = format!(
-            "Year {}, {} {}   {:02}:{:02}\n{:.0} C, {}",
-            c.year(),
-            c.season().name(),
-            c.day_of_year(),
-            hour as u32,
-            (hour.fract() * 60.0) as u32,
-            c.temp,
-            weather
-        );
+        let s = format!("Year {}, {} {}   {:02}:{:02}", c.year(), c.season().name(), c.day_of_year(), hour as u32, (hour.fract() * 60.0) as u32);
+        if t.0 != s {
+            t.0 = s;
+        }
     }
     let p = &w.player;
     if let Ok(mut t) = texts.p1().single_mut() {
@@ -562,8 +616,8 @@ fn update_texts(
         MapMode::Normal => None,
         MapMode::Light if below => Some("Light\nLight does not reach the soil.\nThe soil layers are shown plain."),
         MapMode::Light => Some("Light on the ground\ndark purple: deep shade\nyellow: full sun"),
-        MapMode::Moisture => Some(if below { "Soil water, each layer\nbrown: dry\nblue: wet\ngrey: not explored" } else { "Soil water\nbrown: dry\nblue: wet\ngrey: not explored" }),
-        MapMode::Nitrogen => Some(if below { "Soil nitrogen, each layer\npale: poor\ndeep green: rich\ngrey: not explored" } else { "Soil nitrogen\npale: poor\ndeep green: rich\ngrey: not explored" }),
+        MapMode::Moisture => Some(if below { "Soil water, each layer\nbrown: dry\nblue: wet\ngrey fog: not explored yet" } else { "Soil water\nbrown: dry\nblue: wet\ngrey fog: not explored yet" }),
+        MapMode::Nitrogen => Some(if below { "Soil nitrogen, each layer\npale: poor\ndeep green: rich\ngrey fog: not explored yet" } else { "Soil nitrogen\npale: poor\ndeep green: rich\ngrey fog: not explored yet" }),
     };
     if let Ok(mut t) = texts.p4().single_mut() {
         t.0 = legend.unwrap_or_default().to_string();
@@ -587,15 +641,35 @@ fn update_texts(
         t.0 = if toast.timer > 0.0 { toast.text.clone() } else { String::new() };
     }
 
-    let sugar = ((p.shoot_sugar() + p.root_sugar) / (0.5 + p.leaf_area() * 60.0)).clamp(0.0, 1.0);
-    let n = (p.n_pool / (0.02 + p.leaf_area() * 0.8)).clamp(0.0, 1.0);
     for (mut node, m) in &mut meters {
-        let v = match m.0 {
-            MeterKind::Water => p.water_status,
-            MeterKind::Sugar => sugar,
-            MeterKind::Nitrogen => n,
-        };
-        node.width = percent(v * 100.0);
+        node.width = percent(meter_value(p, m.0) * 100.0);
+    }
+}
+
+/// A meter's fill (0..1).
+fn meter_value(p: &Plant, k: MeterKind) -> f32 {
+    match k {
+        MeterKind::Water => p.water_status.clamp(0.0, 1.0),
+        MeterKind::Sugar => ((p.shoot_sugar() + p.root_sugar) / (0.5 + p.leaf_area() * 60.0)).clamp(0.0, 1.0),
+        MeterKind::Nitrogen => (p.n_pool / (0.02 + p.leaf_area() * 0.8)).clamp(0.0, 1.0),
+    }
+}
+
+/// The weather line under the date and the numbers on the meters.
+fn update_small_texts(sim: Res<Sim>, mut weather: Query<&mut Text, (With<WeatherText>, Without<MeterNum>)>, mut nums: Query<(&mut Text, &MeterNum), Without<WeatherText>>) {
+    let c = &sim.0.climate;
+    let w = if c.rain > 0.5 { format!("rain {:.0} mm", c.rain) } else if c.cloud > 0.6 { "cloudy".into() } else { "clear".into() };
+    if let Ok(mut t) = weather.single_mut() {
+        let s = format!("{:.0} C, {}", c.temp, w);
+        if t.0 != s {
+            t.0 = s;
+        }
+    }
+    for (mut t, m) in &mut nums {
+        let s = gauge_text(meter_value(&sim.0.player, m.0));
+        if t.0 != s {
+            t.0 = s;
+        }
     }
 }
 
@@ -729,7 +803,7 @@ fn tooltip(
             let idx = soil.idx(x, z);
             (idx < soil.water.len()).then(|| {
                 if !w.is_explored(idx) {
-                    return format!("Unexplored soil\nYour roots have not come close enough to tell what is here. The Water and Nitrogen maps stay blank until they do.{}", steer_line(w, x, z));
+                    return format!("Unexplored soil\nYour roots have not come close enough to tell what is here. On the Water and Nitrogen maps it lies under a grey fog until they do.{}", steer_line(w, x, z));
                 }
                 let mut s = String::from(if soil.rock[idx] { "Rocky soil" } else { "Soil cell" });
                 for (l, name) in w.layer_names().iter().enumerate() {
@@ -806,18 +880,65 @@ fn steer_line(w: &crate::sim::World, x: usize, z: usize) -> String {
     }
 }
 
-fn update_sliders(sim: Res<Sim>, mut q: Query<(&mut Node, &SliderFill)>) {
+/// A meter's or slider's number: 0 (empty, closed, off) to 100 (full, open).
+fn gauge_text(v: f32) -> String {
+    format!("{:.0}", (v * 100.0).clamp(0.0, 100.0))
+}
+
+fn slider_value(p: &Plant, s: Slider) -> f32 {
+    match s {
+        Slider::Stomata => p.stomata,
+        Slider::Roots => p.root_priority,
+        Slider::Defence => p.defence,
+        Slider::Reserve => p.reserve,
+        Slider::Toxin => p.toxin,
+        Slider::Fungus => p.trade,
+        Slider::Flowers => p.flowering,
+    }
+}
+
+fn update_sliders(sim: Res<Sim>, mut q: Query<(&mut Node, &SliderFill)>, mut nums: Query<(&mut Text, &SliderNum)>) {
     for (mut n, f) in &mut q {
-        let v = match f.0 {
-            Slider::Stomata => sim.0.player.stomata,
-            Slider::Roots => sim.0.player.root_priority,
-            Slider::Defence => sim.0.player.defence,
-            Slider::Reserve => sim.0.player.reserve,
-            Slider::Toxin => sim.0.player.toxin,
-            Slider::Fungus => sim.0.player.trade,
-            Slider::Flowers => sim.0.player.flowering,
-        };
-        n.width = percent(v * 100.0);
+        n.width = percent(slider_value(&sim.0.player, f.0) * 100.0);
+    }
+    for (mut t, s) in &mut nums {
+        let v = gauge_text(slider_value(&sim.0.player, s.0));
+        if t.0 != v {
+            t.0 = v;
+        }
+    }
+}
+
+/// The day-length strip: each bar a fortnight of the year (left: the year's start), today's lit.
+fn update_day_length(sim: Res<Sim>, mut bars: Query<(&mut Node, &mut BackgroundColor, &DayBar)>, mut text: Query<&mut Text, With<DayLengthText>>, mut seen: Local<Option<(u32, crate::sim::biome::Biome)>>) {
+    let c = &sim.0.climate;
+    let key = (c.day_of_year(), sim.0.biome());
+    if *seen == Some(key) {
+        return;
+    }
+    *seen = Some(key);
+    let lat = sim.0.biome().params().climate.latitude;
+    let doy = c.day_of_year() as f32;
+    let today = ((doy / 365.0 * DAY_BARS as f32) as usize).min(DAY_BARS - 1);
+    for (mut n, mut bg, b) in &mut bars {
+        let h = day_length(lat, (b.0 as f32 + 0.5) * 365.0 / DAY_BARS as f32);
+        n.height = percent(((h - DAY_MIN_H) / (DAY_MAX_H - DAY_MIN_H)).clamp(0.08, 1.0) * 100.0);
+        bg.0 = if b.0 == today { pal::UI_WARN } else { MUTED.with_alpha(0.55) };
+    }
+    let now = day_length(lat, doy);
+    let change = day_length(lat, doy + 7.0) - now;
+    let trend = if change > 0.01 {
+        "longer"
+    } else if change < -0.01 {
+        "shorter"
+    } else {
+        "steady"
+    };
+    if let Ok(mut t) = text.single_mut() {
+        let s = format!("{now:.1} h, {trend}");
+        if t.0 != s {
+            t.0 = s;
+        }
     }
 }
 
@@ -847,5 +968,28 @@ fn slider_drag(buttons: Res<ButtonInput<MouseButton>>, phase: Res<Phase>, q: Que
                 w.autopilot = false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gauge_numbers_run_from_0_to_100() {
+        assert_eq!(gauge_text(0.0), "0");
+        assert_eq!(gauge_text(0.506), "51");
+        assert_eq!(gauge_text(1.0), "100");
+        assert_eq!(gauge_text(1.7), "100");
+    }
+
+    #[test]
+    fn day_length_swings_in_the_woodland_and_stays_flat_near_the_equator() {
+        let wood = |d: f32| day_length(45.0, d);
+        assert!(wood(172.0) > 15.0 && wood(355.0) < 9.0, "{} {}", wood(172.0), wood(355.0));
+        assert!((wood(80.0) - 12.0).abs() < 0.2);
+        let rf: Vec<f32> = (0..365).step_by(15).map(|d| day_length(5.0, d as f32)).collect();
+        let (lo, hi) = rf.iter().fold((f32::MAX, f32::MIN), |(a, b), &h| (a.min(h), b.max(h)));
+        assert!(hi - lo < 0.7, "{lo} {hi}");
     }
 }

@@ -535,77 +535,120 @@ fn glide_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Q
     }
 }
 
-const MIST_COUNT: usize = 18;
+const MIST_COUNT: usize = 22;
 
+/// Ground mist: wide, soft-edged sheets lying low over the floor on damp mornings and after
+/// rain. They part round your plant and thin out when you zoom in close, so they never hide
+/// what you are looking at (Franz, 0.0.23: the old round, hard-edged sheets read as blobs).
 #[derive(Component)]
 struct Mist {
     home: Vec3,
     phase: f32,
+    mat: Handle<StandardMaterial>,
 }
 
-#[derive(Resource)]
-struct MistMat(Handle<StandardMaterial>);
+/// The mist keeps this far (m) from your plant's stem, and is full strength from twice as far.
+const MIST_CLEAR: f32 = 1.6;
+/// Zoomed in closer than this (view height, m), the mist fades away.
+const MIST_CLOSE_VIEW: f32 = 4.0;
 
-fn spawn_mist(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mesh = meshes.add(Circle::new(1.0).mesh().resolution(10));
-    let mat = materials.add(StandardMaterial { base_color: pal::MIST.with_alpha(0.0), alpha_mode: AlphaMode::Blend, unlit: true, double_sided: true, cull_mode: None, ..default() });
+/// A soft round puff of mist: white, densest in the middle, fading smoothly to nothing.
+fn mist_image() -> Image {
+    let n = 64usize;
+    let mut px = vec![255u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, (y as f32 + 0.5) / n as f32 * 2.0 - 1.0);
+            let r2 = (dx * dx + dy * dy).min(1.0);
+            let a = (1.0 - r2).powi(3);
+            px[(y * n + x) * 4 + 3] = (a * 255.0) as u8;
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        px,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::default(),
+    )
+}
+
+fn spawn_mist(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    let mesh = meshes.add(Rectangle::new(2.0, 2.0).mesh());
+    let tex = images.add(mist_image());
     let half = GRID as f32 * CELL * 0.5;
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0x3157);
     for _ in 0..MIST_COUNT {
-        let home = Vec3::new(rng.random_range(-half..half), rng.random_range(0.15..0.7), rng.random_range(-half..half));
-        let s = rng.random_range(2.0..4.0);
+        let home = Vec3::new(rng.random_range(-half..half), rng.random_range(0.04..0.22), rng.random_range(-half..half));
+        let s = rng.random_range(2.5..4.5);
+        let mat = materials.add(StandardMaterial {
+            base_color: pal::MIST.with_alpha(0.0),
+            base_color_texture: Some(tex.clone()),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        });
         commands.spawn((
             Mesh3d(mesh.clone()),
             MeshMaterial3d(mat.clone()),
-            Transform::from_translation(home).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)).with_scale(Vec3::new(s * 1.4, s, 1.0)),
+            Transform::from_translation(home).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)).with_scale(Vec3::new(s * 1.6, s, 1.0)),
             bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
             Visibility::Hidden,
-            Mist { home, phase: rng.random_range(0.0..100.0) },
+            Mist { home, phase: rng.random_range(0.0..100.0), mat },
         ));
     }
-    commands.insert_resource(MistMat(mat));
 }
 
-/// How thick the ground mist is (0..1): humid mornings, after rain; a light haze all day in the rainforest look.
-fn mist_amount(hour: f32, humidity: f32, rain_mm: f32, rainforest: bool) -> f32 {
+/// How thick the ground mist is (0..1): humid mornings and after rain, in every biome. It lifts
+/// by mid-morning.
+fn mist_amount(hour: f32, humidity: f32, rain_mm: f32) -> f32 {
     let morning = ((hour - 4.0) / 1.5).clamp(0.0, 1.0) * ((10.0 - hour) / 2.5).clamp(0.0, 1.0);
     let damp = ((humidity - 0.7) / 0.25).clamp(0.0, 1.0).max((rain_mm / 10.0).min(1.0) * 0.6);
-    let m = morning * damp;
-    if rainforest { m.max(0.35) } else { m }
+    morning * damp
 }
 
+/// How much of the mist shows at a distance (m) from your plant's stem.
+fn mist_clearing(d: f32) -> f32 {
+    ((d - MIST_CLEAR) / MIST_CLEAR).clamp(0.0, 1.0)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn drift_mist(
     time: Res<Time<Real>>,
     clock: Res<Clock>,
     sim: Res<Sim>,
-    gaea: Res<super::gaea::GaeaView>,
-    mat: Option<Res<MistMat>>,
+    layer: Res<super::Layer>,
+    rig: Query<&super::camera::CameraRig>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut q: Query<(&mut Transform, &mut Visibility, &Mist)>,
 ) {
     let c = &sim.0.climate;
-    let amount = mist_amount(clock.hour(), c.humidity, c.rain, gaea.rainforest && c.season() != Season::Dry);
-    if let Some(mat) = mat {
-        if let Some(mut m) = mats.get_mut(&mat.0) {
-            let a = pal::MIST.alpha() * amount;
-            if (m.base_color.alpha() - a).abs() > 0.002 {
-                m.base_color = pal::MIST.with_alpha(a);
-            }
-        }
-    }
+    let close = rig.single().map(|r| ((r.view_height - MIST_CLOSE_VIEW * 0.5) / (MIST_CLOSE_VIEW * 0.5)).clamp(0.0, 1.0)).unwrap_or(1.0);
+    let amount = if *layer == super::Layer::Below { 0.0 } else { mist_amount(clock.hour(), c.humidity, c.rain) * close };
     let t = time.elapsed_secs();
     let half = GRID as f32 * CELL * 0.5;
+    let o = sim.0.player.origin;
     for (mut tf, mut vis, m) in &mut q {
-        let want = if amount > 0.01 { Visibility::Inherited } else { Visibility::Hidden };
+        let mut x = m.home.x + t * 0.05 + (t * 0.1 + m.phase).sin() * 0.4;
+        x = (x + half).rem_euclid(2.0 * half) - half;
+        let at = Vec3::new(x, m.home.y + (t * 0.2 + m.phase).sin() * 0.02, m.home.z);
+        let a = pal::MIST.alpha() * amount * mist_clearing((at.x - o.x).hypot(at.z - o.z));
+        let want = if a > 0.003 { Visibility::Inherited } else { Visibility::Hidden };
         if *vis != want {
             *vis = want;
         }
-        if amount <= 0.01 {
+        if a <= 0.003 {
             continue;
         }
-        let mut x = m.home.x + t * 0.05 + (t * 0.1 + m.phase).sin() * 0.4;
-        x = (x + half).rem_euclid(2.0 * half) - half;
-        tf.translation = Vec3::new(x, m.home.y + (t * 0.2 + m.phase).sin() * 0.05, m.home.z);
+        tf.translation = at;
+        if mats.get(&m.mat).is_some_and(|mm| (mm.base_color.alpha() - a).abs() > 0.004) {
+            if let Some(mut mm) = mats.get_mut(&m.mat) {
+                mm.base_color = pal::MIST.with_alpha(a);
+            }
+        }
     }
 }
 
@@ -833,10 +876,13 @@ mod tests {
         }
         assert!(w < 0.15, "dries in a few days: {w}");
         assert!(birds_out(12.0, 0.0) && !birds_out(23.0, 0.0) && !birds_out(12.0, 20.0));
-        assert!(mist_amount(6.5, 0.95, 0.0, false) > 0.5);
-        assert_eq!(mist_amount(14.0, 0.95, 0.0, false), 0.0);
-        assert_eq!(mist_amount(6.5, 0.4, 0.0, false), 0.0);
-        assert!(mist_amount(14.0, 0.4, 0.0, true) > 0.3);
+        assert!(mist_amount(6.5, 0.95, 0.0) > 0.5);
+        assert_eq!(mist_amount(14.0, 0.95, 0.0), 0.0);
+        assert_eq!(mist_amount(6.5, 0.4, 0.0), 0.0);
+        // No mist hangs all day any more, and it parts round your plant.
+        assert_eq!(mist_amount(14.0, 0.95, 20.0), 0.0);
+        assert_eq!(mist_clearing(0.5), 0.0);
+        assert_eq!(mist_clearing(5.0), 1.0);
     }
 
     #[test]

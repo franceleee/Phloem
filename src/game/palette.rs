@@ -188,6 +188,20 @@ pub const FRUIT_RIPE_KINDS: [Color; 4] = [
 ];
 /// Where you steer your roots: a ring on the ground and a line from the stem.
 pub const ROOT_TARGET: Color = Color::srgb(0.96, 0.80, 0.46);
+/// Your plant: the halo on the ground under it and the dark ink outline round its leaves.
+pub const PLAYER_HALO: Color = Color::srgb(0.88, 1.0, 0.62);
+pub const PLAYER_RIM: Color = Color::srgb(0.10, 0.17, 0.08);
+/// Inner view: a shoot with aphids, marked so it is found at once.
+pub const APHID_MARK: Color = Color::srgb(0.98, 0.36, 0.22);
+/// Young neighbours: the marker over a new shoot.
+pub const SHOOT_MARK: Color = Color::srgb(0.70, 0.95, 0.40);
+/// The fungal threads of a neighbour courting your fungus.
+pub const SUITOR_THREAD: Color = Color::srgb(0.86, 0.46, 0.60);
+/// Below: where roots cannot go (rock).
+pub const ROCK_BLOCK: Color = Color::srgb(0.92, 0.32, 0.26);
+/// Below: soil water and nitrogen cues on the explored soil.
+pub const CUE_WATER: Color = Color::srgb(0.42, 0.70, 1.0);
+pub const CUE_NITROGEN: Color = Color::srgb(0.52, 0.92, 0.42);
 /// Old woodland bark crusted with pale grey-green lichen.
 pub const BARK_LICHEN: Color = Color::srgb(0.52, 0.54, 0.46);
 pub const LEAF_STARVED: Color = Color::srgb(0.70, 0.76, 0.46);

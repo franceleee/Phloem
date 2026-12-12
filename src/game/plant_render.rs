@@ -336,6 +336,10 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
             col = pal::mix(col, pal::LEAF_PALE, (1.0 - l.light).clamp(0.0, 1.0) * 0.35);
             col = pal::mix(col, pal::LEAF_DRY, (1.0 - l.water).clamp(0.0, 1.0) * 0.4);
             let phase = hash01(i as u32, 7) * std::f32::consts::TAU;
+            // A dark ink outline: a slightly larger blade just under the leaf, so your plant stands
+            // out from the cream-edged paper cut-outs round it.
+            let rim = pal::mix(pal::PLAYER_RIM, col, 0.15);
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base - dir * (len * 0.03) - normal * 0.0012, dir, side, normal, len * 1.09, droop, rim);
             leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base, dir, side, normal, len, droop, col);
             // Petiole: a thin sliver from the node to the blade (held still at the node).
             let pc = lin(pal::STEM_GREEN);
@@ -481,40 +485,7 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
             }
         }
     }
-    // Toxin on: a faint violet ring on the ground over the roots that poison the neighbours.
-    if p.toxin > 0.05 {
-        let o = p.origin;
-        let ground = sim.0.soil.ground_height(o.x, o.z) + 0.01;
-        gizmos.circle(Isometry3d::new(Vec3::new(o.x, ground, o.z), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), p.root_radius(), pal::TOXIN.with_alpha(0.2 + 0.5 * p.toxin));
-    }
-    // The fungal network, once it has met the roots: a pale ring, brighter while you trade, and
-    // a thread from the stem to it.
-    let f = &sim.0.fungus;
-    if f.met() {
-        let ground = sim.0.soil.ground_height(f.x, f.z) + 0.015;
-        let trading = p.trade > 0.05;
-        let col = pal::FUNGUS.with_alpha(if trading { 0.55 } else { 0.25 });
-        gizmos.circle(Isometry3d::new(Vec3::new(f.x, ground, f.z), Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)), f.radius, col);
-        if trading {
-            let o = p.origin;
-            let towards = Vec3::new(f.x - o.x, 0.0, f.z - o.z);
-            let edge = Vec3::new(f.x, ground, f.z) - towards.normalize_or_zero() * f.radius;
-            gizmos.line(Vec3::new(o.x, sim.0.soil.ground_height(o.x, o.z) + 0.015, o.z), edge, col);
-        }
-    }
-    // Where you steer the roots: a ring on the ground at the spot, a faint line from the stem,
-    // and a bead where the roots have got to.
-    if let (true, Some([tx, tz])) = (p.alive, p.root_target) {
-        let soil = &sim.0.soil;
-        let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-        let at = Vec3::new(tx, soil.ground_height(tx, tz) + 0.02, tz);
-        gizmos.circle(Isometry3d::new(at, flat), 0.15, pal::ROOT_TARGET.with_alpha(0.85));
-        gizmos.circle(Isometry3d::new(at, flat), 0.05, pal::ROOT_TARGET.with_alpha(0.85));
-        let o = p.origin;
-        gizmos.line(Vec3::new(o.x, soil.ground_height(o.x, o.z) + 0.02, o.z), at, pal::ROOT_TARGET.with_alpha(0.35));
-        let (fx, fz) = p.root_tip();
-        gizmos.sphere(Isometry3d::from_translation(Vec3::new(fx, soil.ground_height(fx, fz) + 0.02, fz)), 0.03, pal::ROOT_TARGET);
-    }
+    // The toxin ring, the fungal network and the steering marks are drawn in signals.rs.
     for (i, ph) in p.living() {
         let pos = ph.top();
         let s = 0.006;

@@ -506,7 +506,17 @@ fn cell_colour(sim: &Sim, mode: MapMode, i: usize, grass: Color) -> Color {
             let l = w.ground_light[i];
             ramp(&[(0.0, Color::srgb(0.10, 0.06, 0.25)), (0.4, Color::srgb(0.55, 0.20, 0.45)), (0.75, Color::srgb(0.95, 0.55, 0.20)), (1.0, Color::srgb(1.0, 0.95, 0.55))], l)
         }
-        MapMode::Moisture | MapMode::Nitrogen if !w.is_explored(i) => pal::UNEXPLORED,
+        // Soil the roots have not felt: a veil of fog over the plain ground, thinner at the edge
+        // of what they know, so the map reads as fog of war lifting as the roots explore.
+        MapMode::Moisture | MapMode::Nitrogen if !w.is_explored(i) => {
+            let g = crate::sim::world::GRID;
+            let (x, z) = (i % g, i / g);
+            let edge = [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)].iter().any(|&(dx, dz)| {
+                let (nx, nz) = (x as i32 + dx, z as i32 + dz);
+                nx >= 0 && nz >= 0 && (nx as usize) < g && (nz as usize) < g && w.is_explored(nz as usize * g + nx as usize)
+            });
+            mix(cell_colour(sim, MapMode::Normal, i, grass), pal::UNEXPLORED, if edge { 0.5 } else { 0.78 })
+        }
         MapMode::Moisture => {
             let m = s.moisture(i);
             ramp(&[(0.0, Color::srgb(0.70, 0.52, 0.30)), (0.5, Color::srgb(0.55, 0.65, 0.55)), (1.0, Color::srgb(0.15, 0.35, 0.75))], m)

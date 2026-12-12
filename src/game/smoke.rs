@@ -171,6 +171,8 @@ fn smoke_drive(
     if rainforest && (st.frames == 172 || st.frames == 230) {
         let c = &sim.0.climate;
         println!("SMOKE rainforest frame={} day={} season={} rest={:?} temp={:.1} wet_mm={:.0}", st.frames, c.day, c.season().name(), c.rest(), c.temp, c.wet_mm);
+        let dec: Vec<f32> = sim.0.rivals.iter().filter(|r| r.alive && r.deciduous() && r.height > 1.0).map(|r| r.foliage()).collect();
+        println!("SMOKE rainforest drought-deciduous neighbours over 1 m: {} (mean leaf {:.2})", dec.len(), dec.iter().sum::<f32>() / dec.len().max(1) as f32);
     }
     // The fungus trading, for the ledger shot (met by now in a normal game; made sure of here).
     if st.frames == 236 {
@@ -215,6 +217,13 @@ fn smoke_drive(
     }
     if st.frames == 408 {
         press.write(Pressed(Action::ConfirmSaveAs));
+    }
+    // The inner view for its close shot of the aphids.
+    if st.frames == 141 {
+        commands.insert_resource(super::signals::InnerView(true));
+    }
+    if st.frames == 150 {
+        commands.insert_resource(super::signals::InnerView(false));
     }
     // An aphid colony on the young tips, so the close summer shot shows them.
     if st.frames == 144 {
@@ -277,7 +286,9 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let woodland: [(u32, f32, MapMode, &str, f32); 19] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 21] = [
+            (147, 1.2, MapMode::Normal, "16_inner_view", 0.54),
+            (240, 8.0, MapMode::Normal, "17_fungus_trading", 0.54),
             (176, 7.0, MapMode::Normal, "3c_fruit_a", 0.54),
             (184, 7.0, MapMode::Normal, "3c_fruit_b", 0.54),
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
@@ -300,7 +311,11 @@ fn smoke_drive(
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 13] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 17] = [
+            (182, 10.0, MapMode::Normal, "rf15_late_dry_close", 0.54),
+            (147, 1.2, MapMode::Normal, "rf12_inner_view", 0.54),
+            (240, 8.0, MapMode::Normal, "rf13_fungus_trading", 0.54),
+            (134, 6.0, MapMode::Normal, "rf14_morning_mist", 0.27),
             (115, 0.6, MapMode::Normal, "rf1_seedling_close", 0.54),
             (140, 6.0, MapMode::Normal, "rf2_wet_season", 0.54),
             (160, 22.0, MapMode::Normal, "rf4_dry_season_plot", 0.54),

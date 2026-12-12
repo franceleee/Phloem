@@ -95,7 +95,7 @@ fn guide_rebuild(mut commands: Commands, mut st: ResMut<GuideState>, old: Query<
                     row.spawn(button(t.name(), Action::GuideTopic(i), tip));
                 }
                 row.spawn(Node { flex_grow: 1.0, ..default() });
-                row.spawn(button("Close", Action::Guide, "Close\nCloses the Guide.\nKey: F1, H or Esc"));
+                row.spawn(button("Close", Action::Guide, "Close\nCloses the Guide."));
             });
             p.spawn(Node { column_gap: px(14), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|row| {
                 row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), width: px(200), flex_shrink: 0.0, ..default() }).with_children(|list| {

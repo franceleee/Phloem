@@ -70,13 +70,23 @@ pub struct PaperPlugin;
 impl Plugin for PaperPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(PaperLook(!CLASSIC.load(Ordering::Relaxed)))
+            .init_resource::<PaperVeil>()
+            .add_systems(Update, veil_paper.after(sync_paper))
             .add_systems(Startup, setup_paper)
             .add_systems(Update, (sync_paper, place_understory, animate_paper.after(sync_paper).after(place_understory), paper_shadows.after(sync_paper), paper_cutaway.after(sync_paper), paper_daylight.after(sync_paper), hide_classic));
     }
 }
 
-/// Health and look buckets (as the 3D crowns): healthy, thirsty, failing, short of nitrogen.
-const LOOKS: usize = 4;
+/// Health and look buckets (as the 3D crowns): healthy, thirsty, failing, short of nitrogen;
+/// then two more: see-through (`VEIL`, standing in front of your plant) and poisoned (`POISONED`,
+/// weakened by your root toxins).
+const LOOKS: usize = 6;
+const VEIL: usize = 4;
+const POISONED: usize = 5;
+/// A cut-out in front of your plant is drawn this see-through.
+const VEIL_ALPHA: f32 = 0.28;
+/// Every card is softened a little toward the paper, so your plant (full colour) stands out.
+const CARD_SOFTEN: f32 = 0.14;
 
 #[derive(Resource)]
 struct PaperAssets {
@@ -146,6 +156,8 @@ struct PaperPlant;
 struct PaperBlockNode {
     role: u8,
     phase: f32,
+    /// A canopy block dropped in the dry season, lying browned on the ground at the plant's foot.
+    fallen: bool,
 }
 
 /// Subtle hand-placed standee lean (pitch, roll in radians) so cutouts aren't stiffly parallel.
@@ -242,11 +254,11 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         .zip(FLORA)
         .map(|(c, s)| {
             let tex = super::textures::load(&mut images, s.binomial, c.strip);
-            [0; LOOKS].map(|_| {
+            std::array::from_fn::<_, LOOKS, _>(|k| {
                 materials.add(StandardMaterial {
                     base_color: Color::WHITE,
                     base_color_texture: tex.clone(),
-                    alpha_mode: AlphaMode::Mask(0.5),
+                    alpha_mode: if k == VEIL { AlphaMode::Blend } else { AlphaMode::Mask(0.5) },
                     // The cards have their light painted in: unlit, tinted by the daylight instead
                     // (`paper_daylight`), so they keep the cards' colours at noon and dim at night.
                     unlit: true,
@@ -318,6 +330,93 @@ fn look_for(r: &Rival) -> usize {
     }
 }
 
+/// The material look a neighbour wears: see-through in front of your plant, violet while your
+/// root toxins weaken it, else by its health.
+fn paper_look(r: &Rival, w: &World, veil: &PaperVeil) -> usize {
+    if veil.0.contains(&r.id) {
+        VEIL
+    } else if super::signals::toxin_harms(w, r) {
+        POISONED
+    } else {
+        look_for(r)
+    }
+}
+
+/// The neighbours drawn see-through because they stand between the camera and your plant.
+#[derive(Resource, Default)]
+pub struct PaperVeil(pub std::collections::HashSet<u32>);
+
+/// Each frame: which cut-outs stand in front of your plant on screen. They turn see-through, so
+/// your plant is never hidden behind a paper neighbour; they turn back as soon as they are clear.
+#[allow(clippy::too_many_arguments)]
+fn veil_paper(
+    sim: Res<Sim>,
+    phase: Res<Phase>,
+    layer: Res<Layer>,
+    a: Option<Res<PaperAssets>>,
+    cams: Query<(&Camera, &GlobalTransform)>,
+    children_q: Query<&Children, With<PaperPlant>>,
+    mut bq: Query<(&mut MeshMaterial3d<StandardMaterial>, &PaperBlockNode)>,
+    mut veil: ResMut<PaperVeil>,
+    mut spread: Local<(u64, f32)>,
+) {
+    let Some(a) = a else { return };
+    let Ok((cam, ct)) = cams.single() else { return };
+    let w = &sim.0;
+    let p = &w.player;
+    let mut now = std::collections::HashSet::new();
+    if *phase == Phase::Playing && *layer == Layer::Above && p.alive {
+        if spread.0 != w.version {
+            *spread = (w.version, super::marker::leaf_spread(p));
+        }
+        let ground = w.soil.ground_height(p.origin.x, p.origin.z);
+        let foot = Vec3::new(p.origin.x, ground, p.origin.z);
+        let back = ct.back().as_vec3();
+        let mine = foot.dot(back);
+        let r = spread.1.max(0.15);
+        // Your plant's box on screen: from a little below its foot to its top, as wide as its leaves.
+        let pts = [foot - Vec3::Y * 0.05, foot + Vec3::Y * (p.height() + 0.05), foot + ct.right().as_vec3() * r, foot - ct.right().as_vec3() * r];
+        let proj: Vec<Vec2> = pts.iter().filter_map(|q| cam.world_to_viewport(ct, *q).ok()).collect();
+        if proj.len() == 4 {
+            let (lo, hi) = proj.iter().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
+            for rv in w.rivals.iter().filter(|rv| rv.alive && a.shown.contains_key(&rv.id)) {
+                let g = w.soil.ground_height(rv.x, rv.z);
+                let base = Vec3::new(rv.x, g, rv.z);
+                // Only what stands nearer the camera than your plant can hide it.
+                if base.dot(back) <= mine + 0.05 {
+                    continue;
+                }
+                let Some(&(_, card, stage)) = a.shown.get(&rv.id) else { continue };
+                let half = rv.height.max(0.05) / CARDS[card].fill[stage].1.max(0.2) * CARDS[card].fill[stage].0 * 0.5;
+                let (Ok(b), Ok(t)) = (cam.world_to_viewport(ct, base), cam.world_to_viewport(ct, base + Vec3::Y * rv.height)) else { continue };
+                let wpx = (b - t).length() / rv.height.max(0.05) * half;
+                let (rlo, rhi) = (Vec2::new(b.x.min(t.x) - wpx, b.y.min(t.y)), Vec2::new(b.x.max(t.x) + wpx, b.y.max(t.y)));
+                if rlo.x < hi.x && rhi.x > lo.x && rlo.y < hi.y && rhi.y > lo.y {
+                    now.insert(rv.id);
+                }
+            }
+        }
+    }
+    if now == veil.0 {
+        return;
+    }
+    let changed: Vec<u32> = now.symmetric_difference(&veil.0).copied().collect();
+    veil.0 = now;
+    for id in changed {
+        let (Some(&(e, card, _)), Some(r)) = (a.shown.get(&id), w.rivals.iter().find(|r| r.id == id)) else { continue };
+        let mat = a.mats[card][paper_look(r, w, &veil)].clone();
+        if let Ok(ch) = children_q.get(e) {
+            for c in ch.iter() {
+                if let Ok((mut m, node)) = bq.get_mut(c) {
+                    if !node.fallen && m.0 != mat {
+                        m.0 = mat.clone();
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Where the plant stands and how big its quad is: the cut-out's height matches the plant's.
 fn place(r: &Rival, ground: f32, card: usize, stage: usize) -> Transform {
     let fill = CARDS[card].fill[stage].1.max(0.2);
@@ -355,6 +454,59 @@ fn block_growth_scale(b: &PaperBlock, progress: f32, seed: u32) -> f32 {
     stepped * vary
 }
 
+/// A paper plant's canopy: (share of its canopy blocks still up, size of the ones up). A plant
+/// that sheds its leaves (in the dry season in the rainforest) follows its real leaf area: it
+/// drops its canopy blocks one by one, they lie browned at its foot, and it stands bare until the
+/// rains, when they go back up. An evergreen one keeps them (shrinking them would open the seams
+/// between the blocks).
+fn paper_canopy(r: &Rival, _dry: f32) -> (f32, f32) {
+    if r.deciduous() {
+        let f = r.foliage().clamp(0.0, 1.0);
+        (if f < BARE_BELOW { 0.0 } else { f }, 1.0)
+    } else {
+        (1.0, 1.0)
+    }
+}
+
+/// Where a dropped canopy block lies: flat on the ground in front of the plant's foot, half size.
+/// `parent`: the plant's scale (its height in x and y, 1 in z), made up for so the block keeps
+/// its shape.
+fn fallen_tf(b: &PaperBlock, i: usize, seed: u32, parent: Vec3) -> Transform {
+    let h = parent.y.abs().max(0.05);
+    let jx = (hash01(seed, 90 + i as u32) - 0.5) * 0.5;
+    let jz = 0.1 + hash01(seed, 91 + i as u32) * 0.3;
+    let s = 0.5;
+    Transform::from_xyz(b.pivot[0] + jx, (0.01 * h + 0.012 + 0.002 * i as f32) / h, jz)
+        .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+        .with_scale(Vec3::new(s, s * h, 1.0))
+}
+
+/// How a block stands this day: its transform, material and whether it has fallen.
+#[allow(clippy::too_many_arguments)]
+fn block_pose(b: &PaperBlock, i: usize, seed: u32, progress: f32, kept: u8, shrink: f32, parent: Vec3, mat: &Handle<StandardMaterial>, dry_mat: &Handle<StandardMaterial>) -> (Transform, Handle<StandardMaterial>, bool) {
+    if block_kept(b, kept) {
+        let sc = block_growth_scale(b, progress, seed) * if b.role == 1 { shrink } else { 1.0 };
+        (Transform::from_xyz(b.pivot[0], b.pivot[1], b.z).with_scale(Vec3::splat(sc)), mat.clone(), false)
+    } else {
+        (fallen_tf(b, i, seed, parent), dry_mat.clone(), true)
+    }
+}
+
+/// Below this share of its leaves a drought-deciduous paper plant shows no canopy blocks at all.
+const BARE_BELOW: f32 = 0.06;
+
+/// How many canopy blocks (role 1) of a stage stay up with this much leaf (0..1).
+fn canopy_kept(blocks: &[PaperBlock], leafy: f32) -> u8 {
+    let n = blocks.iter().filter(|b| b.role == 1).count();
+    (n as f32 * leafy.clamp(0.0, 1.0)).round() as u8
+}
+
+/// A block stays up when it is trunk, or among the first `kept` canopy blocks (the outer,
+/// highest ones fall first).
+fn block_kept(b: &PaperBlock, kept: u8) -> bool {
+    b.role == 0 || b.order <= kept
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_block_children(
     commands: &mut Commands,
@@ -366,15 +518,18 @@ fn spawn_block_children(
     progress: f32,
     seed: u32,
     no_shadow: bool,
+    canopy: (f32, f32),
+    parent_scale: Vec3,
 ) {
     let blocks = CARDS[card].blocks[stage];
     let meshes = &a.block_meshes[card][stage];
+    let kept = canopy_kept(blocks, canopy.0);
+    let dry_mat = a.mats[card][2].clone();
     commands.entity(parent).with_children(|p| {
         for (i, (b, mesh)) in blocks.iter().zip(meshes.iter()).enumerate() {
-            let sc = block_growth_scale(b, progress, seed);
-            let tf = Transform::from_xyz(b.pivot[0], b.pivot[1], b.z).with_scale(Vec3::splat(sc));
-            let node = PaperBlockNode { role: b.role, phase: hash01(seed, 80 + i as u32) * std::f32::consts::TAU };
-            let mut ec = p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf, node));
+            let (tf, m, fallen) = block_pose(b, i, seed, progress, kept, canopy.1, parent_scale, mat, &dry_mat);
+            let node = PaperBlockNode { role: b.role, phase: hash01(seed, 80 + i as u32) * std::f32::consts::TAU, fallen };
+            let mut ec = p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m), tf, node));
             if no_shadow {
                 ec.insert(bevy::light::NotShadowCaster);
             }
@@ -392,9 +547,10 @@ fn sync_paper(
     assets: Option<ResMut<PaperAssets>>,
     mut q: Query<&mut Transform, (With<PaperPlant>, Without<PaperShadow>, Without<PaperBlockNode>)>,
     children_q: Query<&Children, With<PaperPlant>>,
-    mut bq: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>), (With<PaperBlockNode>, Without<PaperPlant>, Without<PaperShadow>)>,
+    mut bq: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut PaperBlockNode), (Without<PaperPlant>, Without<PaperShadow>)>,
     mut sq: Query<&mut PaperShadowBase, (With<PaperShadow>, Without<PaperPlant>, Without<PaperBlockNode>)>,
     mut drawn: Local<Option<(u32, bool)>>,
+    veil: Res<PaperVeil>,
 ) {
     let Some(mut a) = assets else { return };
     let on = look.0 && gaea.rainforest;
@@ -414,8 +570,10 @@ fn sync_paper(
     }
     // Season tints, shared by every card: the dry season yellows and dulls the paper a little.
     let c = &sim.0.climate;
-    let dry = if c.season() == Season::Dry { 0.3 * (c.season_progress() * 2.0).min(1.0) } else { 0.0 };
-    let tint = [Color::WHITE, mix(Color::WHITE, pal::LEAF_YELLOW, 0.4), mix(Color::WHITE, pal::LEAF_DEAD, 0.65), mix(Color::WHITE, pal::LEAF_STARVED, 0.45)];
+    let dry_t = if c.season() == Season::Dry { (c.season_progress() * 2.0).min(1.0) } else { 0.0 };
+    let dry = 0.3 * dry_t;
+    let soft = mix(Color::WHITE, pal::PAPER_HAZE, CARD_SOFTEN);
+    let tint = [soft, mix(soft, pal::LEAF_YELLOW, 0.4), mix(soft, pal::LEAF_DEAD, 0.65), mix(soft, pal::LEAF_STARVED, 0.45), mix(Color::WHITE, pal::PAPER_HAZE, 0.3), mix(mix(soft, pal::TOXIN, 0.5), pal::LEAF_DEAD, 0.25)];
     a.tints = tint.map(|t| mix(t, pal::RF_DRY_CROWN, dry));
     let w = &sim.0;
     let mut alive = std::collections::HashSet::new();
@@ -443,8 +601,11 @@ fn sync_paper(
                 a.shadows.insert(r.id, se);
             }
         }
-        let mat = a.mats[card][look_for(r)].clone();
+        let mat = a.mats[card][paper_look(r, w, &veil)].clone();
         let prog = stage_progress(r, card);
+        let canopy = paper_canopy(r, dry_t);
+        let kept = canopy_kept(CARDS[card].blocks[stage], canopy.0);
+        let dry_mat = a.mats[card][2].clone();
         match a.shown.get(&r.id).copied() {
             Some((e, old_card, old_stage)) => {
                 if let Ok(mut t) = q.get_mut(e) {
@@ -459,17 +620,24 @@ fn sync_paper(
                             commands.entity(c).despawn();
                         }
                     }
-                    spawn_block_children(&mut commands, e, card, stage, &mat, &a, prog, r.id, false);
+                    spawn_block_children(&mut commands, e, card, stage, &mat, &a, prog, r.id, false, canopy, tf.scale);
                 } else if let Ok(ch) = children_q.get(e) {
                     let blocks = CARDS[card].blocks[stage];
-                    for (c, b) in ch.iter().zip(blocks.iter()) {
-                        if let Ok((mut bt, mut bm)) = bq.get_mut(c) {
-                            let sc = Vec3::splat(block_growth_scale(b, prog, r.id));
-                            if bt.scale != sc {
-                                bt.scale = sc;
+                    for (i, (c, b)) in ch.iter().zip(blocks.iter()).enumerate() {
+                        if let Ok((mut bt, mut bm, mut node)) = bq.get_mut(c) {
+                            let (want, m, fallen) = block_pose(b, i, r.id, prog, kept, canopy.1, tf.scale, &mat, &dry_mat);
+                            if node.fallen != fallen {
+                                node.fallen = fallen;
+                                *bt = want;
+                            } else if fallen {
+                                if bt.translation != want.translation || bt.scale != want.scale {
+                                    *bt = want;
+                                }
+                            } else if bt.scale != want.scale {
+                                bt.scale = want.scale;
                             }
-                            if bm.0 != mat {
-                                bm.0 = mat.clone();
+                            if bm.0 != m {
+                                bm.0 = m;
                             }
                         }
                     }
@@ -479,7 +647,7 @@ fn sync_paper(
             None => {
                 let lean = PaperLean((hash01(r.id, 49) - 0.5) * 0.05, (hash01(r.id, 50) - 0.5) * 0.05);
                 let e = commands.spawn((tf, Visibility::Inherited, PaperPlant, lean, PaperSway::new(r.height, r.id))).id();
-                spawn_block_children(&mut commands, e, card, stage, &mat, &a, prog, r.id, false);
+                spawn_block_children(&mut commands, e, card, stage, &mat, &a, prog, r.id, false, canopy, tf.scale);
                 a.shown.insert(r.id, (e, card, stage));
             }
         }
@@ -522,7 +690,7 @@ fn paper_daylight(
         for (k, h) in per_card.iter().enumerate() {
             if let Some(mut m) = materials.get_mut(h) {
                 let t = a.tints[k].to_linear();
-                m.base_color = Color::linear_rgb(t.red * day[0], t.green * day[1], t.blue * day[2]);
+                m.base_color = Color::linear_rgba(t.red * day[0], t.green * day[1], t.blue * day[2], if k == VEIL { VEIL_ALPHA } else { 1.0 });
             }
         }
     }
@@ -533,7 +701,7 @@ fn paper_daylight(
         for h in [&p.leaf, &p.stem] {
             if let Some(mut m) = materials.get_mut(h) {
                 m.unlit = on;
-                m.base_color = if on { Color::linear_rgb(day[0] * 1.08, day[1] * 1.08, day[2] * 1.08) } else { Color::WHITE };
+                m.base_color = if on { Color::linear_rgb(day[0] * 1.14, day[1] * 1.14, day[2] * 1.14) } else { Color::WHITE };
             }
         }
     }
@@ -634,7 +802,7 @@ fn animate_paper(
     if !far {
         let micro_amp = 0.028 + 0.025 * sim.0.climate.cloud;
         for (mut btf, node) in &mut bq {
-            if node.role == 0 {
+            if node.role == 0 || node.fallen {
                 continue;
             }
             let w1 = (t * 2.1 + node.phase).sin();
@@ -789,7 +957,7 @@ fn place_understory(
                     super::below::Decor(Vec3::new(px, 0.0, pz)),
                 ))
                 .id();
-            spawn_block_children(&mut commands, e, card, stage, &mat, &a, 1.0, seed, true);
+            spawn_block_children(&mut commands, e, card, stage, &mat, &a, 1.0, seed, true, (1.0, 1.0), Vec3::new(h, h, 1.0));
         }
     }
 }
@@ -797,6 +965,25 @@ fn place_understory(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bare_trees_drop_their_canopy_blocks_and_keep_the_trunk() {
+        let b = |role: u8, order: u8| PaperBlock { rect: [0.0; 4], pivot: [0.0; 2], z: 0.0, role, order };
+        let blocks = [b(0, 0), b(1, 1), b(1, 2), b(1, 3), b(1, 4)];
+        assert_eq!(canopy_kept(&blocks, 1.0), 4);
+        assert_eq!(canopy_kept(&blocks, 0.5), 2);
+        assert_eq!(canopy_kept(&blocks, 0.0), 0);
+        let kept = canopy_kept(&blocks, 0.5);
+        assert!(block_kept(&blocks[0], 0), "the trunk always stands");
+        assert!(block_kept(&blocks[1], kept) && block_kept(&blocks[2], kept));
+        assert!(!block_kept(&blocks[3], kept) && !block_kept(&blocks[4], kept), "the top blocks fall first");
+        // A fallen block lies at the foot, whatever the plant's height.
+        for h in [0.5, 4.0, 20.0] {
+            let t = fallen_tf(&blocks[4], 4, 7, Vec3::new(h, h, 1.0));
+            let world_y = t.translation.y * h - 0.01 * h;
+            assert!(world_y > 0.0 && world_y < 0.03, "{h}: {world_y}");
+        }
+    }
 
     #[test]
     fn every_form_has_a_card_and_strips_read() {

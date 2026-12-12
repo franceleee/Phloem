@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-11 [Claude], branch 0.0.23 (version 0.0.23): graphics from Franz's play feedback
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home). Another AI was editing src/sim in the clone E:\dev\ai_clones\Phloem at the same time, so this work was done in a git worktree inside it (workspace\claude-wt, git-ignored, same target folder) and only game files were touched. Franz: eight graphics points plus the fog.
+- Merge: Gemini's cardboard diorama (origin/0.0.21, never merged to main) merged into main's 0.0.22. paper.rs keeps the seedling card for six months, then species-scaled stages; What's new shortened under the word limit; two rival tests given an age past the seedling look.
+- Meters and sliders: every meter and slider carries its value, 0 to 100, written on the bar (meters now as tall as the sliders). Tooltips no longer end in "Key: ..." (the keys stay in the Guide).
+- Your plant stands out: a soft green halo on the ground under it, as wide as its leaves spread, at every zoom (the old UI ring sat off the base on raised ground and faded when zoomed in); a dark ink outline under every leaf; paper cut-outs softened a little toward the paper; cut-outs standing in front of your plant on screen turn see-through (`PaperVeil`).
+- Below, steering by sight (signals.rs): a dashed ring for how far the roots reach, a reticle and path to the target, a red cross where rock blocks the way, a preview under the mouse (gold, amber beyond reach, red for rock), red crosses on rocky cells, and blue and green rings on the few dampest and richest cells the roots have felt.
+- Inner view (button on the plant panel, key I, or while Ctrl is held): your leaves fade to see-through and each shoot with aphids gets a red outline and pin.
+- Fungus: the network's threads on the ground (in the soil in Below), a bundle from your roots to it, brighter while you trade with gold and green beads running along it, and the suitor's rose threads, glowing when it outbids you.
+- Day length: a strip of 26 fortnight bars in the top bar (today's gold) and "12.3 h, longer".
+- Toxin: a pulsing violet ring and dashes; neighbours being weakened turn violet (paper look) with wisps rising; a violet cross for 40 days where one died. New shoots: green pins for their first six months, pulsing while only days old (24 nearest within 10 m).
+- Dry season: drought-deciduous paper trees drop their canopy blocks with their real leaf area; the blocks lie browned at their foot and go back up with the rains. (Shrinking the evergreen ones was tried and dropped: it opened white seams between the blocks.)
+- Fog: the mist is soft-edged, lies lower, only on damp mornings and after rain (no all-day haze in the rainforest any more), parts round your plant and fades when zoomed in. Unexplored soil on the Water and Nitrogen maps is a grey fog over the ground, thinner at the edge of what the roots know.
+- Guide: marker, meters, stomata, Below, Inner view (new), Day length (new), fungus, toxin, other plants, dry season, moving the view, life on the ground, What's new 0.0.23. Version 0.0.23.
+- Checks: `cargo build` 0 warnings; `cargo test --lib` 111 passed, 1 ignored (new: gauge numbers, day length, canopy blocks fall and lie at the foot, toxin signs only on small neighbours in reach, rock on the way). Smoke: rainforest and woodland `--shots` OK (looked at the new shots: inner view, fungus trading, toxin, Below, dry season, halo and outline); rainforest `--saves` twice OK (continued at day 772). Not tested: real mouse play (hover preview in Below, the Inner view button, Ctrl), only through the smoke test.
+
 ## 2026-12-11 [ChatGPT], branch 0.0.22 (version 0.0.22): rival seedlings
 - `tree_shapes.rs`: the shared classic seedling crown now has exactly two opposite cotyledon leaves; its four shared variants differ only slightly in angle and size.
 - `rival_render.rs`: new rivals keep that look for the first 180 days, regardless of height or growth form. The age rule has a boundary unit test; the existing renderer test now checks that a tall but young rival remains a seedling.

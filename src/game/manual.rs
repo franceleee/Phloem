@@ -177,8 +177,8 @@ fn saveas_rebuild(mut commands: Commands, mut ui: ResMut<SaveAsUi>, old: Query<E
                     ));
                     p.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
                         row.spawn(Node { flex_grow: 1.0, ..default() });
-                        row.spawn(button("Save", Action::ConfirmSaveAs, "Save\nKeeps this moment under the name above. It is never deleted for you.\nKey: Enter"));
-                        row.spawn(button("Cancel", Action::CancelSaveAs, "Cancel\nCloses without saving.\nKey: Esc"));
+                        row.spawn(button("Save", Action::ConfirmSaveAs, "Save\nKeeps this moment under the name above. It is never deleted for you."));
+                        row.spawn(button("Cancel", Action::CancelSaveAs, "Cancel\nCloses without saving."));
                     });
                 });
         }

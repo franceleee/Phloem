@@ -1,9 +1,13 @@
-//! Where is my plant? A soft ring on the ground around it and its name above it. Both keep the
-//! same size on screen at any zoom, and fade out once you are zoomed in close.
+//! Where is my plant? A soft glowing halo on the ground under it, as wide as its leaves spread,
+//! and its name above it. The halo stays at every zoom (never smaller than a few pixels' worth);
+//! the name fades out once you are zoomed in close.
 
 use super::camera::CameraRig;
+use super::palette as pal;
 use super::widgets::{font, TYPE_BODY};
 use super::{Layer, Phase, Sim};
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
 pub struct MarkerPlugin;
@@ -15,28 +19,65 @@ impl Plugin for MarkerPlugin {
 }
 
 #[derive(Component)]
-struct Ring;
+struct Halo;
 #[derive(Component)]
 struct Label;
 
-const RING_W: f32 = 74.0;
-const RING_H: f32 = 34.0;
-const RING_GREEN: (f32, f32, f32) = (0.55, 0.95, 0.55);
+#[derive(Resource)]
+struct HaloMat(Handle<StandardMaterial>);
 
-fn spawn(mut commands: Commands) {
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            width: px(RING_W),
-            height: px(RING_H),
-            border: UiRect::all(px(2)),
-            border_radius: BorderRadius::all(percent(50)),
-            ..default()
-        },
-        BorderColor::all(Color::NONE),
-        Visibility::Hidden,
-        Ring,
-    ));
+/// The halo is never narrower than this share of the view's height, so it shows when zoomed out.
+const HALO_MIN_VIEW: f32 = 0.035;
+/// Nor narrower than this (m), round a seedling.
+const HALO_MIN: f32 = 0.22;
+
+/// A flat square of side 2 on the ground, centred on the origin.
+fn ground_quad() -> Mesh {
+    let pos = vec![[-1.0, 0.0, -1.0], [1.0, 0.0, 1.0], [1.0, 0.0, -1.0], [-1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0]];
+    let uv = vec![[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 6])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+}
+
+/// The halo's picture: a bright rim near the edge, a soft glow inside it, nothing outside.
+pub fn halo_image() -> Image {
+    let n = 128usize;
+    let mut px = vec![255u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, (y as f32 + 0.5) / n as f32 * 2.0 - 1.0);
+            let r = (dx * dx + dy * dy).sqrt();
+            let rim = (1.0 - ((r - 0.86) / 0.07).powi(2)).max(0.0);
+            let glow = if r < 0.86 { 0.06 + 0.14 * r * r } else { 0.0 };
+            let a = (rim + glow).min(1.0) * if r > 0.97 { 0.0 } else { 1.0 };
+            px[(y * n + x) * 4 + 3] = (a * 255.0) as u8;
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        px,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
+fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    let tex = images.add(halo_image());
+    let mat = materials.add(StandardMaterial {
+        base_color: pal::PLAYER_HALO,
+        base_color_texture: Some(tex),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        depth_bias: 60.0,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    commands.spawn((Mesh3d(meshes.add(ground_quad())), MeshMaterial3d(mat.clone()), Transform::default(), Visibility::Hidden, Halo, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
+    commands.insert_resource(HaloMat(mat));
     commands.spawn((
         Node { position_type: PositionType::Absolute, ..default() },
         Text::new(""),
@@ -48,45 +89,69 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-#[allow(clippy::type_complexity)]
+/// How far the leaves spread from the stem (m), for the halo's size.
+pub fn leaf_spread(p: &crate::sim::plant::Plant) -> f32 {
+    let o = p.origin;
+    p.living().filter_map(|(_, ph)| ph.leaf.as_ref().map(|l| (l.pos.x - o.x).hypot(l.pos.z - o.z))).fold(0.0, f32::max)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn place(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     sim: Res<Sim>,
     phase: Res<Phase>,
     layer: Res<Layer>,
+    mat: Option<Res<HaloMat>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     cams: Query<(&Camera, &GlobalTransform, &CameraRig)>,
-    mut ring: Query<(&mut Node, &mut BorderColor, &mut Visibility), (With<Ring>, Without<Label>)>,
-    mut label: Query<(&mut Node, &mut Text, &mut TextColor, &mut Visibility, &ComputedNode), (With<Label>, Without<Ring>)>,
+    mut halo: Query<(&mut Transform, &mut Visibility), (With<Halo>, Without<Label>)>,
+    mut label: Query<(&mut Node, &mut Text, &mut TextColor, &mut Visibility, &ComputedNode), (With<Label>, Without<Halo>)>,
+    mut spread: Local<(u64, f32)>,
 ) {
     let Ok((cam, ct, rig)) = cams.single() else { return };
-    let p = &sim.0.player;
-    // Full strength at the starting zoom and wider; gone when zoomed in close.
-    let fade = ((rig.view_height - 0.45) / 0.45).clamp(0.0, 1.0);
-    let show = *phase == Phase::Playing && fade > 0.0 && p.alive;
-    let base = cam.world_to_viewport(ct, p.origin).ok();
-    // Above: the name over the plant's top. Below: just over the ring, clear of the roots.
-    let top = if *layer == Layer::Above { cam.world_to_viewport(ct, p.origin + Vec3::Y * (p.height() + 0.02)).ok() } else { base.map(|b| b - Vec2::Y * 14.0) };
-    let pulse = 0.75 + 0.25 * (time.elapsed_secs() * 2.2).sin();
-    let (r, g, b) = RING_GREEN;
-    if let Ok((mut n, mut edge, mut v)) = ring.single_mut() {
-        match (show, base) {
-            (true, Some(at)) => {
-                n.left = px(at.x - RING_W * 0.5);
-                n.top = px(at.y - RING_H * 0.5);
-                *edge = BorderColor::all(Color::srgba(r, g, b, fade * pulse));
-                *v = Visibility::Inherited;
-            }
-            _ => *v = Visibility::Hidden,
+    let w = &sim.0;
+    let p = &w.player;
+    if spread.0 != w.version {
+        *spread = (w.version, leaf_spread(p));
+    }
+    let show = *phase == Phase::Playing && p.alive;
+    let ground = w.soil.ground_height(p.origin.x, p.origin.z);
+    let foot = Vec3::new(p.origin.x, ground, p.origin.z);
+    let t = time.elapsed_secs();
+    let pulse = 0.82 + 0.18 * (t * 2.2).sin();
+    if let Ok((mut tf, mut v)) = halo.single_mut() {
+        if show {
+            // Below, only round the stem, clear of the roots.
+            let wide = if *layer == Layer::Above { spread.1 * 1.1 } else { 0.0 };
+            let r = wide.max(HALO_MIN).max(rig.view_height * HALO_MIN_VIEW);
+            tf.translation = foot + Vec3::Y * 0.012;
+            tf.scale = Vec3::new(r, 1.0, r);
+            *v = Visibility::Inherited;
+        } else {
+            *v = Visibility::Hidden;
         }
     }
-    if let Ok((mut n, mut t, mut col, mut v, computed)) = label.single_mut() {
-        match (show, top.or(base)) {
+    if let Some(m) = mat {
+        let a = pulse * 0.9;
+        if materials.get(&m.0).is_some_and(|mm| (mm.base_color.alpha() - a).abs() > 0.01) {
+            if let Some(mut mm) = materials.get_mut(&m.0) {
+                mm.base_color = pal::PLAYER_HALO.with_alpha(a);
+            }
+        }
+    }
+    // The name: full strength at the starting zoom and wider; gone when zoomed in close.
+    let fade = ((rig.view_height - 0.45) / 0.45).clamp(0.0, 1.0);
+    let base = cam.world_to_viewport(ct, foot).ok();
+    // Above: the name over the plant's top. Below: just over the stem's foot, clear of the roots.
+    let top = if *layer == Layer::Above { cam.world_to_viewport(ct, foot + Vec3::Y * (p.height() + 0.02)).ok() } else { base.map(|b| b - Vec2::Y * 14.0) };
+    if let Ok((mut n, mut tx, mut col, mut v, computed)) = label.single_mut() {
+        match (show && fade > 0.0, top.or(base)) {
             (true, Some(at)) => {
-                if t.0 != sim.0.player_name {
-                    t.0 = sim.0.player_name.clone();
+                if tx.0 != w.player_name {
+                    tx.0 = w.player_name.clone();
                 }
-                let w = computed.size().x * computed.inverse_scale_factor();
-                n.left = px(at.x - w * 0.5);
+                let wpx = computed.size().x * computed.inverse_scale_factor();
+                n.left = px(at.x - wpx * 0.5);
                 n.top = px(at.y - 30.0);
                 col.0 = Color::srgba(0.95, 1.0, 0.92, fade);
                 *v = Visibility::Inherited;
