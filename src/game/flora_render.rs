@@ -77,6 +77,12 @@ struct FloraWood;
 struct FloraFoliage;
 
 #[derive(Component)]
+struct FloraFlowers;
+
+#[derive(Component)]
+struct FloraFruit;
+
+#[derive(Component)]
 struct FloraShadow;
 
 #[derive(Component)]
@@ -98,22 +104,51 @@ struct ShownPlant {
     root: Entity,
     wood: Entity,
     foliage: Entity,
+    flowers: Entity,
+    fruit: Entity,
     shadow: Entity,
     plan: BodyPlan,
     skin_key: Option<&'static str>,
     look: usize,
 }
 
+#[derive(Clone)]
+struct FrameMeshes {
+    wood: Handle<Mesh>,
+    foliage_unskinned: Handle<Mesh>,
+    flowers: Handle<Mesh>,
+    fruit: Handle<Mesh>,
+}
+
+const FLOWER_PALETTE: [Color; 6] = [
+    Color::srgb(0.96, 0.93, 0.84), // warm cream-white (gardenia, cinchona, phalaenopsis)
+    Color::srgb(0.95, 0.80, 0.24), // golden-yellow (cananga, oncidium, spondias)
+    Color::srgb(0.94, 0.44, 0.24), // coral-orange (warszewiczia, vriesea)
+    Color::srgb(0.90, 0.46, 0.68), // orchid-pink (cattleya, couroupita)
+    Color::srgb(0.62, 0.48, 0.88), // violet-blue (vanda)
+    Color::srgb(0.84, 0.22, 0.24), // crimson-scarlet (bromeliad, tropical blossom)
+];
+
+const FRUIT_PALETTE: [Color; 4] = [
+    Color::srgb(0.82, 0.24, 0.18), // ripe crimson berry/drupe
+    Color::srgb(0.92, 0.66, 0.18), // golden mango/palm fruit
+    Color::srgb(0.34, 0.20, 0.42), // dark acai/plum cluster
+    Color::srgb(0.54, 0.36, 0.20), // woody pod/nut (brazil nut, sandbox)
+];
+
 #[derive(Resource)]
 struct FloraAssets {
-    /// Pre-built standalone (unskinned) 3D meshes per `(BodyPlan, variant)`: `(wood, foliage_unskinned)`.
-    frames: HashMap<(BodyPlan, usize), (Handle<Mesh>, Handle<Mesh>)>,
+    /// Pre-built standalone (unskinned) 3D meshes per `(BodyPlan, variant)`.
+    frames: HashMap<(BodyPlan, usize), FrameMeshes>,
     /// Unskinned wood materials: woody bark, herbaceous green stem, and translucent veil wood.
     wood_bark: Handle<StandardMaterial>,
     wood_stem: Handle<StandardMaterial>,
     wood_veil: Handle<StandardMaterial>,
     /// Unskinned foliage materials: `[hue_bucket][look]`.
     unskinned_foliage: Vec<[Handle<StandardMaterial>; LOOKS]>,
+    /// Unskinned 3D flower & fruit materials (ready to accept future flower/fruit textures).
+    flower_mats: [Handle<StandardMaterial>; 6],
+    fruit_mats: [Handle<StandardMaterial>; 4],
     /// Optional per-species organ skins, created lazily only for species present in the plot.
     skins: HashMap<&'static str, SpeciesSkin>,
     /// Soft grounded contact shadow disc shared by all neighbours.
@@ -133,7 +168,17 @@ fn setup_flora(
     for plan in BodyPlan::ALL {
         for v in 0..VARIANTS {
             let (wood, fol) = flora_mesh::build_unskinned(plan, v);
-            frames.insert((plan, v), (meshes.add(wood), meshes.add(fol)));
+            let fl = flora_mesh::build_flowers(plan, v);
+            let fr = flora_mesh::build_fruit(plan, v);
+            frames.insert(
+                (plan, v),
+                FrameMeshes {
+                    wood: meshes.add(wood),
+                    foliage_unskinned: meshes.add(fol),
+                    flowers: meshes.add(fl),
+                    fruit: meshes.add(fr),
+                },
+            );
         }
     }
 
@@ -184,12 +229,31 @@ fn setup_flora(
         ..default()
     });
 
+    let flower_mats = std::array::from_fn(|i| {
+        materials.add(StandardMaterial {
+            base_color: FLOWER_PALETTE[i],
+            perceptual_roughness: 0.62,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        })
+    });
+    let fruit_mats = std::array::from_fn(|i| {
+        materials.add(StandardMaterial {
+            base_color: FRUIT_PALETTE[i],
+            perceptual_roughness: 0.50,
+            ..default()
+        })
+    });
+
     commands.insert_resource(FloraAssets {
         frames,
         wood_bark,
         wood_stem,
         wood_veil,
         unskinned_foliage,
+        flower_mats,
+        fruit_mats,
         skins: HashMap::new(),
         shadow_mesh,
         shadow_mat,
@@ -284,12 +348,19 @@ fn kit_for(r: &Rival, w: &World) -> Option<&'static OrganCard> {
     organs::kit(f.binomial)
 }
 
-/// Choose the 3D `BodyPlan` for a rival based on its age, species form, and biome.
+/// Choose the 3D `BodyPlan` for a rival based on its age, species form/habit, and biome.
 fn plan_for(r: &Rival, w: &World, rf: bool) -> BodyPlan {
     if super::rival_render::seedling_age(r.age) {
         return BodyPlan::Seedling;
     }
     if let Some(f) = w.species.get(r.species as usize).and_then(|s| s.flora).and_then(|i| FLORA.get(i as usize)) {
+        if let Some(info) = super::species_db::lookup(f.binomial) {
+            match info.habit {
+                super::species_db::GrowthHabit::Vining => return BodyPlan::Vine,
+                super::species_db::GrowthHabit::Air if !is_fern_binomial(f.binomial) => return BodyPlan::AirPlant,
+                _ => {}
+            }
+        }
         match f.form {
             FloraForm::Palm => return BodyPlan::Palm,
             FloraForm::Understory if is_fern_binomial(f.binomial) => return BodyPlan::Fern,
@@ -303,6 +374,26 @@ fn plan_for(r: &Rival, w: &World, rf: bool) -> BodyPlan {
         Form::Tree => BodyPlan::BroadleafTree,
         Form::Shrub => BodyPlan::Shrub,
         Form::Herb => BodyPlan::Herb,
+    }
+}
+
+/// Deterministic botanical flower colour index per species.
+fn flower_idx(seed: u32, binomial: Option<&str>) -> usize {
+    if let Some(b) = binomial {
+        if b.starts_with("Vanda") { return 4; }
+        if b.starts_with("Warszewiczia") || b.starts_with("Vriesea") { return 2; }
+        if b.starts_with("Cattleya") || b.starts_with("Couroupita") || b.starts_with("Neoregelia") { return 3; }
+        if b.starts_with("Cananga") || b.starts_with("Oncidium") || b.starts_with("Spondias") { return 1; }
+        if b.starts_with("Phalaenopsis") || b.starts_with("Gardenia") || b.starts_with("Cinchona") { return 0; }
+    }
+    ((hash01(seed, 83) * FLOWER_PALETTE.len() as f32) as usize).min(FLOWER_PALETTE.len() - 1)
+}
+
+fn fruit_idx(seed: u32, plan: BodyPlan) -> usize {
+    match plan {
+        BodyPlan::Palm => 2,
+        BodyPlan::BroadleafTree if hash01(seed, 89) < 0.45 => 3,
+        _ => ((hash01(seed, 91) * FRUIT_PALETTE.len() as f32) as usize).min(FRUIT_PALETTE.len() - 1),
     }
 }
 
@@ -341,7 +432,7 @@ fn wood_mat_for(assets: &FloraAssets, plan: BodyPlan, skin_key: Option<&'static 
     if look == VEIL {
         return assets.wood_veil.clone();
     }
-    if matches!(plan, BodyPlan::Seedling | BodyPlan::Herb | BodyPlan::Fern) {
+    if matches!(plan, BodyPlan::Seedling | BodyPlan::Herb | BodyPlan::Fern | BodyPlan::AirPlant) {
         return assets.wood_stem.clone();
     }
     if let Some(key) = skin_key {
@@ -371,7 +462,8 @@ fn plant_scales(r: &Rival, plan: BodyPlan) -> (Vec3, Vec3, bool) {
         BodyPlan::BroadleafTree => (r.crown_r * 1.05).clamp(h * 0.22, h * 0.85),
         BodyPlan::Conifer => (r.crown_r * 0.95).clamp(h * 0.18, h * 0.52),
         BodyPlan::Shrub => (r.crown_r * 1.10).clamp(h * 0.35, h * 1.05),
-        BodyPlan::Herb | BodyPlan::Fern => (r.crown_r * 1.25).clamp(h * 0.45, h * 1.35),
+        BodyPlan::Herb | BodyPlan::Fern | BodyPlan::AirPlant => (r.crown_r * 1.25).clamp(h * 0.45, h * 1.35),
+        BodyPlan::Vine => (r.crown_r * 0.90).clamp(h * 0.16, h * 0.55),
         BodyPlan::Seedling => (r.crown_r * 1.15).clamp(h * 0.45, h * 1.10),
     };
     let wood_rad = match plan {
@@ -392,7 +484,8 @@ fn sync_flora(
     look_res: Res<PaperLook>,
     gaea: Res<GaeaView>,
     veil: Res<PaperVeil>,
-    mut seen: Local<(u64, bool, bool)>,
+    bloom_mode: Res<super::bloom_split::BloomMode>,
+    mut seen: Local<(u64, bool, bool, super::bloom_split::BloomMode)>,
     mut assets: ResMut<FloraAssets>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -403,18 +496,21 @@ fn sync_flora(
 ) {
     let on = look_res.0;
     let rf = gaea.rainforest;
-    let reset = *seen != (world_gen.0, on, rf);
-    if reset {
-        *seen = (world_gen.0, on, rf);
-        for (_, sp) in assets.shown.drain() {
-            commands.entity(sp.root).despawn();
-            commands.entity(sp.shadow).despawn();
+    let reset = seen.0 != world_gen.0 || seen.1 != on || seen.2 != rf;
+    let mode_changed = seen.3 != *bloom_mode;
+    if reset || mode_changed {
+        *seen = (world_gen.0, on, rf, *bloom_mode);
+        if reset {
+            for (_, sp) in assets.shown.drain() {
+                commands.entity(sp.root).despawn();
+                commands.entity(sp.shadow).despawn();
+            }
         }
     }
     if !on {
         return;
     }
-    if !reset && !ticked.0 && !assets.shown.is_empty() {
+    if !reset && !mode_changed && !ticked.0 && !assets.shown.is_empty() {
         return;
     }
 
@@ -442,6 +538,12 @@ fn sync_flora(
         let lean_x = (hash01(r.id, 37) - 0.5) * 0.05;
         let lean_z = (hash01(r.id, 39) - 0.5) * 0.05;
         let shadow_r = (r.crown_r * 1.15).max(0.12);
+        let stage = if plan == BodyPlan::Seedling { 0 } else if r.height < 1.2 { 1 } else if r.height < 4.5 { 2 } else { 3 };
+        let can_repro = !bare && !matches!(plan, BodyPlan::Seedling | BodyPlan::Fern);
+        let show_flowers = can_repro && super::bloom_split::rival_blooms(r, w, *bloom_mode, stage);
+        let show_fruit = can_repro
+            && (*bloom_mode == super::bloom_split::BloomMode::On
+                || (*bloom_mode != super::bloom_split::BloomMode::Off && r.seeded_year == w.climate.year() && stage >= 2));
 
         // Respawn if body plan or skin changed (e.g., seedling -> tree).
         let need_spawn = match assets.shown.get(&r.id) {
@@ -457,15 +559,17 @@ fn sync_flora(
         };
 
         if need_spawn {
-            let (wood_mesh, unskinned_fol_mesh) = assets.frames[&(plan, variant)].clone();
+            let fm = assets.frames[&(plan, variant)].clone();
             let fol_mesh = if let Some(k) = kit {
                 let (card_mesh, _, _) = ensure_skin(&mut assets, k, plan, variant, &mut meshes, &mut materials, &mut images);
                 card_mesh
             } else {
-                unskinned_fol_mesh
+                fm.foliage_unskinned
             };
             let w_mat = wood_mat_for(&assets, plan, skin_key, lk);
             let f_mat = foliage_mat_for(&assets, r, skin_key, lk);
+            let fl_mat = assets.flower_mats[flower_idx(r.species, skin_key)].clone();
+            let fr_mat = assets.fruit_mats[fruit_idx(r.species, plan)].clone();
             let rot = Quat::from_euler(EulerRot::YXZ, yaw, lean_x, lean_z);
 
             let root = commands
@@ -483,7 +587,7 @@ fn sync_flora(
                 .id();
             let wood = commands
                 .spawn((
-                    Mesh3d(wood_mesh),
+                    Mesh3d(fm.wood),
                     MeshMaterial3d(w_mat),
                     Transform::from_scale(wood_scale),
                     FloraWood,
@@ -500,6 +604,26 @@ fn sync_flora(
                     ChildOf(root),
                 ))
                 .id();
+            let flowers = commands
+                .spawn((
+                    Mesh3d(fm.flowers),
+                    MeshMaterial3d(fl_mat),
+                    Transform::from_scale(fol_scale),
+                    if show_flowers { Visibility::Inherited } else { Visibility::Hidden },
+                    FloraFlowers,
+                    ChildOf(root),
+                ))
+                .id();
+            let fruit = commands
+                .spawn((
+                    Mesh3d(fm.fruit),
+                    MeshMaterial3d(fr_mat),
+                    Transform::from_scale(fol_scale),
+                    if show_fruit { Visibility::Inherited } else { Visibility::Hidden },
+                    FloraFruit,
+                    ChildOf(root),
+                ))
+                .id();
             let shadow = commands
                 .spawn((
                     Mesh3d(assets.shadow_mesh.clone()),
@@ -510,22 +634,28 @@ fn sync_flora(
                 .id();
             assets.shown.insert(
                 r.id,
-                ShownPlant { root, wood, foliage, shadow, plan, skin_key, look: lk },
+                ShownPlant { root, wood, foliage, flowers, fruit, shadow, plan, skin_key, look: lk },
             );
-        } else if let Some((root_e, wood_e, fol_e, shadow_e, prev_look)) = assets.shown.get(&r.id).map(|sp| (sp.root, sp.wood, sp.foliage, sp.shadow, sp.look)) {
+        } else if let Some((root_e, wood_e, fol_e, fl_e, fr_e, shadow_e, prev_look)) =
+            assets.shown.get(&r.id).map(|sp| (sp.root, sp.wood, sp.foliage, sp.flowers, sp.fruit, sp.shadow, sp.look))
+        {
             if let Ok(mut tf) = tf_q.get_mut(root_e) {
                 tf.translation = Vec3::new(r.x, ground, r.z);
             }
             if let Ok(mut tf) = tf_q.get_mut(wood_e) {
                 tf.scale = wood_scale;
             }
-            if let Ok(mut tf) = tf_q.get_mut(fol_e) {
-                tf.scale = fol_scale;
+            for e in [fol_e, fl_e, fr_e] {
+                if let Ok(mut tf) = tf_q.get_mut(e) {
+                    tf.scale = fol_scale;
+                }
             }
-            if let Ok(mut v) = vis_q.get_mut(fol_e) {
-                let want = if bare { Visibility::Hidden } else { Visibility::Inherited };
-                if *v != want {
-                    *v = want;
+            for (e, on_vis) in [(fol_e, !bare), (fl_e, show_flowers), (fr_e, show_fruit)] {
+                if let Ok(mut v) = vis_q.get_mut(e) {
+                    let want = if on_vis { Visibility::Inherited } else { Visibility::Hidden };
+                    if *v != want {
+                        *v = want;
+                    }
                 }
             }
             if let Ok(mut tf) = tf_q.get_mut(shadow_e) {
@@ -755,7 +885,18 @@ fn place_understory_3d(
             }
             let fidx = pool[rng.random_range(0..pool.len())];
             let flora = &FLORA[fidx];
-            let plan = if is_fern_binomial(flora.binomial) { BodyPlan::Fern } else { BodyPlan::Herb };
+            let plan = if let Some(info) = super::species_db::lookup(flora.binomial) {
+                match info.habit {
+                    super::species_db::GrowthHabit::Vining => BodyPlan::Vine,
+                    super::species_db::GrowthHabit::Air if !is_fern_binomial(flora.binomial) => BodyPlan::AirPlant,
+                    _ if is_fern_binomial(flora.binomial) => BodyPlan::Fern,
+                    _ => BodyPlan::Herb,
+                }
+            } else if is_fern_binomial(flora.binomial) {
+                BodyPlan::Fern
+            } else {
+                BodyPlan::Herb
+            };
             let variant = rng.random_range(0..VARIANTS);
             let height = rng.random_range(0.24..0.62);
             let rad = height * rng.random_range(0.85..1.25);
@@ -763,13 +904,13 @@ fn place_understory_3d(
             let yaw = rng.random_range(0.0..TAU);
             let phase = rng.random_range(0.0..TAU);
 
-            let (wood_mesh, unskinned_fol_mesh) = assets.frames[&(plan, variant)].clone();
+            let fm = assets.frames[&(plan, variant)].clone();
             let (fol_mesh, fol_mat) = if let Some(kit) = organs::kit(flora.binomial) {
                 let (cm, lm, _) = ensure_skin(&mut assets, kit, plan, variant, &mut meshes, &mut materials, &mut images);
                 (cm, lm)
             } else {
                 let h = rng.random_range(0..UNSKINNED_HUES);
-                (unskinned_fol_mesh, assets.unskinned_foliage[h][0].clone())
+                (fm.foliage_unskinned, assets.unskinned_foliage[h][0].clone())
             };
             let wood_mat = assets.wood_stem.clone();
             let root = commands
@@ -781,7 +922,7 @@ fn place_understory_3d(
                 ))
                 .id();
             commands.spawn((
-                Mesh3d(wood_mesh),
+                Mesh3d(fm.wood),
                 MeshMaterial3d(wood_mat),
                 Transform::from_scale(Vec3::new(rad, height, rad)),
                 ChildOf(root),
@@ -792,6 +933,15 @@ fn place_understory_3d(
                 Transform::from_scale(Vec3::new(rad, height, rad)),
                 ChildOf(root),
             ));
+            if !matches!(plan, BodyPlan::Fern) && rng.random::<f32>() < 0.38 {
+                let fl_mat = assets.flower_mats[flower_idx(fidx as u32, Some(flora.binomial))].clone();
+                commands.spawn((
+                    Mesh3d(fm.flowers),
+                    MeshMaterial3d(fl_mat),
+                    Transform::from_scale(Vec3::new(rad, height, rad)),
+                    ChildOf(root),
+                ));
+            }
         }
     }
 }

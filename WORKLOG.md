@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.44 (version 0.0.44): 3D flower & fruit part slots + Vine and AirPlant body plans
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.43`.
+- **Dedicated 3D flower & fruit parts (`src/game/flora_mesh.rs`, `src/game/flora_render.rs`)**: added `BloomAnchor`, `build_flowers`, and `build_fruit` generating 3D 5-petal cupped blossoms and plump hanging fruit/pod clusters anchored to each `BodyPlan`'s real branch tips, crownshafts, and flower spikes (oblate-calibrated in normalized space so tall tree height scaling keeps fruit plump). Wired `FloraFlowers` and `FloraFruit` child entities on every neighbour and flowering understory plant, responding live to seasonal flowering/seeding and Gaea's `Blooms: Auto / On / Off` switch, working cleanly unskinned now and ready for future flower/fruit textures.
+- **New 3D body plans (`src/game/flora_mesh.rs`, `src/game/flora_render.rs`)**: added `BodyPlan::Vine` (helical climbing stem + outward 3D cupped leaf sprays) and `BodyPlan::AirPlant` (epiphytic pseudobulb/rosette with dangling aerial roots, arching strap leaves, and arching orchid/bromeliad flower spike), routed automatically from `species_db::GrowthHabit`.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.44` and added the `0.0.44` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 185 passed, 0 failed, 1 ignored (all 9 `BodyPlan`s × 4 variants verified across wood, unskinned foliage, card foliage, flowers, and fruit).
+- Smoke: rainforest `--shots` (`exit=0`), woodland `--shots` (`exit=0`), and `--saves` twice (save + Continue, `exit=0` each). Visually inspected `rf18_blooms_on.png` and `rf6_wet_season_plot.png`.
+
 ## 2026-12-12 [Gemini], branch 0.0.43 (version 0.0.43): 3D multi-part botanical framework + optional organ-skin wrapping for all non-player plants
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched cleanly from `origin/0.0.42` (adhering to Franz's Master roadmap graphics timeline).
 - **Standalone 3D botanical frameworks (`src/game/flora_mesh.rs`)**: built 7 multi-part `BodyPlan` skeletons (`Seedling`, `BroadleafTree`, `Conifer`, `Palm`, `Shrub`, `Herb`, `Fern`, 4 structural variants each) with grounded 5-lobe 3D root flares, tapered branching trunks/boughs/petioles, and 3D cupped leaf/frond sprays using the hero plant's baked hemisphere/sun/AO shading (`bake_shade`). Works completely **unskinned** with sculpted 3D leaf blades (`build_unskinned`) and also generates matching UV-mapped `foliage_card` meshes (`build_card_foliage`) on the exact same skeleton.

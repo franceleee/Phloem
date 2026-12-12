@@ -25,10 +25,14 @@ pub enum BodyPlan {
     Shrub,
     Herb,
     Fern,
+    /// Twining helical vine / liana climbing stem with outward 3D leaf sprays.
+    Vine,
+    /// Epiphytic air plant (orchid / bromeliad rosette) with aerial roots and flower spike.
+    AirPlant,
 }
 
 impl BodyPlan {
-    pub const ALL: [BodyPlan; 7] = [
+    pub const ALL: [BodyPlan; 9] = [
         BodyPlan::Seedling,
         BodyPlan::BroadleafTree,
         BodyPlan::Conifer,
@@ -36,6 +40,8 @@ impl BodyPlan {
         BodyPlan::Shrub,
         BodyPlan::Herb,
         BodyPlan::Fern,
+        BodyPlan::Vine,
+        BodyPlan::AirPlant,
     ];
 }
 
@@ -70,6 +76,14 @@ struct LeafAnchor {
     narrow: bool,
 }
 
+/// One flower/fruit inflorescence anchor on a 3D skeleton (branch tip, crownshaft, or spike).
+#[derive(Clone, Copy)]
+struct BloomAnchor {
+    pos: Vec3,
+    dir: Vec3,
+    size: f32,
+}
+
 /// Raw vertex buffers for one 3D part mesh.
 #[derive(Default)]
 struct Buf {
@@ -81,8 +95,12 @@ struct Buf {
 
 impl Buf {
     fn finish(self) -> Mesh {
+        let mut uv = self.uv;
         let mut m = build_mesh(self.pos, self.norm, self.col);
-        m.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uv);
+        if uv.is_empty() {
+            uv.resize(m.count_vertices(), [0.0, 0.0]);
+        }
+        m.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
         m
     }
 }
@@ -162,12 +180,13 @@ fn add_tube(b: &mut Buf, a: Vec3, c: Vec3, ra: f32, rc: f32, sides: usize, ao_a:
     }
 }
 
-/// Build the wood/stem mesh AND collect all leaf/frond anchor points for a `(BodyPlan, variant)`.
+/// Build the wood/stem mesh AND collect all leaf/frond and bloom/fruit anchor points for a `(BodyPlan, variant)`.
 /// Everything lives in normalized plant space: `y = 0` is ground, `y = 1` is crown top,
 /// and horizontal radius is roughly `0.5..0.95` (scaled to `crown_r` and `height` per instance).
-fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>) {
+fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>, Vec<BloomAnchor>) {
     let mut wood = Buf::default();
     let mut leaves = Vec::new();
+    let mut blooms = Vec::new();
     let seed = (plan as u32 + 1) * 97 + variant as u32 * 31;
     let rnd = |salt: u32| hash01(seed, salt);
 
@@ -231,6 +250,11 @@ fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>) {
                     let ty = (end_y + 0.10 + 0.09 * rnd(60 + (b * 4 + tw) as u32)).min(0.95);
                     let twig_end = Vec3::new(bough_end.x + tang.cos() * tlen, ty, bough_end.z + tang.sin() * tlen);
                     add_tube(&mut wood, bough_end, twig_end, rb * 0.48, rb * 0.24, 3, 0.90, 0.96, 0.0, 1.0);
+                    blooms.push(BloomAnchor {
+                        pos: twig_end + Vec3::Y * 0.04,
+                        dir: Vec3::new(tang.cos(), 0.55, tang.sin()).normalize(),
+                        size: 0.11 + 0.04 * rnd(65 + (b * 4 + tw) as u32),
+                    });
 
                     // Lush 3D bouquet of 6 cupped leaves around each twig tip + mid-twig fullness.
                     let leaves_here = 6usize;
@@ -283,6 +307,9 @@ fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>) {
                     let end = Vec3::new(ang.cos() * reach * 0.75, y - reach * 0.14, ang.sin() * reach * 0.75);
                     add_tube(&mut wood, start, end, 0.032 * (1.0 - frac * 0.5), 0.012, 3, 0.78 + 0.16 * frac, 0.86 + 0.12 * frac, 0.0, 1.0);
                     let dir = Vec3::new(ang.cos(), -0.14 + 0.28 * frac, ang.sin()).normalize();
+                    if tier >= 2 && br % 2 == 0 {
+                        blooms.push(BloomAnchor { pos: end, dir: Vec3::new(ang.cos(), -0.25, ang.sin()).normalize(), size: 0.08 });
+                    }
                     leaves.push(LeafAnchor {
                         base: start.lerp(end, 0.35),
                         dir,
@@ -317,6 +344,16 @@ fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>) {
             // Two phyllotactic whorls of arching 3D palm fronds.
             let fronds = 11usize;
             let yaw0 = rnd(5) * TAU;
+            // Hanging inflorescence / fruit bunches just beneath the palm crownshaft.
+            for k in 0..3 {
+                let a = yaw0 + k as f32 * TAU / 3.0 + 0.4;
+                let dir = Vec3::new(a.cos(), -0.45, a.sin()).normalize();
+                blooms.push(BloomAnchor {
+                    pos: prev + Vec3::new(a.cos() * 0.09, -0.05, a.sin() * 0.09),
+                    dir,
+                    size: 0.12,
+                });
+            }
             for f in 0..fronds {
                 let ang = yaw0 + f as f32 * 2.39996; // golden angle
                 let upper = f < 5;
@@ -347,6 +384,11 @@ fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>) {
                 let end = Vec3::new(ang.cos() * reach, top_y, ang.sin() * reach);
                 add_tube(&mut wood, Vec3::new(0.0, 0.05, 0.0), mid, 0.046, 0.032, 4, 0.76, 0.88, 0.0, 1.0);
                 add_tube(&mut wood, mid, end, 0.032, 0.018, 3, 0.88, 0.94, 1.0, 2.0);
+                blooms.push(BloomAnchor {
+                    pos: end + Vec3::Y * 0.04,
+                    dir: Vec3::new(ang.cos(), 0.65, ang.sin()).normalize(),
+                    size: 0.12 + 0.03 * rnd(35 + s as u32),
+                });
                 for lf in 0..4 {
                     let la = ang + (lf as f32 - 1.5) * 0.85 + (rnd(40 + (s * 4 + lf) as u32) - 0.5) * 0.3;
                     let pitch = 0.12 + 0.36 * (lf as f32 / 3.0);
@@ -389,6 +431,10 @@ fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>) {
                     narrow: false,
                 });
             }
+            // Central upright flower stalk (spathe / inflorescence) rising from the basal corm.
+            let stalk_top = Vec3::new((rnd(71) - 0.5) * 0.08, 0.78 + 0.12 * rnd(72), (rnd(73) - 0.5) * 0.08);
+            add_tube(&mut wood, Vec3::new(0.0, 0.04, 0.0), stalk_top * 0.85, 0.018, 0.012, 3, 0.78, 0.94, 0.0, 1.0);
+            blooms.push(BloomAnchor { pos: stalk_top, dir: Vec3::Y, size: 0.14 });
         }
 
         BodyPlan::Fern => {
@@ -414,9 +460,98 @@ fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>) {
                 });
             }
         }
+
+        BodyPlan::Vine => {
+            // Twining helical climbing stem rising from a slender root anchor with outward 3D leaves.
+            add_root_flare(&mut wood, Vec3::ZERO, 0.042, 0.08, 0.04, 0.03);
+            let segs = 9usize;
+            let turns = 1.6 + 0.5 * rnd(1);
+            let helix_r = 0.14 + 0.06 * rnd(2);
+            let yaw0 = rnd(3) * TAU;
+            let mut prev = Vec3::new(yaw0.cos() * helix_r * 0.4, 0.04, yaw0.sin() * helix_r * 0.4);
+            for s in 1..=segs {
+                let t = s as f32 / segs as f32;
+                let ang = yaw0 + t * turns * TAU;
+                let r = helix_r * (0.55 + 0.55 * t);
+                let next = Vec3::new(ang.cos() * r, 0.04 + 0.90 * t, ang.sin() * r);
+                let ra = 0.036 * (1.0 - (s - 1) as f32 / segs as f32 * 0.45);
+                let rc = 0.036 * (1.0 - t * 0.50);
+                add_tube(&mut wood, prev, next, ra, rc, 4, 0.78 + 0.16 * t, 0.82 + 0.16 * t, (s - 1) as f32, s as f32);
+                if s >= 2 {
+                    let out = Vec3::new(ang.cos(), 0.25 + 0.25 * rnd(20 + s as u32), ang.sin()).normalize();
+                    let pet_tip = next + out * 0.08;
+                    add_tube(&mut wood, next, pet_tip, 0.012, 0.008, 3, 0.85, 0.94, 0.0, 0.5);
+                    leaves.push(LeafAnchor {
+                        base: pet_tip,
+                        dir: out,
+                        normal: Vec3::Y,
+                        len: 0.36 + 0.12 * rnd(30 + s as u32),
+                        droop: 0.28,
+                        crown_ao: 0.72 + 0.26 * t,
+                        flip: s % 2 == 1,
+                        narrow: false,
+                    });
+                    if s >= 5 && s % 2 == 1 {
+                        blooms.push(BloomAnchor {
+                            pos: next + out * 0.12 + Vec3::Y * 0.03,
+                            dir: out,
+                            size: 0.12,
+                        });
+                    }
+                }
+                prev = next;
+            }
+        }
+
+        BodyPlan::AirPlant => {
+            // Epiphytic pseudobulb / tank rosette with dangling aerial roots, arching strap leaves,
+            // and an arching orchid / bromeliad flower spike.
+            add_root_flare(&mut wood, Vec3::ZERO, 0.065, 0.07, 0.05, 0.02);
+            // 4 fine aerial root tendrils hanging gently below the crown.
+            let yaw0 = rnd(1) * TAU;
+            for r_idx in 0..4 {
+                let a = yaw0 + r_idx as f32 * TAU / 4.0 + 0.3;
+                let start = Vec3::new(a.cos() * 0.05, 0.03, a.sin() * 0.05);
+                let end = Vec3::new(a.cos() * 0.14, -0.12 - 0.06 * rnd(10 + r_idx as u32), a.sin() * 0.14);
+                add_tube(&mut wood, start, end, 0.010, 0.005, 3, 0.72, 0.60, 0.0, 0.5);
+            }
+            let straps = 8usize;
+            for i in 0..straps {
+                let ang = yaw0 + i as f32 * 2.39996;
+                let inner = i < 3;
+                let pitch = if inner { 0.62 + 0.20 * rnd(20 + i as u32) } else { 0.20 + 0.18 * rnd(30 + i as u32) };
+                let dir = Vec3::new(ang.cos(), pitch, ang.sin()).normalize();
+                leaves.push(LeafAnchor {
+                    base: Vec3::new(ang.cos() * 0.04, 0.06, ang.sin() * 0.04),
+                    dir,
+                    normal: Vec3::Y,
+                    len: if inner { 0.56 + 0.10 * rnd(40 + i as u32) } else { 0.68 + 0.12 * rnd(50 + i as u32) },
+                    droop: if inner { 0.32 } else { 0.48 },
+                    crown_ao: if inner { 0.95 } else { 0.78 },
+                    flip: i % 2 == 1,
+                    narrow: true,
+                });
+            }
+            // Arching flower spike with 3 sequential blossoms.
+            let sa = yaw0 + 0.8;
+            let p0 = Vec3::new(0.0, 0.08, 0.0);
+            let p1 = Vec3::new(sa.cos() * 0.14, 0.56, sa.sin() * 0.14);
+            let p2 = Vec3::new(sa.cos() * 0.34, 0.82, sa.sin() * 0.34);
+            add_tube(&mut wood, p0, p1, 0.016, 0.012, 3, 0.82, 0.92, 0.0, 1.0);
+            add_tube(&mut wood, p1, p2, 0.012, 0.008, 3, 0.92, 0.96, 1.0, 2.0);
+            for k in 0..3 {
+                let t = 0.35 + k as f32 * 0.32;
+                let bp = p1.lerp(p2, t);
+                blooms.push(BloomAnchor {
+                    pos: bp + Vec3::Y * 0.03,
+                    dir: Vec3::new(sa.cos(), 0.45, sa.sin()).normalize(),
+                    size: 0.13 - k as f32 * 0.015,
+                });
+            }
+        }
     }
 
-    (wood.finish(), leaves)
+    (wood.finish(), leaves, blooms)
 }
 
 /// Add one 3D cupped leaf card UV-mapped to an `OrganCard`'s alpha-cutout leaf texture
@@ -513,9 +648,61 @@ fn add_unskinned_leaf(b: &mut Buf, a: &LeafAnchor) {
     }
 }
 
+/// Add one sculpted 5-petal cupped 3D botanical blossom at a `BloomAnchor` (works unskinned or textured).
+fn add_blossom(b: &mut Buf, a: &BloomAnchor) {
+    let up = a.dir.normalize_or(Vec3::Y);
+    let side = if up.y.abs() < 0.92 { up.cross(Vec3::Y).normalize() } else { up.cross(Vec3::X).normalize() };
+    let fwd = side.cross(up);
+    let r = a.size;
+    // 5 cupped petals arranged around the blossom center.
+    for k in 0..5 {
+        let ang = k as f32 / 5.0 * TAU;
+        let out = side * ang.cos() + fwd * ang.sin();
+        let perp = side * (-ang.sin()) + fwd * ang.cos();
+        let base = a.pos + out * (r * 0.14);
+        let mid_l = a.pos + out * (r * 0.62) - perp * (r * 0.38) + up * (r * 0.08);
+        let mid_r = a.pos + out * (r * 0.62) + perp * (r * 0.38) + up * (r * 0.08);
+        let tip = a.pos + out * (r * 1.05) + up * (r * 0.06);
+        let nrm = (mid_r - base).cross(tip - base).normalize_or(up);
+        let nrm = if nrm.dot(up) < 0.0 { -nrm } else { nrm };
+        let c_base = bake_shade(nrm, 0.82);
+        let c_tip = bake_shade(nrm, 1.05);
+        tri(&mut b.pos, &mut b.norm, &mut b.col, base, mid_l, tip, c_base, c_tip, c_tip);
+        tri(&mut b.pos, &mut b.norm, &mut b.col, base, tip, mid_r, c_base, c_tip, c_tip);
+        b.uv.extend([[0.5, 0.0], [0.0, 0.55], [0.5, 1.0], [0.5, 0.0], [0.5, 1.0], [1.0, 0.55]]);
+    }
+}
+
+/// Add a hanging cluster of 3 faceted 3D fruits / seed pods beneath a `BloomAnchor`.
+/// Slightly oblate in normalized space so tall tree height scaling keeps fruits plump and round.
+fn add_fruit_cluster(b: &mut Buf, a: &BloomAnchor) {
+    let r = a.size * 0.52;
+    let ry = r * 0.36;
+    for k in 0..3 {
+        let ang = k as f32 * TAU / 3.0 + 0.5;
+        let center = a.pos + Vec3::new(ang.cos() * r * 0.85, -ry * (1.2 + 0.5 * (k as f32)), ang.sin() * r * 0.85);
+        let top = center + Vec3::Y * ry;
+        let bot = center - Vec3::Y * (ry * 1.15);
+        let ring = |i: usize| {
+            let ea = i as f32 / 5.0 * TAU;
+            center + Vec3::new(ea.cos() * r * 0.72, 0.0, ea.sin() * r * 0.72)
+        };
+        for i in 0..5 {
+            let (p0, p1) = (ring(i), ring(i + 1));
+            let nt = (p0 - top).cross(p1 - top).normalize_or(Vec3::Y);
+            let nb = (p1 - bot).cross(p0 - bot).normalize_or(-Vec3::Y);
+            let ct = bake_shade(nt, 0.98);
+            let cb = bake_shade(nb, 0.72);
+            tri(&mut b.pos, &mut b.norm, &mut b.col, top, p0, p1, ct, ct, ct);
+            tri(&mut b.pos, &mut b.norm, &mut b.col, bot, p1, p0, cb, cb, cb);
+            b.uv.extend([[0.5, 1.0], [0.0, 0.5], [1.0, 0.5], [0.5, 0.0], [1.0, 0.5], [0.0, 0.5]]);
+        }
+    }
+}
+
 /// Build the standalone (unskinned) 3D framework for `(plan, variant)`: `(wood_mesh, unskinned_foliage_mesh)`.
 pub fn build_unskinned(plan: BodyPlan, variant: usize) -> (Mesh, Mesh) {
-    let (wood, anchors) = build_skeleton(plan, variant);
+    let (wood, anchors, _) = build_skeleton(plan, variant);
     let mut fol = Buf::default();
     for a in &anchors {
         add_unskinned_leaf(&mut fol, a);
@@ -526,7 +713,7 @@ pub fn build_unskinned(plan: BodyPlan, variant: usize) -> (Mesh, Mesh) {
 /// Build the organ-wrapped 3D foliage mesh for `(plan, variant)` matching a specific `OrganCard`'s
 /// exact UV layout and aspect ratio, positioned on the exact same 3D skeleton as `build_unskinned`.
 pub fn build_card_foliage(plan: BodyPlan, variant: usize, wrap: LeafWrap) -> Mesh {
-    let (_, anchors) = build_skeleton(plan, variant);
+    let (_, anchors, _) = build_skeleton(plan, variant);
     let mut fol = Buf::default();
     for a in &anchors {
         add_card_leaf(&mut fol, a, wrap);
@@ -534,16 +721,36 @@ pub fn build_card_foliage(plan: BodyPlan, variant: usize, wrap: LeafWrap) -> Mes
     fol.finish()
 }
 
+/// Build the 3D blossom clusters anchored to `(plan, variant)`'s real branch tips / inflorescences.
+pub fn build_flowers(plan: BodyPlan, variant: usize) -> Mesh {
+    let (_, _, blooms) = build_skeleton(plan, variant);
+    let mut buf = Buf::default();
+    for a in &blooms {
+        add_blossom(&mut buf, a);
+    }
+    buf.finish()
+}
+
+/// Build the 3D hanging fruit / seed-pod clusters anchored beneath `(plan, variant)`'s bloom sites.
+pub fn build_fruit(plan: BodyPlan, variant: usize) -> Mesh {
+    let (_, _, blooms) = build_skeleton(plan, variant);
+    let mut buf = Buf::default();
+    for a in &blooms {
+        add_fruit_cluster(&mut buf, a);
+    }
+    buf.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
 
-    fn assert_valid(m: &Mesh, label: &str) {
+    fn assert_valid(m: &Mesh, label: &str, min_verts: usize) {
         let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
             panic!("{label}: missing positions");
         };
-        assert!(pos.len() >= 18, "{label}: too few vertices ({})", pos.len());
+        assert!(pos.len() >= min_verts, "{label}: too few vertices ({})", pos.len());
         assert!(pos.iter().all(|p| p.iter().all(|v| v.is_finite())), "{label}: non-finite vertex");
         let Some(VertexAttributeValues::Float32x2(uv)) = m.attribute(Mesh::ATTRIBUTE_UV_0) else {
             panic!("{label}: missing UVs");
@@ -556,10 +763,15 @@ mod tests {
         for plan in BodyPlan::ALL {
             for v in 0..VARIANTS {
                 let (wood, fol_raw) = build_unskinned(plan, v);
-                assert_valid(&wood, &format!("{plan:?}[{v}] wood"));
-                assert_valid(&fol_raw, &format!("{plan:?}[{v}] unskinned foliage"));
+                assert_valid(&wood, &format!("{plan:?}[{v}] wood"), 18);
+                assert_valid(&fol_raw, &format!("{plan:?}[{v}] unskinned foliage"), 18);
                 let fol_card = build_card_foliage(plan, v, LeafWrap::default());
-                assert_valid(&fol_card, &format!("{plan:?}[{v}] card foliage"));
+                assert_valid(&fol_card, &format!("{plan:?}[{v}] card foliage"), 18);
+                let fl = build_flowers(plan, v);
+                let fr = build_fruit(plan, v);
+                let min_bf = if matches!(plan, BodyPlan::Seedling | BodyPlan::Fern) { 0 } else { 15 };
+                assert_valid(&fl, &format!("{plan:?}[{v}] flowers"), min_bf);
+                assert_valid(&fr, &format!("{plan:?}[{v}] fruit"), min_bf);
             }
         }
     }
