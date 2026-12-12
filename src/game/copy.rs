@@ -18,6 +18,25 @@ impl Plugin for CopyPlugin {
     }
 }
 
+/// Ctrl+V into a text box: the clipboard's text, first line only, control characters dropped,
+/// up to `max` characters in all. Returns false if the clipboard held no text.
+pub fn paste_into(name: &mut String, max: usize, clipboard: &mut Clipboard) -> bool {
+    let mut read = clipboard.fetch_text();
+    let Some(Ok(text)) = read.poll_result() else { return false };
+    for ch in text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()) {
+        if name.chars().count() >= max {
+            break;
+        }
+        name.push(ch);
+    }
+    true
+}
+
+/// Whether a key press is Ctrl plus this letter.
+pub fn ctrl_letter(key: &bevy::input::keyboard::Key, ctrl: bool, letter: char) -> bool {
+    ctrl && matches!(key, bevy::input::keyboard::Key::Character(s) if s.eq_ignore_ascii_case(&letter.to_string()))
+}
+
 /// Text that right-click copies even though it is not a Panel (seed cards, the hover box).
 #[derive(Component)]
 pub struct Copyable;

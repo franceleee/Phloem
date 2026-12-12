@@ -51,7 +51,7 @@ fn open_by_keys(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut ui: ResM
 
 /// While the box is open: typed text goes into the name, Enter saves, Esc cancels, and every
 /// other key is hidden from the rest of the game.
-fn typing(mut keys: ResMut<ButtonInput<KeyCode>>, mut input: MessageReader<KeyboardInput>, mut ui: ResMut<SaveAsUi>, mut out: MessageWriter<Pressed>, phase: Res<Phase>) {
+fn typing(mut keys: ResMut<ButtonInput<KeyCode>>, mut input: MessageReader<KeyboardInput>, mut ui: ResMut<SaveAsUi>, mut out: MessageWriter<Pressed>, phase: Res<Phase>, mut clipboard: ResMut<bevy::clipboard::Clipboard>) {
     if !ui.open {
         input.clear();
         return;
@@ -75,6 +75,13 @@ fn typing(mut keys: ResMut<ButtonInput<KeyCode>>, mut input: MessageReader<Keybo
             }
             Key::Escape => {
                 out.write(Pressed(Action::CancelSaveAs));
+            }
+            // Ctrl+V pastes, Ctrl+C copies the name.
+            key if super::copy::ctrl_letter(key, ctrl, 'v') => {
+                super::copy::paste_into(&mut ui.name, NAME_MAX, &mut clipboard);
+            }
+            key if super::copy::ctrl_letter(key, ctrl, 'c') => {
+                let _ = clipboard.set_text(ui.name.clone());
             }
             _ if ctrl => {} // the Ctrl+Shift+S that opened the box, and other shortcuts
             _ => {

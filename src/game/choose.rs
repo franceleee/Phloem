@@ -392,11 +392,13 @@ fn card_looks(st: Res<ChooseState>, mut q: Query<(&SeedCard, &RelativeCursorPosi
     }
 }
 
-fn type_name(time: Res<Time>, phase: Res<Phase>, mut keys: MessageReader<KeyboardInput>, mut st: ResMut<ChooseState>, mut text: Query<&mut Text, With<NameText>>, mut out: MessageWriter<Pressed>) {
+#[allow(clippy::too_many_arguments)]
+fn type_name(time: Res<Time>, phase: Res<Phase>, mut keys: MessageReader<KeyboardInput>, held: Res<ButtonInput<KeyCode>>, mut clipboard: ResMut<bevy::clipboard::Clipboard>, mut st: ResMut<ChooseState>, mut text: Query<&mut Text, With<NameText>>, mut out: MessageWriter<Pressed>) {
     if *phase != Phase::Choosing {
         keys.clear();
         return;
     }
+    let ctrl = held.pressed(KeyCode::ControlLeft) || held.pressed(KeyCode::ControlRight);
     for k in keys.read() {
         if k.state != ButtonState::Pressed {
             continue;
@@ -408,6 +410,14 @@ fn type_name(time: Res<Time>, phase: Res<Phase>, mut keys: MessageReader<Keyboar
             Key::Enter => {
                 out.write(Pressed(Action::Plant));
             }
+            // Ctrl+V pastes, Ctrl+C copies the name; other Ctrl keys type nothing.
+            key if super::copy::ctrl_letter(key, ctrl, 'v') => {
+                super::copy::paste_into(&mut st.name, NAME_MAX, &mut clipboard);
+            }
+            key if super::copy::ctrl_letter(key, ctrl, 'c') => {
+                let _ = clipboard.set_text(st.name.clone());
+            }
+            _ if ctrl => {}
             _ => {
                 if let Some(t) = &k.text {
                     for ch in t.chars().filter(|c| !c.is_control()) {
