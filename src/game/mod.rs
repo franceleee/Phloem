@@ -23,6 +23,7 @@ mod saves;
 mod scene;
 mod settings;
 mod smoke;
+pub mod species_db;
 mod textures;
 mod ui;
 mod widgets;

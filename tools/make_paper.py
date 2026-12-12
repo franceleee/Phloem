@@ -216,10 +216,198 @@ def cut(im, box):
     return rgba.crop(bb) if bb else rgba
 
 
+def add_cardboard_edge(im, px=3):
+    """Add a 2-3 px die-cut kraft/cream cardboard rim around the cut-out with a subtle
+    top-left bevel highlight and bottom-right shadow edge."""
+    w, h = im.size
+    canvas = Image.new("RGBA", (w + px * 2, h + px), (0, 0, 0, 0))
+    canvas.paste(im, (px, px))
+    arr = np.asarray(canvas, dtype=np.float32)
+    alpha = arr[..., 3]
+    # Softened mask for smooth directional bevel normals on the cut edge.
+    outer_img = canvas.getchannel("A").filter(ImageFilter.MaxFilter(px * 2 + 1))
+    outer = np.asarray(outer_img, dtype=np.float32)
+    blur = np.asarray(outer_img.filter(ImageFilter.GaussianBlur(1.5)), dtype=np.float32)
+    gy, gx = np.gradient(blur)
+    # Top-left sun direction (-0.7, -0.7): positive dot = lit edge, negative = shadow edge.
+    bevel = np.clip((-gx - gy) / 40.0, -1.0, 1.0)
+    base_rgb = np.array([212.0, 198.0, 170.0], dtype=np.float32)
+    lit_rgb = np.array([235.0, 226.0, 204.0], dtype=np.float32)
+    shd_rgb = np.array([170.0, 152.0, 124.0], dtype=np.float32)
+    t = bevel[..., None]
+    edge_rgb = np.where(t >= 0, base_rgb + t * (lit_rgb - base_rgb), base_rgb + (-t) * (shd_rgb - base_rgb))
+    # Blend the printed plant over the cardboard backing so the 1px transition reads as a crisp cut.
+    plant_a = np.clip(alpha / 255.0, 0.0, 1.0)[..., None]
+    out_rgb = edge_rgb * (1.0 - plant_a) + arr[..., :3] * plant_a
+    out_a = np.maximum(alpha, outer)
+    out = np.dstack([np.clip(out_rgb, 0, 255), np.clip(out_a, 0, 255)]).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+def out_box(c0, r0, c1, r1, cell=CELL):
+    return (c0 / cell - 0.5, 1.0 - r1 / cell, c1 / cell - 0.5, 1.0 - r0 / cell)
+
+
+def clamp_box(c0, r0, c1, r1, bounds):
+    bc0, br0, bc1, br1 = bounds
+    return (max(bc0, int(c0)), max(br0, int(r0)), min(bc1, int(c1)), min(br1, int(r1)))
+
+
+def find_split_cols(mask, c0, c1, r0, r1, n):
+    """Find n-1 column split points near equal thirds/halves, nudged toward local mass valleys."""
+    w = c1 - c0
+    if w < 24 or n <= 1:
+        return []
+    col_mass = mask[r0:r1, c0:c1].sum(axis=0).astype(np.float32)
+    splits = []
+    for k in range(1, n):
+        target = int(w * k / n)
+        lo = max(4, target - max(4, w // 10))
+        hi = min(w - 4, target + max(4, w // 10))
+        if hi <= lo:
+            splits.append(c0 + target)
+        else:
+            best = lo + int(np.argmin(col_mass[lo:hi]))
+            splits.append(c0 + best)
+    return splits
+
+
+def plan_blocks(alpha, form, stage):
+    """Analyse the cut-out's silhouette in a 512x512 cell and return a shape-guided list of
+    modular blocks: (rect(x0,y0,x1,y1), pivot(px,py), z_layer, role(0=base,1=canopy), order)."""
+    mask = alpha >= 128
+    ys, xs = np.where(mask)
+    if len(xs) == 0:
+        return [((-0.5, 0.0, 0.5, 1.0), (0.0, 0.0), 0.0, 0, 0)]
+    c0, c1 = int(xs.min()), int(xs.max()) + 1
+    r0, r1 = int(ys.min()), int(ys.max()) + 1
+    bounds = (c0, r0, c1, r1)
+    w, h = c1 - c0, r1 - r0
+    cx = (c0 + c1) * 0.5 / CELL - 0.5
+    y_bot = 1.0 - r1 / CELL
+    pad = 8  # slight seam overlap so swaying blocks never reveal hairline gaps
+
+    blocks = []
+    if form in ("herb", "understory"):
+        # Broad-leaved herbs (e.g. Alocasia): 1-2 blocks as seedlings, 2-3 petiole/leaf blocks later.
+        n = 1 if (stage == 0 and w < h * 0.65) else (3 if w > h * 0.72 and stage >= 2 else 2)
+        splits = find_split_cols(mask, c0, c1, r0, r1, n)
+        edges = [c0] + splits + [c1]
+        z_layers = [0.0, -0.025, 0.03]
+        for i in range(len(edges) - 1):
+            bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, r1, bounds)
+            if bc1 - bc0 < 4 or br1 - br0 < 4:
+                continue
+            rect = out_box(bc0, br0, bc1, br1)
+            # Petioles bend from near the shared root/base centre.
+            piv = (cx, y_bot + 0.03)
+            blocks.append((rect, piv, z_layers[i % len(z_layers)], 0 if i == 0 else 1, i))
+    elif form == "palm":
+        # Trunk block + 2-3 frond-fan blocks pivoted at the crownshaft neck.
+        row_w = []
+        for r in range(r0, r1):
+            row_xs = np.where(mask[r, c0:c1])[0]
+            row_w.append(int(row_xs.max() - row_xs.min()) if len(row_xs) else 0)
+        row_w = np.array(row_w, dtype=np.float32)
+        trunk_r = r0 + int(h * 0.42)
+        if h > 40 and len(row_w) > 10:
+            bot_w = max(8.0, float(np.median(row_w[int(len(row_w) * 0.65) :])))
+            wide = np.where(row_w[: int(len(row_w) * 0.7)] > bot_w * 1.75)[0]
+            if len(wide):
+                trunk_r = r0 + int(wide.max()) + 4
+        trunk_r = max(r0 + 8, min(r1 - 8, trunk_r))
+        # Trunk
+        tbox = clamp_box(c0, trunk_r - pad, c1, r1, bounds)
+        blocks.append((out_box(*tbox), (cx, y_bot), 0.0, 0, 0))
+        # Fronds
+        n_fronds = 2 if stage == 0 else 3
+        splits = find_split_cols(mask, c0, c1, r0, trunk_r, n_fronds)
+        edges = [c0] + splits + [c1]
+        y_neck = 1.0 - trunk_r / CELL
+        z_layers = [-0.03, 0.04, -0.01]
+        for i in range(len(edges) - 1):
+            fc0, fr0, fc1, fr1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, trunk_r + pad, bounds)
+            if fc1 - fc0 < 4 or fr1 - fr0 < 4:
+                continue
+            blocks.append((out_box(fc0, fr0, fc1, fr1), (cx, y_neck), z_layers[i % len(z_layers)], 1, i + 1))
+    else:
+        # Trees & shrubs: stage 0 = 1-2 leaf blocks; stage 1 = stem + 2 twig blocks;
+        # stage 2 = trunk + 3 branch blocks; stage 3 = trunk + 4 layered canopy blocks.
+        if stage == 0:
+            n = 2 if w > h * 0.7 else 1
+            splits = find_split_cols(mask, c0, c1, r0, r1, n)
+            edges = [c0] + splits + [c1]
+            for i in range(len(edges) - 1):
+                bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, r1, bounds)
+                blocks.append((out_box(bc0, br0, bc1, br1), (cx, y_bot), 0.015 * i, i, i))
+        else:
+            trunk_r = r0 + int(h * (0.58 if stage == 1 else 0.54))
+            tbox = clamp_box(c0, trunk_r - pad, c1, r1, bounds)
+            blocks.append((out_box(*tbox), (cx, y_bot), 0.0, 0, 0))
+            y_fork = 1.0 - trunk_r / CELL
+            if stage == 1:
+                splits = find_split_cols(mask, c0, c1, r0, trunk_r, 2)
+                edges = [c0] + splits + [c1]
+                for i in range(len(edges) - 1):
+                    bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, r0, edges[i + 1] + pad, trunk_r + pad, bounds)
+                    blocks.append((out_box(bc0, br0, bc1, br1), (cx, y_fork), -0.02 if i == 0 else 0.03, 1, i + 1))
+            elif stage == 2:
+                mid_r = r0 + int((trunk_r - r0) * 0.45)
+                splits = find_split_cols(mask, c0, c1, mid_r, trunk_r, 2)
+                edges = [c0] + splits + [c1]
+                for i in range(len(edges) - 1):
+                    bc0, br0, bc1, br1 = clamp_box(edges[i] - pad, mid_r - pad, edges[i + 1] + pad, trunk_r + pad, bounds)
+                    blocks.append((out_box(bc0, br0, bc1, br1), (cx, y_fork), -0.025 if i == 0 else 0.025, 1, i + 1))
+                top_box = clamp_box(c0, r0, c1, mid_r + pad, bounds)
+                blocks.append((out_box(*top_box), (cx, 1.0 - mid_r / CELL), 0.04, 1, 3))
+            else:
+                # Mature: lower-left, lower-right, upper-left, upper-right canopy sections.
+                mid_r = r0 + int((trunk_r - r0) * 0.5)
+                z_grid = [(-0.04, 0.035), (-0.015, 0.055)]
+                order = 1
+                for row_i, (ra, rb) in enumerate([(mid_r - pad, trunk_r + pad), (r0, mid_r + pad)]):
+                    splits = find_split_cols(mask, c0, c1, max(r0, ra), min(r1, rb), 2)
+                    edges = [c0] + splits + [c1]
+                    py = y_fork if row_i == 0 else (1.0 - mid_r / CELL)
+                    for col_i in range(len(edges) - 1):
+                        bc0, br0, bc1, br1 = clamp_box(edges[col_i] - pad, ra, edges[col_i + 1] + pad, rb, bounds)
+                        if bc1 - bc0 < 4 or br1 - br0 < 4:
+                            continue
+                        rect = out_box(bc0, br0, bc1, br1)
+                        px = (rect[0] + rect[2]) * 0.35 + cx * 0.65
+                        blocks.append((rect, (px, py), z_grid[row_i][col_i % 2], 1, order))
+                        order += 1
+
+    if not blocks:
+        blocks = [(out_box(c0, r0, c1, r1), (cx, y_bot), 0.0, 0, 0)]
+    return blocks
+
+
 def main():
+    blocks_only = "--blocks-only" in sys.argv
     os.makedirs(OUT, exist_ok=True)
     rows = []
     for k, (name, common, form, kind, expect) in enumerate(SPECIES):
+        fname = f"{name}.png"
+        out_png = os.path.join(OUT, fname)
+        if blocks_only:
+            if not os.path.exists(out_png):
+                continue
+            strip = Image.open(out_png).convert("RGBA")
+            fills = []
+            stage_blocks = []
+            for s in range(4):
+                cell = strip.crop((s * CELL, 0, (s + 1) * CELL, CELL))
+                alpha = np.asarray(cell.getchannel("A"))
+                ys, xs = np.where(alpha >= 128)
+                if len(xs):
+                    fills.append(((int(xs.max()) - int(xs.min()) + 1) / CELL, (int(ys.max()) - int(ys.min()) + 1) / CELL))
+                else:
+                    fills.append((0.5, 0.5))
+                stage_blocks.append(plan_blocks(alpha, form, s))
+            rows.append((name, common, form, fname, fills, stage_blocks))
+            continue
+
         im = card(name, kind)
         boxes = stages(im, expect)
         if len(boxes) < 4:
@@ -231,48 +419,60 @@ def main():
             boxes = [boxes[i] for i in USE[name]]
         strip = Image.new("RGBA", (CELL * 4, CELL), (0, 0, 0, 0))
         fills = []
+        stage_blocks = []
         for s, box in enumerate(boxes):
             c = cut(im, box)
-            sc = min((CELL - 8) / c.size[0], (CELL - 4) / c.size[1])
+            sc = min((CELL - 14) / c.size[0], (CELL - 8) / c.size[1])
             c = c.resize((max(1, int(c.size[0] * sc)), max(1, int(c.size[1] * sc))), Image.LANCZOS)
+            c = add_cardboard_edge(c)
             # Standing on the cell's bottom edge, centred.
             strip.alpha_composite(c, (s * CELL + (CELL - c.size[0]) // 2, CELL - c.size[1]))
             fills.append((c.size[0] / CELL, c.size[1] / CELL))
-        fname = f"{name}.png"
+            cell = strip.crop((s * CELL, 0, (s + 1) * CELL, CELL))
+            stage_blocks.append(plan_blocks(np.asarray(cell.getchannel("A")), form, s))
         # A 256-colour palette (alpha kept) looks the same on these painted cut-outs at a quarter of
         # the size: the strips are built into the game.
-        strip.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG).save(os.path.join(OUT, fname), optimize=True)
-        rows.append((name, common, form, fname, fills))
+        strip.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG).save(out_png, optimize=True)
+        rows.append((name, common, form, fname, fills, stage_blocks))
         if found != expect:
             print(f"WARNING {name}: expected {expect} plants on the card, found {found}")
         print(f"{name:28} {found} stages found, kept 4:", " ".join(f"{w:.2f}x{h:.2f}" for w, h in fills))
-    # Strips of species no longer in the table go.
-    keep = {r[3] for r in rows}
-    for n in os.listdir(OUT):
-        if n.endswith(".png") and n not in keep:
-            os.remove(os.path.join(OUT, n))
+    if not blocks_only:
+        # Strips of species no longer in the table go.
+        keep = {r[3] for r in rows}
+        for n in os.listdir(OUT):
+            if n.endswith(".png") and n not in keep:
+                os.remove(os.path.join(OUT, n))
     with open(TABLE, "w", newline="\r\n") as f:
         f.write("//! Generated by tools/make_paper.py from Franz's life-stage cards; do not edit by hand.\n")
         f.write("//! One strip per species in src/sim/flora.rs (same order): four stage cut-outs (seedling,\n")
-        f.write("//! sapling, juvenile, mature), and per stage the share of its square cell the cut-out fills (w, h).\n\n")
-        f.write("use super::paper::PaperCard;\n\n")
+        f.write("//! sapling, juvenile, mature), their cell fill (w, h), and shape-guided modular blocks.\n\n")
+        f.write("use super::paper::{PaperBlock, PaperCard};\n\n")
         f.write("pub const CARDS: &[PaperCard] = &[\n")
-        for name, common, form, fname, fills in rows:
+        for name, common, form, fname, fills, stage_blocks in rows:
             fl = ", ".join(f"({w:.3f}, {h:.3f})" for w, h in fills)
-            f.write(f'    PaperCard {{ strip: include_bytes!("../../assets/paper/{fname}"), fill: [{fl}] }},\n')
+            bl_strs = []
+            for sb in stage_blocks:
+                items = ", ".join(
+                    f"PaperBlock {{ rect: [{r[0]:.3f}, {r[1]:.3f}, {r[2]:.3f}, {r[3]:.3f}], pivot: [{p[0]:.3f}, {p[1]:.3f}], z: {z:.3f}, role: {role}, order: {ord_} }}"
+                    for (r, p, z, role, ord_) in sb
+                )
+                bl_strs.append(f"&[{items}]")
+            f.write(f'    PaperCard {{ strip: include_bytes!("../../assets/paper/{fname}"), fill: [{fl}], blocks: [{", ".join(bl_strs)}] }},\n')
         f.write("];\n")
-    with open(FLORA, "w", newline="\r\n") as f:
-        f.write("//! Generated by tools/make_paper.py from Franz's life-stage cards; do not edit by hand.\n")
-        f.write("//! The real species the game can draw, by binomial: their common name and growth form.\n")
-        f.write("//! src/game/paper_cards.rs holds their paper cut-outs in the same order.\n\n")
-        f.write("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n")
-        f.write("pub enum FloraForm {\n    Tree,\n    Palm,\n    Shrub,\n    Herb,\n    /// Scenery on the forest floor, never a neighbour of the simulation.\n    Understory,\n}\n\n")
-        f.write("pub struct Flora {\n    /// The species' only identifier, e.g. \"Hura crepitans\".\n    pub binomial: &'static str,\n    pub common: &'static str,\n    pub form: FloraForm,\n}\n\n")
-        f.write("pub const FLORA: &[Flora] = &[\n")
-        for name, common, form, fname, fills in rows:
-            f.write(f'    Flora {{ binomial: "{name.replace("_", " ")}", common: "{common}", form: FloraForm::{form.capitalize()} }},\n')
-        f.write("];\n")
-    print("wrote", FLORA)
+    if not blocks_only:
+        with open(FLORA, "w", newline="\r\n") as f:
+            f.write("//! Generated by tools/make_paper.py from Franz's life-stage cards; do not edit by hand.\n")
+            f.write("//! The real species the game can draw, by binomial: their common name and growth form.\n")
+            f.write("//! src/game/paper_cards.rs holds their paper cut-outs in the same order.\n\n")
+            f.write("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n")
+            f.write("pub enum FloraForm {\n    Tree,\n    Palm,\n    Shrub,\n    Herb,\n    /// Scenery on the forest floor, never a neighbour of the simulation.\n    Understory,\n}\n\n")
+            f.write("pub struct Flora {\n    /// The species' only identifier, e.g. \"Hura crepitans\".\n    pub binomial: &'static str,\n    pub common: &'static str,\n    pub form: FloraForm,\n}\n\n")
+            f.write("pub const FLORA: &[Flora] = &[\n")
+            for name, common, form, fname, fills, _ in rows:
+                f.write(f'    Flora {{ binomial: "{name.replace("_", " ")}", common: "{common}", form: FloraForm::{form.capitalize()} }},\n')
+            f.write("];\n")
+        print("wrote", FLORA)
     print("wrote", TABLE)
 
 

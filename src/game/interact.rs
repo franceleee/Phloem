@@ -142,6 +142,7 @@ fn click(
     hover: Res<Hover>,
     mut sim: ResMut<Sim>,
     mut toast: ResMut<Toast>,
+    mut card: ResMut<super::neighbours::SelectedSpeciesCard>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;
@@ -158,6 +159,14 @@ fn click(
         let (cx, cz) = soil.cell_centre(x, z);
         w.autopilot = false;
         w.set_root_target(if same { None } else { Some([cx, cz]) });
+        return;
+    }
+    if let HoverTarget::Rival(idx) = hover.target {
+        if !ctrl {
+            if let Some(r) = sim.0.rivals.get(idx) {
+                card.0 = if card.0 == Some(r.id) { None } else { Some(r.id) };
+            }
+        }
         return;
     }
     let i = match hover.target {

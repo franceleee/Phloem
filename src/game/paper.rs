@@ -8,10 +8,12 @@
 use super::below::GroundCut;
 use super::camera::CameraRig;
 use super::gaea::GaeaView;
+use super::interact::Hover;
 use super::palette::{self as pal, hash01, mix};
 use super::paper_cards::CARDS;
 use super::rival_render::RivalVisual;
-use super::{DayTicked, Sim};
+use super::ui::PointerOverUi;
+use super::{DayTicked, Layer, Phase, Sim};
 use crate::sim::climate::Season;
 use crate::sim::flora::{FloraForm as PaperForm, FLORA};
 use crate::sim::rival::{Form, Rival};
@@ -22,12 +24,29 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// A single shape-guided cutout block within one life stage, anchored at `pivot`.
+#[derive(Clone, Copy)]
+pub struct PaperBlock {
+    /// Bounding box in cell space: [x0, y0, x1, y1] where x in -0.5..0.5 and y in 0..1.
+    pub rect: [f32; 4],
+    /// Anchor point on the invisible stem/branch skeleton in cell space: [px, py].
+    pub pivot: [f32; 2],
+    /// Front-to-back depth layer offset.
+    pub z: f32,
+    /// 0 = trunk/base, 1 = leaf/twig/branch/canopy block.
+    pub role: u8,
+    /// Stop-motion growth order within the stage.
+    pub order: u8,
+}
+
 /// A species' paper cut-outs (the species of `FLORA` at the same index).
 pub struct PaperCard {
     /// PNG: four square cells side by side, the plant standing on each cell's bottom edge.
     pub strip: &'static [u8],
     /// Per stage, the share of its cell the cut-out fills (width, height).
     pub fill: [(f32, f32); 4],
+    /// Per stage, shape-guided modular blocks exported by tools/make_paper.py.
+    pub blocks: [&'static [PaperBlock]; 4],
 }
 
 static CLASSIC: AtomicBool = AtomicBool::new(false);
@@ -52,7 +71,7 @@ impl Plugin for PaperPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(PaperLook(!CLASSIC.load(Ordering::Relaxed)))
             .add_systems(Startup, setup_paper)
-            .add_systems(Update, (sync_paper, place_understory, face_camera.after(sync_paper).after(place_understory), paper_cutaway.after(sync_paper), paper_daylight.after(sync_paper), hide_classic));
+            .add_systems(Update, (sync_paper, place_understory, animate_paper.after(sync_paper).after(place_understory), paper_shadows.after(sync_paper), paper_cutaway.after(sync_paper), paper_daylight.after(sync_paper), hide_classic));
     }
 }
 
@@ -61,9 +80,8 @@ const LOOKS: usize = 4;
 
 #[derive(Resource)]
 struct PaperAssets {
-    /// One quad per stage, its texture coordinates on that stage's cell; unit height and width,
-    /// standing on y = 0, facing +z.
-    stages: [Handle<Mesh>; 4],
+    /// Pre-built curved/V-folded meshes per (card, stage, block_idx), each centred at its pivot.
+    block_meshes: Vec<[Vec<Handle<Mesh>>; 4]>,
     /// Per card, per look.
     mats: Vec<[Handle<StandardMaterial>; LOOKS]>,
     /// Per plant: its entity and what it shows (card, stage).
@@ -76,9 +94,17 @@ struct PaperAssets {
     shadows: HashMap<u32, Entity>,
 }
 
-/// A soft round shadow on the ground under a paper plant, like a standee on a table.
+/// A soft shadow on the ground under a paper plant, stretching along the sun.
 #[derive(Component)]
 struct PaperShadow;
+
+#[derive(Component, Clone, Copy)]
+struct PaperShadowBase {
+    x: f32,
+    y: f32,
+    z: f32,
+    r: f32,
+}
 
 /// A flat disc of radius 1 on the ground, its texture a soft round shadow.
 fn shadow_disc() -> Mesh {
@@ -111,25 +137,96 @@ fn shadow_image() -> Image {
     )
 }
 
-/// A paper plant standing for a neighbour.
+/// A paper plant's invisible root anchor (holds `PaperBlockNode` children).
 #[derive(Component)]
 struct PaperPlant;
 
-fn stage_quad(stage: usize) -> Mesh {
+/// A single modular cardboard cutout block attached to a `PaperPlant` anchor.
+#[derive(Component, Clone, Copy)]
+struct PaperBlockNode {
+    role: u8,
+    phase: f32,
+}
+
+/// Subtle hand-placed standee lean (pitch, roll in radians) so cutouts aren't stiffly parallel.
+#[derive(Component, Clone, Copy)]
+struct PaperLean(f32, f32);
+
+/// Per-cutout sway weight (bigger for understory/small plants, gentler for tall canopy trees)
+/// and spring-damped cursor-hover rustle state.
+#[derive(Component, Clone, Copy)]
+struct PaperSway {
+    weight: f32,
+    phase: f32,
+    angle: Vec2,
+    vel: Vec2,
+}
+
+impl PaperSway {
+    fn new(height: f32, seed: u32) -> Self {
+        // Small herbs/understory (~0.5 m) sway briskly; tall canopy trees (~20 m) sway gently.
+        let weight = (1.15 / (0.65 + height.max(0.1).powf(0.55))).clamp(0.22, 1.35);
+        Self { weight, phase: hash01(seed, 51) * std::f32::consts::TAU, angle: Vec2::ZERO, vel: Vec2::ZERO }
+    }
+}
+
+/// A 2x2 curved and gently V-folded sub-card mesh (8 triangles) for a single modular block,
+/// centred around `b.pivot` so scaling and swaying pivot cleanly at the stem/branch anchor.
+fn block_mesh(stage: usize, b: &PaperBlock) -> Mesh {
     let (u0, u1) = (stage as f32 / 4.0, (stage + 1) as f32 / 4.0);
-    // Lit as if facing up and toward the camera: flat, even light like the cards, never black
-    // with the sun behind.
-    let n = Vec3::new(0.0, 0.75, 0.66).normalize().to_array();
-    let pos = vec![[-0.5, 0.0, 0.0], [0.5, 0.0, 0.0], [0.5, 1.0, 0.0], [-0.5, 0.0, 0.0], [0.5, 1.0, 0.0], [-0.5, 1.0, 0.0]];
-    let uv = vec![[u0, 1.0], [u1, 1.0], [u1, 0.0], [u0, 1.0], [u1, 0.0], [u0, 0.0]];
+    const COLS: usize = 2;
+    const ROWS: usize = 2;
+    let mut pos = Vec::with_capacity(COLS * ROWS * 6);
+    let mut nrm = Vec::with_capacity(COLS * ROWS * 6);
+    let mut uv = Vec::with_capacity(COLS * ROWS * 6);
+    let mut col = Vec::with_capacity(COLS * ROWS * 6);
+
+    let [rx0, ry0, rx1, ry1] = b.rect;
+    let [px, py] = b.pivot;
+    let pt = |ix: usize, iy: usize| -> (Vec3, Vec3, [f32; 2], [f32; 4]) {
+        let sx = ix as f32 / COLS as f32;
+        let sy = iy as f32 / ROWS as f32;
+        let x = rx0 + (rx1 - rx0) * sx;
+        let y = ry0 + (ry1 - ry0) * sy;
+        let tx = x + 0.5;
+        let arch = (std::f32::consts::PI * y).sin() * 0.75 + y * 0.25;
+        let v_fold = 1.0 - 2.0 * x.abs();
+        let z = 0.045 * v_fold * arch;
+        let facet = -x * 2.0;
+        let shade = 1.0 + 0.07 * facet * (0.35 + 0.65 * y);
+        let c = [shade * (1.0 + 0.015 * facet), shade, shade * (1.0 - 0.02 * facet), 1.0];
+        let dz_dx = if x.abs() < 1e-4 { 0.0 } else { -0.09 * x.signum() * arch };
+        let n = Vec3::new(-dz_dx, 0.72, 0.66).normalize();
+        (Vec3::new(x - px, y - py, z), n, [u0 + (u1 - u0) * tx, 1.0 - y], c)
+    };
+
+    for iy in 0..ROWS {
+        for ix in 0..COLS {
+            let (p00, n00, uv00, c00) = pt(ix, iy);
+            let (p10, n10, uv10, c10) = pt(ix + 1, iy);
+            let (p11, n11, uv11, c11) = pt(ix + 1, iy + 1);
+            let (p01, n01, uv01, c01) = pt(ix, iy + 1);
+            for (p, n, t, c) in [(p00, n00, uv00, c00), (p10, n10, uv10, c10), (p11, n11, uv11, c11), (p00, n00, uv00, c00), (p11, n11, uv11, c11), (p01, n01, uv01, c01)] {
+                pos.push(p.to_array());
+                nrm.push(n.to_array());
+                uv.push(t);
+                col.push(c);
+            }
+        }
+    }
+
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![n; 6])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
 }
 
 fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
-    let stages = [0, 1, 2, 3].map(|s| meshes.add(stage_quad(s)));
+    let block_meshes: Vec<[Vec<Handle<Mesh>>; 4]> = CARDS
+        .iter()
+        .map(|c| std::array::from_fn(|s| c.blocks[s].iter().map(|b| meshes.add(block_mesh(s, b))).collect()))
+        .collect();
     let shadow_mesh = meshes.add(shadow_disc());
     let shadow_tex = images.add(shadow_image());
     let shadow_mat = materials.add(StandardMaterial {
@@ -160,7 +257,7 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
             })
         })
         .collect();
-    commands.insert_resource(PaperAssets { stages, mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS], shadow_mesh, shadow_mat, shadows: HashMap::new() });
+    commands.insert_resource(PaperAssets { block_meshes, mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS], shadow_mesh, shadow_mat, shadows: HashMap::new() });
 }
 
 /// Which card a plant wears: its species' real species (see `World::assign_flora`), or for a
@@ -185,16 +282,27 @@ fn card_for(r: &Rival, w: &World) -> usize {
     pool[((hash01(r.species, 43) * pool.len() as f32) as usize).min(pool.len() - 1)]
 }
 
-/// The seedling card stays through the first six months; height then selects later stages.
-fn stage_for(r: &Rival) -> usize {
-    if super::rival_render::seedling_age(r.age) {
-        return 0;
+/// Height thresholds [seedling->sapling, sapling->juvenile, juvenile->mature] scaled to the
+/// species' literature max height when known, else generic growth-form defaults.
+fn stage_thresholds(r: &Rival, card: usize) -> [f32; 3] {
+    if let Some(info) = FLORA.get(card).and_then(|f| super::species_db::lookup(f.binomial)) {
+        let max_h = info.max_height_m.max(0.3);
+        return [(max_h * 0.04).clamp(0.08, 0.45), (max_h * 0.18).clamp(0.25, 3.0), (max_h * 0.48).clamp(0.55, 10.0)];
     }
-    let [a, b, c] = match r.form {
+    match r.form {
         Form::Tree => [0.3, 2.0, 8.0],
         Form::Shrub => [0.3, 0.8, 1.6],
         Form::Herb => [0.15, 0.35, 0.7],
-    };
+    }
+}
+
+/// Life stage: the seedling card through the first six months, then from height: sapling,
+/// juvenile, mature (metres, by species habit).
+fn stage_for(r: &Rival, card: usize) -> usize {
+    if super::rival_render::seedling_age(r.age) {
+        return 0;
+    }
+    let [a, b, c] = stage_thresholds(r, card);
     (r.height >= a) as usize + (r.height >= b) as usize + (r.height >= c) as usize
 }
 
@@ -219,6 +327,61 @@ fn place(r: &Rival, ground: f32, card: usize, stage: usize) -> Transform {
     Transform::from_xyz(r.x, ground - 0.01 * h, r.z).with_scale(Vec3::new(h * s * if hash01(r.id, 48) < 0.5 { -1.0 } else { 1.0 }, h * s, 1.0))
 }
 
+/// Progress (0..1) within the current life stage, driving stop-motion modular block growth.
+fn stage_progress(r: &Rival, card: usize) -> f32 {
+    let [a, b, c] = stage_thresholds(r, card);
+    let (lo, hi) = if r.height < a {
+        (0.0, a)
+    } else if r.height < b {
+        (a, b)
+    } else if r.height < c {
+        (b, c)
+    } else {
+        (c, c * 2.0)
+    };
+    ((r.height - lo) / (hi - lo).max(0.05)).clamp(0.0, 1.0)
+}
+
+/// Stop-motion quantized growth scale + per-individual variation for one modular block.
+fn block_growth_scale(b: &PaperBlock, progress: f32, seed: u32) -> f32 {
+    let vary = 0.92 + 0.16 * hash01(seed, 70 + b.order as u32);
+    if b.role == 0 {
+        return vary;
+    }
+    let start = (b.order.saturating_sub(1) as f32) * 0.12 + hash01(seed, 60 + b.order as u32) * 0.10;
+    let raw = ((progress - start) / 0.55).clamp(0.0, 1.0);
+    // Keep canopy/branch blocks anchored at >= 0.76 so trunks never look chopped bare.
+    let stepped = 0.76 + 0.24 * (raw * 6.0).ceil() / 6.0;
+    stepped * vary
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_block_children(
+    commands: &mut Commands,
+    parent: Entity,
+    card: usize,
+    stage: usize,
+    mat: &Handle<StandardMaterial>,
+    a: &PaperAssets,
+    progress: f32,
+    seed: u32,
+    no_shadow: bool,
+) {
+    let blocks = CARDS[card].blocks[stage];
+    let meshes = &a.block_meshes[card][stage];
+    commands.entity(parent).with_children(|p| {
+        for (i, (b, mesh)) in blocks.iter().zip(meshes.iter()).enumerate() {
+            let sc = block_growth_scale(b, progress, seed);
+            let tf = Transform::from_xyz(b.pivot[0], b.pivot[1], b.z).with_scale(Vec3::splat(sc));
+            let node = PaperBlockNode { role: b.role, phase: hash01(seed, 80 + i as u32) * std::f32::consts::TAU };
+            let mut ec = p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf, node));
+            if no_shadow {
+                ec.insert(bevy::light::NotShadowCaster);
+            }
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sync_paper(
     mut commands: Commands,
@@ -227,8 +390,10 @@ fn sync_paper(
     look: Res<PaperLook>,
     gaea: Res<GaeaView>,
     assets: Option<ResMut<PaperAssets>>,
-    mut q: Query<(&mut Transform, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>), (With<PaperPlant>, Without<PaperShadow>)>,
-    mut sq: Query<&mut Transform, (With<PaperShadow>, Without<PaperPlant>)>,
+    mut q: Query<&mut Transform, (With<PaperPlant>, Without<PaperShadow>, Without<PaperBlockNode>)>,
+    children_q: Query<&Children, With<PaperPlant>>,
+    mut bq: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>), (With<PaperBlockNode>, Without<PaperPlant>, Without<PaperShadow>)>,
+    mut sq: Query<&mut PaperShadowBase, (With<PaperShadow>, Without<PaperPlant>, Without<PaperBlockNode>)>,
     mut drawn: Local<Option<(u32, bool)>>,
 ) {
     let Some(mut a) = assets else { return };
@@ -256,45 +421,65 @@ fn sync_paper(
     let mut alive = std::collections::HashSet::new();
     for r in w.rivals.iter().filter(|r| r.alive) {
         alive.insert(r.id);
-        let (card, stage) = (card_for(r, &sim.0), stage_for(r));
+        let card = card_for(r, &sim.0);
+        let stage = stage_for(r, card);
         let ground = w.soil.ground_height(r.x, r.z);
         let tf = place(r, ground, card, stage);
         // The shadow: about as wide as the cut-out's base mound, a little wider for big crowns.
         let width = tf.scale.y * CARDS[card].fill[stage].0;
         let sr = (width * if stage == 3 { 0.32 } else { 0.24 }).max(0.03);
-        let stf = Transform::from_xyz(r.x, ground + 0.004, r.z).with_scale(Vec3::new(sr, 1.0, sr * 0.75));
+        let base = PaperShadowBase { x: r.x, y: ground + 0.004, z: r.z, r: sr };
         match a.shadows.get(&r.id).copied() {
             Some(se) => {
-                if let Ok(mut st) = sq.get_mut(se) {
-                    if *st != stf {
-                        *st = stf;
+                if let Ok(mut sb) = sq.get_mut(se) {
+                    if sb.x != base.x || sb.y != base.y || sb.z != base.z || sb.r != base.r {
+                        *sb = base;
                     }
                 }
             }
             None => {
-                let se = commands.spawn((Mesh3d(a.shadow_mesh.clone()), MeshMaterial3d(a.shadow_mat.clone()), stf, PaperShadow, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver)).id();
+                let stf = Transform::from_xyz(base.x, base.y, base.z).with_scale(Vec3::new(sr, 1.0, sr * 0.75));
+                let se = commands.spawn((Mesh3d(a.shadow_mesh.clone()), MeshMaterial3d(a.shadow_mat.clone()), stf, PaperShadow, base, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver)).id();
                 a.shadows.insert(r.id, se);
             }
         }
         let mat = a.mats[card][look_for(r)].clone();
+        let prog = stage_progress(r, card);
         match a.shown.get(&r.id).copied() {
-            Some((e, _, _)) => {
-                if let Ok((mut t, mut mesh, mut m)) = q.get_mut(e) {
+            Some((e, old_card, old_stage)) => {
+                if let Ok(mut t) = q.get_mut(e) {
                     if t.translation != tf.translation || t.scale != tf.scale {
                         t.translation = tf.translation;
                         t.scale = tf.scale;
                     }
-                    if mesh.0 != a.stages[stage] {
-                        mesh.0 = a.stages[stage].clone();
+                }
+                if old_card != card || old_stage != stage {
+                    if let Ok(ch) = children_q.get(e) {
+                        for c in ch.iter() {
+                            commands.entity(c).despawn();
+                        }
                     }
-                    if m.0 != mat {
-                        m.0 = mat;
+                    spawn_block_children(&mut commands, e, card, stage, &mat, &a, prog, r.id, false);
+                } else if let Ok(ch) = children_q.get(e) {
+                    let blocks = CARDS[card].blocks[stage];
+                    for (c, b) in ch.iter().zip(blocks.iter()) {
+                        if let Ok((mut bt, mut bm)) = bq.get_mut(c) {
+                            let sc = Vec3::splat(block_growth_scale(b, prog, r.id));
+                            if bt.scale != sc {
+                                bt.scale = sc;
+                            }
+                            if bm.0 != mat {
+                                bm.0 = mat.clone();
+                            }
+                        }
                     }
                 }
                 a.shown.insert(r.id, (e, card, stage));
             }
             None => {
-                let e = commands.spawn((Mesh3d(a.stages[stage].clone()), MeshMaterial3d(mat), tf, PaperPlant)).id();
+                let lean = PaperLean((hash01(r.id, 49) - 0.5) * 0.05, (hash01(r.id, 50) - 0.5) * 0.05);
+                let e = commands.spawn((tf, Visibility::Inherited, PaperPlant, lean, PaperSway::new(r.height, r.id))).id();
+                spawn_block_children(&mut commands, e, card, stage, &mat, &a, prog, r.id, false);
                 a.shown.insert(r.id, (e, card, stage));
             }
         }
@@ -354,17 +539,141 @@ fn paper_daylight(
     }
 }
 
-/// Every paper plant turns to face the camera (they all share its turn: the camera is
-/// orthographic). Only when the camera turns.
-fn face_camera(cam: Query<&CameraRig>, mut q: Query<&mut Transform, With<PaperPlant>>, added: Query<(), Added<PaperPlant>>, mut last: Local<Option<f32>>) {
-    let Ok(rig) = cam.single() else { return };
-    if *last == Some(rig.yaw) && added.is_empty() {
+/// Every paper plant turns to face the camera, rocks gently on its base in travelling breeze
+/// waves, and springs away when the cursor brushes past it.
+#[allow(clippy::too_many_arguments)]
+fn animate_paper(
+    time: Res<Time<Real>>,
+    sim: Res<Sim>,
+    look: Res<PaperLook>,
+    gaea: Res<GaeaView>,
+    phase: Res<Phase>,
+    layer: Res<Layer>,
+    over_ui: Res<PointerOverUi>,
+    hover: Res<Hover>,
+    cams: Query<(&Camera, &GlobalTransform, &CameraRig)>,
+    mut q: Query<(&mut Transform, Option<&PaperLean>, Option<&mut PaperSway>), (With<PaperPlant>, Without<PaperBlockNode>)>,
+    mut bq: Query<(&mut Transform, &PaperBlockNode), Without<PaperPlant>>,
+    mut last_cursor_world: Local<Option<Vec2>>,
+) {
+    if !(look.0 && gaea.rainforest) {
         return;
     }
-    *last = Some(rig.yaw);
-    let rot = Quat::from_rotation_y(rig.yaw);
-    for mut t in &mut q {
+    let Ok((cam, ct, rig)) = cams.single() else { return };
+    let base_rot = Quat::from_rotation_y(rig.yaw);
+    let far = rig.view_height > 45.0;
+    let dt = time.delta_secs().min(0.05);
+    let t = time.elapsed_secs();
+    let breeze_amp = (0.022 + 0.024 * sim.0.climate.cloud) * if far { 0.35 } else { 1.0 };
+
+    // Intersect the cursor ray with the horizontal plane at the camera's focus height.
+    let cursor_world = if !over_ui.0 && *phase == Phase::Playing && *layer == Layer::Above {
+        cam.viewport_to_world(ct, hover.cursor).ok().and_then(|ray| {
+            if ray.direction.y.abs() > 1e-4 {
+                let d = (rig.focus.y - ray.origin.y) / ray.direction.y;
+                (d > 0.0).then(|| {
+                    let hit = ray.origin + ray.direction * d;
+                    Vec2::new(hit.x, hit.z)
+                })
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+    let cursor_vel = match (cursor_world, *last_cursor_world) {
+        (Some(cur), Some(prev)) if dt > 1e-4 => ((cur - prev) / dt).clamp_length_max(18.0),
+        _ => Vec2::ZERO,
+    };
+    *last_cursor_world = cursor_world;
+
+    // Precompute camera-local axes in XZ so cursor push tilts cleanly in screen/cardboard space.
+    let cam_right = Vec2::new(rig.yaw.cos(), -rig.yaw.sin());
+    let cam_fwd = Vec2::new(-rig.yaw.sin(), -rig.yaw.cos());
+
+    for (mut tf, lean, sway) in &mut q {
+        let p = tf.translation;
+        let (lx, lz) = lean.map(|l| (l.0, l.1)).unwrap_or((0.0, 0.0));
+        let (sx, sz) = if let Some(mut s) = sway {
+            // Travelling breeze wave across the forest floor.
+            let wave_a = (t * 1.35 + p.x * 0.42 - p.z * 0.52 + s.phase * 0.25).sin();
+            let wave_b = (t * 2.25 + p.x * 0.85 + p.z * 0.35 + s.phase * 0.5).sin();
+            let bx = (wave_a * 0.65 + wave_b * 0.35) * breeze_amp * s.weight;
+            let bz = (wave_a * 0.45 - wave_b * 0.45) * breeze_amp * 0.7 * s.weight;
+
+            // Spring-damped cursor rustle when the pointer sweeps near this cutout.
+            if let Some(cw) = cursor_world {
+                let delta = Vec2::new(p.x, p.z) - cw;
+                let dist = delta.length();
+                let reach = (tf.scale.y * 0.45).clamp(0.9, 2.2);
+                if dist < reach {
+                    let falloff = 1.0 - dist / reach;
+                    let push_dir = if dist > 0.05 { delta / dist } else { Vec2::Y };
+                    let speed_boost = 0.25 + 0.12 * cursor_vel.length();
+                    let impulse = (push_dir * speed_boost + cursor_vel * 0.04) * falloff * s.weight * 0.65;
+                    // Map world XZ impulse into card-local pitch (X) and roll (Z).
+                    s.vel.x += impulse.dot(cam_fwd) * dt * 18.0;
+                    s.vel.y -= impulse.dot(cam_right) * dt * 18.0;
+                }
+            }
+            // Spring back to rest.
+            let k = 38.0;
+            let damp = 6.5;
+            let acc = -s.angle * k - s.vel * damp;
+            s.vel += acc * dt;
+            s.angle = (s.angle + s.vel * dt).clamp(Vec2::splat(-0.22), Vec2::splat(0.22));
+            (bx + s.angle.x, bz + s.angle.y)
+        } else {
+            (0.0, 0.0)
+        };
+        tf.rotation = base_rot * Quat::from_euler(EulerRot::XYZ, lx + sx, 0.0, lz + sz);
+    }
+
+    // Secondary local sway on individual modular canopy/frond/leaf blocks around their pivots.
+    if !far {
+        let micro_amp = 0.028 + 0.025 * sim.0.climate.cloud;
+        for (mut btf, node) in &mut bq {
+            if node.role == 0 {
+                continue;
+            }
+            let w1 = (t * 2.1 + node.phase).sin();
+            let w2 = (t * 3.3 + node.phase * 1.4).cos();
+            btf.rotation = Quat::from_euler(EulerRot::XYZ, w2 * micro_amp * 0.55, 0.0, w1 * micro_amp);
+        }
+    }
+}
+
+/// Stretch and offset each cut-out's floor shadow along the sun's ground direction so morning
+/// and evening shadows lengthen naturally across the moss.
+fn paper_shadows(
+    sun: Query<&Transform, (With<super::scene::Sun>, Without<PaperShadow>)>,
+    mut q: Query<(&mut Transform, &PaperShadowBase), With<PaperShadow>>,
+    added: Query<(), Added<PaperShadow>>,
+    mut last: Local<Option<Vec3>>,
+) {
+    let Ok(stf) = sun.single() else { return };
+    let dir = stf.forward().as_vec3();
+    if *last == Some(dir) && added.is_empty() {
+        return;
+    }
+    *last = Some(dir);
+    let sun_y = (-dir.y).clamp(0.05, 1.0);
+    let horiz = Vec2::new(dir.x, dir.z);
+    let len = horiz.length();
+    let (ux, uz, yaw) = if len > 1e-4 {
+        let h = horiz / len;
+        (h.x, h.y, h.x.atan2(h.y))
+    } else {
+        (0.0, 1.0, 0.0)
+    };
+    let stretch = 1.0 + (1.0 - sun_y).powi(2) * 1.45;
+    let rot = Quat::from_rotation_y(yaw);
+    for (mut t, b) in &mut q {
+        let shift = b.r * (stretch - 1.0) * 0.42;
+        t.translation = Vec3::new(b.x + ux * shift, b.y, b.z + uz * shift);
         t.rotation = rot;
+        t.scale = Vec3::new(b.r * 0.82, 1.0, b.r * stretch);
     }
 }
 
@@ -466,15 +775,21 @@ fn place_understory(
             let h = height / CARDS[card].fill[stage].1.max(0.2);
             let ground = w.soil.ground_height(px, pz);
             let flip = if rng.random::<bool>() { -1.0 } else { 1.0 };
-            commands.spawn((
-                Mesh3d(a.stages[stage].clone()),
-                MeshMaterial3d(a.mats[card][0].clone()),
-                Transform::from_xyz(px, ground - 0.01 * h, pz).with_scale(Vec3::new(h * flip, h, 1.0)),
-                PaperPlant,
-                Understory,
-                super::below::Decor(Vec3::new(px, 0.0, pz)),
-                bevy::light::NotShadowCaster,
-            ));
+            let lean = PaperLean(rng.random_range(-0.04..0.04), rng.random_range(-0.04..0.04));
+            let seed = ((x as u32) << 16) ^ (z as u32) ^ (card as u32 * 97);
+            let mat = a.mats[card][0].clone();
+            let e = commands
+                .spawn((
+                    Transform::from_xyz(px, ground - 0.01 * h, pz).with_scale(Vec3::new(h * flip, h, 1.0)),
+                    Visibility::Inherited,
+                    PaperPlant,
+                    lean,
+                    PaperSway::new(height, seed),
+                    Understory,
+                    super::below::Decor(Vec3::new(px, 0.0, pz)),
+                ))
+                .id();
+            spawn_block_children(&mut commands, e, card, stage, &mat, &a, 1.0, seed, true);
         }
     }
 }

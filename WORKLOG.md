@@ -9,6 +9,17 @@ Newest first. Each entry: date, who, branch, what changed, what was checked.
 - Guide: explained the two-leaf start and the paper life-stage cards; added the 0.0.22 What's new line.
 - Checks: not built or tested, as instructed. Source was reviewed against the Bevy 0.20.1 mesh and material patterns already used in the project. The new unit tests are committed but have not been run.
 
+## 2026-12-11 [Gemini], branch 0.0.21 (version 0.0.21): cardboard diorama Phase 4 (botanical species database + clickable field-guide cards)
+Shell: PowerShell in the clone E:\dev\ai_clones\Phloem (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_BUILD_JOBS=4`). Franz: continue to Phase 4.
+- `src/game/species_db.rs` (new): botanical database covering all 59 `FLORA` species with accepted binomial, common name, family, per-species `GrowthHabit` (`Tree`, `Vining`, `Herbaceous`, `Air` for epiphytes/ferns/orchids/parasites/carnivores taking nitrogen outside soil) regardless of genus, literature `min_height_m` / `max_height_m`, and short field-guide notes.
+- `src/game/paper.rs`: `stage_thresholds` now scales life-stage height thresholds proportionally to each species' literature `max_height_m` when present.
+- `src/game/interact.rs`, `src/game/neighbours.rs`, `src/game/widgets.rs`: left-clicking a neighbour opens `SpeciesCardPanel` (`SelectedSpeciesCard`, `Action::CloseSpeciesCard`) showing its binomial, common name, family, growth habit, literature height range vs. current height, moniker, and note.
+- `SPECIES_WORKFLOW.md`, `ROADMAP.md`, `src/game/guide_text.rs`: ticked Phase 4, added `species_card` Guide entry, updated `What's new` 0.0.21, and linked `species_db.rs` in the new-species workflow.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib game::`: 31 passed, 0 failed (including `every_flora_species_has_valid_db_entry` and Guide word-limit checks).
+- Smoke: `cargo run -- --smoke-test --shots workspace\paper_phase4` -> `SMOKE OK` (420 frames, avg 59.65 ms including 2 simulated days/frame).
+
 ## 2026-12-11 [Claude], branch 0.0.21 (version 0.0.21): the nitrogen pinch
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in the clone E:\dev\ai_clones\Phloem (shared with Gemini, who works on the graphics: only my files committed). Franz: step 1 of his build order, nitrogen as a real bottleneck.
 - bloom.rs: a flower bud costs 0.004 g nitrogen, a fruit 0.05 g over its seven weeks (seeds are rich in protein). Flowers and fruit only use nitrogen above `Plant::n_floor`, 80% of what the leaves need; how many buds form is limited by the spare nitrogen as well as the spare sugar, and young fruit short of nitrogen is dropped like fruit short of sugar (`Bloom::dropped_n`, saved, `#[serde(default)]`). Log: when nitrogen holds the flowers back, when a ready plant is too short of nitrogen to flower, and whether dropped fruit lacked sugar or nitrogen. Leaves already cost nitrogen (regrowth after snails, storms or leaf fall included).
@@ -17,6 +28,35 @@ Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in th
 - Guide: Flowering explains the nitrogen; What's new.
 - Probe (20 games, 5 years, release; saved as workspace\probes\nitrogen_pinch_probe.rs): rainforest heavy rains wash out 5 to 12% of the root zone's top nitrogen each; nitrogen now limits the flower count there (seeds per game fell, for example 105 to 35 and 66 to 12), first seeds at the same ages as before; the woodland's soil and leaf resorption keep it rich, little change (one game dropped 3 fruit for nitrogen).
 - Checks: `cargo build` 0 warnings; `cargo test --lib` 104 passed, 2 ignored (new: fruit needs nitrogen beyond the leaves' floor; a soaking day washes more out of the top than the same rain over three days). Smoke: rainforest `--shots` OK, `--saves` twice OK (continued day 803 to 1633), woodland OK. Two Phloem windows were open (Franz or Gemini), so the running target\debug\phloem.exe was renamed aside to build; frame times are inflated by them.
+
+## 2026-12-11 [Gemini], branch 0.0.21 (version 0.0.21): cardboard diorama Phase 3 (shape-guided modular blocks + stop-motion growth)
+Shell: PowerShell in the clone E:\dev\ai_clones\Phloem (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_BUILD_JOBS=4`). Franz: continue to Phase 3.
+- `tools/make_paper.py`, `src/game/paper_cards.rs`: added `plan_blocks` (plus `--blocks-only` fast mode) to analyse each cut-out's silhouette and export shape-guided `PaperBlock` cut-plans (`rect`, stem/branch `pivot`, `z` depth layer, `role`, `order`) per stage: 2-3 petiole/leaf blocks for broad-leaved herbs/understory, trunk + frond-fan blocks for palms, and stage-scaled leaf/twig/branch/canopy blocks for trees and shrubs.
+- `src/game/paper.rs`: replaced single-quad `stages` with pre-built curved/V-folded `block_meshes` centred at each block's `pivot`. `PaperPlant` and `Understory` act as invisible root anchors holding `PaperBlockNode` children; `block_growth_scale` pops and scales canopy/branch blocks in 6 discrete stop-motion steps with per-individual variation, and `animate_paper` adds independent secondary sway per block around its pivot.
+- `ROADMAP.md`, `src/game/guide_text.rs`: ticked Phase 3 and updated `What's new` 0.0.21.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib game::`: 30 passed, 0 failed.
+- Smoke: `cargo run -- --smoke-test --shots workspace\paper_phase3` -> `SMOKE OK` (420 frames, avg 84.46 ms including 2 simulated days/frame). Inspected `9a_rainforest_close.png` and `9b_rainforest_plot.png`.
+
+## 2026-12-11 [Gemini], branch 0.0.21 (version 0.0.21): cardboard diorama Phase 2 (breeze sway + cursor rustle)
+Shell: PowerShell in the clone E:\dev\ai_clones\Phloem (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_BUILD_JOBS=4`). Franz: continue to Phase 2.
+- `src/game/paper.rs`: added `PaperSway` (weight scaled by plant height so understory ferns/herbs move briskly and tall canopy trees sway gently) and replaced `face_camera` with `animate_paper`. Each cutout pivots from its ground base (`y = 0`) in travelling world-space breeze waves (stronger on cloudy days) and springs away/wobbles back when the cursor sweeps nearby (`Hover::cursor` raycast onto the focus plane).
+- `ROADMAP.md`, `src/game/guide_text.rs`: ticked Phase 2 and noted breeze sway and cursor rustle in `What's new` 0.0.21.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib game::`: 30 passed, 0 failed.
+- Smoke: `cargo run -- --smoke-test --shots workspace\paper_phase2` -> `SMOKE OK` (420 frames).
+
+## 2026-12-11 [Gemini], branch 0.0.21 (version 0.0.21): cardboard diorama Phase 1 (die-cut edges, folded cards, sun-stretched shadows) + species workflow
+Shell: PowerShell in the clone E:\dev\ai_clones\Phloem (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_BUILD_JOBS=4`). Franz: work on the graphics portion (1080p 60 fps target) while Claude continues on gameplay/nitrogen; document the species workflow and four per-species habits (Tree, Vining, Herbaceous, Air) regardless of genus.
+- `tools/make_paper.py`: added `add_cardboard_edge` to bake a 2-3 px warm kraft/cream die-cut rim with top-left bevel highlight and bottom-right shadow edge into all 59 regenerated species strips (`assets/paper/*.png`). `src/sim/flora.rs` unchanged (`git diff src/sim/flora.rs` empty).
+- `src/game/paper.rs`: upgraded `stage_quad` from a flat 2-triangle quad to a shared 4x4 curved/V-folded card mesh (32 triangles) with warm/cool facet vertex shading (`ATTRIBUTE_COLOR`); added `PaperLean` for subtle hand-placed standee tilt; added `PaperShadowBase` + `paper_shadows` so floor shadows stretch and offset along the sun's ground direction.
+- `SPECIES_WORKFLOW.md` (new), `ROADMAP.md`, `src/game/guide_text.rs`: documented the 4-phase cardboard diorama plan, the four per-species growth habits regardless of genus, and the step-by-step workflow for adding new species; updated `What's new` 0.0.21 (under 400 words).
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib game::`: 30 passed, 0 failed (including `entries_are_unique_and_short` and `every_form_has_a_card_and_strips_read`). (Note: in a full `cargo test --lib`, 99 passed; 2 pre-existing `sim::bloom` failures are from Claude's uncommitted `src/sim/*` WIP left untouched.)
+- Smoke: `cargo run -- --smoke-test --shots workspace\paper_phase1` -> `SMOKE OK` (420 frames, avg 54.54 ms including 2 simulated days/frame on RTX 2080 Ti). Inspected `9a_rainforest_close.png` and `9b_rainforest_plot.png`: crisp die-cut cardboard edges, subtle folded-card shading, and grounded floor shadows confirmed.
 
 ## 2026-12-11 [Claude], branch 0.0.21 (version 0.0.21): the cards by binomial; rainforest neighbours are real species
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), code in the clone E:\dev\ai_clones\Phloem; the cards renamed in place in Franz's Phloem folder (workspace\flow assets 2k, git-ignored). Franz: get the cards working with what we have, named Genus_species_kind.jpg.

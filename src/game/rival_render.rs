@@ -596,7 +596,8 @@ mod tests {
         for s in 0..600 {
             let mut r = Rival::new(s, s, 0.0, 0.0, dna.clone(), 0.0);
             r.form = Form::Tree;
-            r.height = 5.0; // not a seedling
+            r.height = 5.0;
+            r.age = 400.0; // not a seedling
             trees += 1;
             match crown_kind(&r, true) {
                 1 => palms += 1,
@@ -612,6 +613,7 @@ mod tests {
         let mut r = Rival::new(1, 7, 0.0, 0.0, dna, 0.0);
         r.form = Form::Tree;
         r.species = (0..1000).find(|s| hash01(*s, 41) >= PALM_SHARE).unwrap();
+        r.age = 400.0;
         r.height = 3.0;
         assert_eq!(variant(&r, true), 3);
         r.height = 12.0;
