@@ -24,6 +24,8 @@ pub fn grow_preview(dna: &Dna, days: u32, biome: Biome) -> Plant {
     let (par, temp, vpd) = match biome {
         Biome::Woodland => (35.0, 20.0, 1.0),
         Biome::Rainforest => (32.0, 26.0, 0.8),
+        Biome::Desert => (42.0, 27.0, 1.8),
+        Biome::Wetland => (30.0, 18.0, 0.5),
     };
     for _ in 0..days {
         if !p.alive {

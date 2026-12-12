@@ -1443,8 +1443,8 @@ mod tests {
             w.gaea.weather_events = false;
             // To the weeks before the rest.
             let before_rest = |w: &World| match biome {
-                Biome::Woodland => w.climate.day_of_year() == 230,
-                Biome::Rainforest => w.climate.days_to_dry_season() == Some(5),
+                Biome::Woodland | Biome::Wetland => w.climate.day_of_year() == 230,
+                Biome::Rainforest | Biome::Desert => w.climate.days_to_dry_season() == Some(5),
             };
             while !before_rest(&w) {
                 w.step_day();
@@ -1460,8 +1460,8 @@ mod tests {
                 v.player.rest_plan = plan;
                 // Deep into the rest.
                 let deep = |v: &World| match biome {
-                    Biome::Woodland => v.climate.day_of_year() == 340,
-                    Biome::Rainforest => v.climate.dry_season && v.climate.season_progress() > 0.5,
+                    Biome::Woodland | Biome::Wetland => v.climate.day_of_year() == 340,
+                    Biome::Rainforest | Biome::Desert => v.climate.dry_season && v.climate.season_progress() > 0.5,
                 };
                 while !deep(&v) {
                     v.step_day();

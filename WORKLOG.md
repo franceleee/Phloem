@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.41 (version 0.0.41): Two new data-driven biomes — Desert & Wetland
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.40`.
+- **New biomes (`src/sim/biome.rs`, `src/sim/preview.rs`, `src/sim/world.rs`)**: added `Biome::Desert` (arid warm edge, 28°N, wide day/night swings, 130-day dry-summer aestivation, sandy/rocky soil over deep aquifer, cautious/deep-rooted rivals, no frost) and `Biome::Wetland` (temperate bog, 42°N, abundant rain, rich peat/muck soil with almost no rock, fast broad-leaved rivals, cold winter rest).
+- **Seed screen & Guide (`src/game/choose.rs`, `src/game/widgets.rs`, `src/game/guide.rs`, `src/game/guide_text.rs`, `Cargo.toml`)**: exposed all 4 biomes under `Place` on the seed screen (with `Start` on its own clean row), added `desert` and `wetland` Guide entries, bumped to `0.0.41`, and updated `What's new`.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 184 passed, 0 failed, 1 ignored (`rest_plan_decides_leaf_fall_in_both_biomes` now verifies all 4 biomes).
+- Smoke: `--smoke-test --shots` (inspected `0a_choose_seed.png`) and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.40 (version 0.0.40): Allometric stem buckling (structural weight limits)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.39`.
 - **Allometric stem buckling (`src/sim/plant.rs`, `src/sim/world.rs`)**: factored out `Plant::branch_static_load(i)` (lever divided by `radius³ × wood_density`) and added `Plant::buckling_step()`. Critically overloaded thin side branches (`load > 2.2`, never the main stem base, capped at 1 limb per day) can now buckle and snap under their own weight even without wind, logging a clear note and rewarding denser wood or pruning lanky limbs.

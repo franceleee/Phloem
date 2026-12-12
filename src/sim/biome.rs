@@ -11,15 +11,21 @@ pub enum Biome {
     Woodland,
     /// Lowland tropical rainforest: warm all year, a wet season and one dry season.
     Rainforest,
+    /// Warm arid desert edge: scarce rain, hot dry summer aestivation, sandy rocky soil.
+    Desert,
+    /// Mild humid wetland: abundant rain, rich peat soil, lush competition, cool winter rest.
+    Wetland,
 }
 
 impl Biome {
-    pub const ALL: [Biome; 2] = [Biome::Rainforest, Biome::Woodland];
+    pub const ALL: [Biome; 4] = [Biome::Rainforest, Biome::Woodland, Biome::Desert, Biome::Wetland];
 
     pub fn params(self) -> &'static BiomeParams {
         match self {
             Biome::Woodland => &WOODLAND,
             Biome::Rainforest => &RAINFOREST,
+            Biome::Desert => &DESERT,
+            Biome::Wetland => &WETLAND,
         }
     }
 
@@ -253,6 +259,99 @@ pub static RAINFOREST: BiomeParams = BiomeParams {
     ],
 };
 
+/// The desert's long dry summer: about 130 days from day 170.
+pub const DESERT_DRY_START: u32 = 170;
+pub const DESERT_DRY_DAYS: u32 = 130;
+
+pub static DESERT: BiomeParams = BiomeParams {
+    name: "Desert",
+    climate: ClimateParams {
+        latitude: 28.0,
+        temp_mean: 23.0,
+        temp_amp: 7.5,
+        temp_phase_doy: 105.0,
+        wobble: 2.5,
+        night_drop: (10.0, 15.0),
+        rain_chance: 0.18,
+        rain_amp: 0.05,
+        rain_peak_doy: 45.0,
+        rain_mm: (2.0, 16.0),
+        humidity_base: 0.28,
+        dry_season: Some(DrySeason { start_doy: DESERT_DRY_START, days: DESERT_DRY_DAYS, rain_chance: 0.03, rain_mm: (0.5, 4.0), humidity_base: 0.18, temp_rise: 4.0 }),
+        rest: SeasonRest { kind: Rest::Dry, days: DESERT_DRY_DAYS as f32 },
+        warn_doys: [DESERT_DRY_START - 40, DESERT_DRY_START - 25, DESERT_DRY_START - 10],
+    },
+    soil: SoilParams {
+        names: ["Sand crust", "Caliche sand", "Gravel", "Deep aquifer"],
+        water_per_m: [(55.0, 45.0), (65.0, 55.0), (95.0, 0.0), (120.0, 0.0)],
+        nitrogen: [(2.0, 3.5), (1.2, 2.0), (0.6, 0.0), (0.3, 0.0)],
+        organic: (50.0, 90.0),
+        rock_above: 0.36,
+        mineralization: 0.85,
+        leaching: 0.5,
+    },
+    rivals: RivalPool {
+        evergreen_share: Some(0.45),
+        evergreen_leaf_gene: (0.72, 1.0),
+        deciduous_leaf_gene: (0.05, 0.55),
+        genes: &[(super::genes::Gene::WaterCaution, 0.55, 1.0), (super::genes::Gene::RootShare, 0.5, 1.0), (super::genes::Gene::LeafSize, 0.0, 0.45)],
+        seed_doys: (60, 90),
+    },
+    events: &[
+        rule(HazardKind::DrySpell, 0, 364),
+        dry_rule(HazardKind::HeatWave, 175, 295),
+        dry_rule(HazardKind::EarlyRains, 250, 280),
+        dry_rule(HazardKind::LateRains, 285, 305),
+        rule(HazardKind::Storm, 0, 364),
+        rule(HazardKind::SoakingRain, 310, 150),
+        rule(HazardKind::Grazers, 30, 165),
+    ],
+};
+
+pub static WETLAND: BiomeParams = BiomeParams {
+    name: "Wetland",
+    climate: ClimateParams {
+        latitude: 42.0,
+        temp_mean: 12.5,
+        temp_amp: 9.5,
+        temp_phase_doy: 110.0,
+        wobble: 2.0,
+        night_drop: (5.0, 9.0),
+        rain_chance: 0.48,
+        rain_amp: 0.1,
+        rain_peak_doy: 150.0,
+        rain_mm: (3.0, 26.0),
+        humidity_base: 0.78,
+        dry_season: None,
+        rest: SeasonRest { kind: Rest::Cold, days: 120.0 },
+        warn_doys: [230, 250, 265],
+    },
+    soil: SoilParams {
+        names: ["Peat moss", "Muck", "Alluvial silt", "Water table"],
+        water_per_m: [(160.0, 80.0), (150.0, 70.0), (170.0, 0.0), (180.0, 0.0)],
+        nitrogen: [(5.0, 9.0), (3.0, 4.0), (1.5, 0.0), (0.8, 0.0)],
+        organic: (420.0, 380.0),
+        rock_above: 0.85,
+        mineralization: 0.75,
+        leaching: 1.8,
+    },
+    rivals: RivalPool {
+        evergreen_share: None,
+        evergreen_leaf_gene: (0.0, 1.0),
+        deciduous_leaf_gene: (0.0, 1.0),
+        genes: &[(super::genes::Gene::WaterCaution, 0.0, 0.45), (super::genes::Gene::LeafSize, 0.45, 1.0)],
+        seed_doys: (220, 245),
+    },
+    events: &[
+        rule(HazardKind::LateFrost, 80, 120),
+        rule(HazardKind::SoakingRain, 60, 330),
+        rule(HazardKind::Storm, 60, 330),
+        rule(HazardKind::Aphids, 110, 250),
+        rule(HazardKind::Grazers, 60, 260),
+        rule(HazardKind::DrySpell, 180, 230),
+    ],
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +367,8 @@ mod tests {
     #[test]
     fn rainforest_has_no_frost_events() {
         assert!(Biome::Rainforest.params().events.iter().all(|e| e.kind != HazardKind::LateFrost));
+        assert!(Biome::Desert.params().events.iter().all(|e| e.kind != HazardKind::LateFrost));
+        assert_eq!(Biome::Desert.params().climate.rest.kind, Rest::Dry);
+        assert_eq!(Biome::Wetland.params().climate.rest.kind, Rest::Cold);
     }
 }

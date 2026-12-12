@@ -166,17 +166,19 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     row.spawn(Node { flex_grow: 1.0, ..default() });
                     row.spawn((Text::new(format!("Version {}", env!("CARGO_PKG_VERSION"))), font(TYPE_BODY), TextColor(MUTED)));
                 });
-                // Place and sprout site on one compact row; Rainforest is first.
-                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                // Place, sprout site, and starting split.
+                panel.spawn(Node { column_gap: px(6), row_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
                     row.spawn((Text::new("Place"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
                     for (i, b) in Biome::ALL.iter().enumerate() {
                         row.spawn(gbutton(b.name(), Action::Biome(i)));
                     }
-                    row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(18), px(4), px(0), px(0)), ..default() }));
+                    row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(14), px(4), px(0), px(0)), ..default() }));
                     for (i, s) in Site::ALL.iter().enumerate() {
                         row.spawn(gbutton(s.name(), Action::Site(i)));
                     }
-                    row.spawn((Text::new("Start"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(18), px(4), px(0), px(0)), ..default() }));
+                });
+                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                    row.spawn((Text::new("Start"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
                     for (i, s) in SproutStart::ALL.iter().enumerate() {
                         row.spawn(gbutton(s.name(), Action::Start(i)));
                     }
