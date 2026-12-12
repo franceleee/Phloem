@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.38 (version 0.0.38): Nitrogen fixation (symbiotic root nodules)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.37`.
+- **Nitrogen fixation (`src/sim/plant.rs`)**: added `Plant::nodules` (`#[serde(default)]`). On warm growing days (`temp > 8 C`, `water_status > 0.35`, `root_sugar > 0.1`), root nodules trade heavy daily sugar (`0.05 + 0.035 * root_mass`, capped at 20% of `root_sugar`) for atmospheric nitrogen (`0.085 g N / g C` scaled by temperature and moisture) — roughly 3.5× costlier in sugar than a fungal network, but completely independent of leached soil, root toxins, or rival suitors.
+- **HUD & Guide (`src/game/ui.rs`, `src/game/widgets.rs`, `src/game/mod.rs`, `src/game/guide.rs`, `src/game/guide_text.rs`, `Cargo.toml`)**: compacted the bottom plant-panel dilemma row to `[Ants] [Nodules] [Shed]`, added `Action::Nodules`, the `nodules` Guide entry, and the `0.0.38` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 182 passed, 0 failed, 1 ignored (including `root_nodules_fix_nitrogen_from_air_for_sugar`).
+- Smoke: `--smoke-test --shots` (inspected `9a_rainforest_close.png`) and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.37 (version 0.0.37): Chemical Bully rivals & clonal runner supply lines
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.36`.
 - **Chemical Bully rivals (`src/sim/moniker.rs`, `src/sim/world.rs`)**: added the `Chemical Bully` moniker (`ToxinStrength` + `RootShare`, 10 monikers total). Living non-lineage rivals with `ToxinStrength > 0.65` and spare reserves now secrete allelopathic toxins into the shared `Soil::toxin` grid around their roots; if your roots sit in rival-poisoned topsoil (while your own `Toxin` is off), extra root detox upkeep nudges you to steer around them.

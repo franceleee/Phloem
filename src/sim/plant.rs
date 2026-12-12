@@ -298,6 +298,10 @@ pub struct Plant {
     /// snails, at the cost of deterring shy insect pollinators.
     #[serde(default)]
     pub ant_pact: bool,
+    /// Symbiotic root nodules (nitrogen fixation): trades heavy daily sugar for atmospheric
+    /// nitrogen independent of soil nitrogen, rain washout, or fungal suitors.
+    #[serde(default)]
+    pub nodules: bool,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -373,6 +377,7 @@ impl Plant {
             acclim: Acclim::default(),
             species: None,
             ant_pact: false,
+            nodules: false,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -835,6 +840,16 @@ impl Plant {
             let nectar = (0.04 + 0.08 * self.leaf_area()).min(self.root_sugar * 0.15);
             self.root_sugar -= nectar;
             rep.respiration += nectar;
+        }
+        // Nitrogen fixation (root nodules): costly in sugar (~12 g C per g N) but independent of
+        // soil nitrogen, rain washout, root toxins, and fungal suitors.
+        if self.nodules && rest == Rest::None && temp > 8.0 && self.water_status > 0.35 && self.root_sugar > 0.1 {
+            let cost = (0.05 + 0.035 * self.root_mass).min(self.root_sugar * 0.20);
+            let fixed_n = cost * 0.085 * tf * self.water_status;
+            self.root_sugar -= cost;
+            rep.respiration += cost;
+            self.n_pool += fixed_n;
+            rep.n_got += fixed_n;
         }
 
         // 3. Phloem: sugar flows from rich to poor along the stem, and between stem and roots.
@@ -1876,5 +1891,29 @@ mod tests {
         }
         assert_eq!(p.leaf_count(), 1);
         assert_eq!(p.emergency_shed(), 0);
+    }
+
+    #[test]
+    fn root_nodules_fix_nitrogen_from_air_for_sugar() {
+        let (p, _, soil, rng) = grown(50);
+        let (mut plain, mut nod) = (p.clone(), p.clone());
+        nod.nodules = true;
+        let (mut r0, mut r1) = (rng.clone(), rng);
+        let f = LightField::new(16, 16, 0.5, 24, 0.25);
+        // Zero soil nitrogen: only the nodulated plant gains nitrogen.
+        for _ in 0..5 {
+            plain.refresh_geometry();
+            plain.update_light(&f);
+            plain.compute_demand(&soil, 1.0, 24.0);
+            plain.step(plain.water_demand, 0.0, 35.0, 24.0, 18.0, Rest::None, &mut r0, &f);
+
+            nod.refresh_geometry();
+            nod.update_light(&f);
+            nod.compute_demand(&soil, 1.0, 24.0);
+            nod.step(nod.water_demand, 0.0, 35.0, 24.0, 18.0, Rest::None, &mut r1, &f);
+        }
+        assert!(nod.report.n_got > 0.0 && plain.report.n_got == 0.0, "nodules fixed N: {} vs {}", nod.report.n_got, plain.report.n_got);
+        assert!(nod.n_pool > plain.n_pool, "nodules kept higher N pool: {} vs {}", nod.n_pool, plain.n_pool);
+        assert!(nod.report.respiration > plain.report.respiration, "nodules cost sugar: {} vs {}", nod.report.respiration, plain.report.respiration);
     }
 }

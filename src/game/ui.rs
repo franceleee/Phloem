@@ -327,8 +327,9 @@ fn spawn_ui(mut commands: Commands) {
                 r.spawn(gbutton("Inner view", Action::InnerView));
             });
             p.spawn(row()).with_children(|r| {
-                r.spawn(gbutton("Ant pact", Action::AntPact));
-                r.spawn(gbutton("Shed leaves", Action::EmergencyShed));
+                r.spawn(gbutton("Ants", Action::AntPact));
+                r.spawn(gbutton("Nodules", Action::Nodules));
+                r.spawn(gbutton("Shed", Action::EmergencyShed));
             });
         });
 
@@ -549,6 +550,7 @@ fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: R
             Action::Autopilot => sim.0.autopilot,
             Action::InnerView => inner.0,
             Action::AntPact => sim.0.player.ant_pact,
+            Action::Nodules => sim.0.player.nodules,
             _ => continue,
         };
         if b.on != on {

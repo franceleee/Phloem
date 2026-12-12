@@ -273,6 +273,7 @@ fn button_actions(
             Action::RestPlan => cycle_rest_plan(&mut sim),
             Action::InnerView => inner.0 = !inner.0,
             Action::AntPact => toggle_ant_pact(&mut sim),
+            Action::Nodules => toggle_nodules(&mut sim),
             Action::EmergencyShed => emergency_shed(&mut sim),
             Action::PlayOffspring(rid) => {
                 if sim.0.play_as_offspring(rid) {
@@ -300,6 +301,19 @@ fn toggle_ant_pact(sim: &mut Sim) {
         "You open extrafloral nectaries for mercenary ants: they patrol against aphids and snails for daily sugar, but shy insect pollinators keep their distance."
     } else {
         "You close the extrafloral nectaries; the patrolling ants drift back to the floor."
+    };
+    w.log(msg.to_string());
+    w.version += 1;
+    w.autopilot = false;
+}
+
+fn toggle_nodules(sim: &mut Sim) {
+    let w = &mut sim.0;
+    w.player.nodules = !w.player.nodules;
+    let msg = if w.player.nodules {
+        "You host nitrogen-fixing bacteria in root nodules: costly in daily sugar, but they make nitrogen straight from the air regardless of soil or rivals."
+    } else {
+        "You shut down the root nodules, saving sugar."
     };
     w.log(msg.to_string());
     w.version += 1;
