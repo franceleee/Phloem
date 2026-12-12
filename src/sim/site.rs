@@ -26,6 +26,38 @@ impl Site {
     }
 }
 
+/// How the seed spends its starting sugar at sprouting (chosen on the seed screen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SproutStart {
+    #[default]
+    Balanced,
+    Leaves,
+    Stem,
+    Roots,
+}
+
+impl SproutStart {
+    pub const ALL: [SproutStart; 4] = [SproutStart::Balanced, SproutStart::Leaves, SproutStart::Stem, SproutStart::Roots];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SproutStart::Balanced => "Balanced",
+            SproutStart::Leaves => "Broad leaves",
+            SproutStart::Stem => "Tall stem",
+            SproutStart::Roots => "Deep roots",
+        }
+    }
+
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            SproutStart::Balanced => None,
+            SproutStart::Leaves => Some("You spend the seed's reserves on broad first leaves, trading root depth for early sun."),
+            SproutStart::Stem => Some("You spend the seed's reserves on a tall stem, reaching above the floor with smaller first leaves."),
+            SproutStart::Roots => Some("You spend the seed's reserves on deep first roots, trading early leaf area for a firmer hold in the soil."),
+        }
+    }
+}
+
 /// Neighbours closer than this to the new seed are cleared away (no plant grows through another).
 const SEED_ROOM: f32 = 0.4;
 
@@ -90,5 +122,46 @@ impl World {
         self.explore_step();
         self.version += 1;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::dna::Dna;
+
+    #[test]
+    fn sprout_start_splits_reserves_with_real_tradeoffs() {
+        let dna = Dna::from_str("");
+        let make = |start: SproutStart| {
+            let mut w = World::new(7);
+            w.plant_player_with_start(dna.clone(), "Sprout", start);
+            w
+        };
+        let bal = make(SproutStart::Balanced);
+        let leaves = make(SproutStart::Leaves);
+        let stem = make(SproutStart::Stem);
+        let roots = make(SproutStart::Roots);
+
+        // Broad leaves: biggest first leaf, smaller roots and lower root sugar than Balanced.
+        assert!(leaves.player.leaf_area() > bal.player.leaf_area() * 1.8);
+        assert!(leaves.player.root_mass < bal.player.root_mass);
+        assert!(leaves.player.root_sugar < bal.player.root_sugar);
+
+        // Tall stem: tallest initial height, smaller first leaf and lighter roots than Balanced.
+        assert!(stem.player.height() > bal.player.height() * 4.0);
+        assert!(stem.player.leaf_area() < bal.player.leaf_area());
+        assert!(stem.player.root_mass < bal.player.root_mass);
+
+        // Deep roots: heaviest initial taproot & higher N pool, smaller first leaf than Balanced.
+        assert!(roots.player.root_mass > bal.player.root_mass * 2.0);
+        assert!(roots.player.n_pool > bal.player.n_pool);
+        assert!(roots.player.leaf_area() < bal.player.leaf_area());
+
+        // Non-balanced starts log their opening choice.
+        assert_eq!(bal.events.len(), 1);
+        assert!(leaves.events.iter().any(|e| e.text.contains("broad first leaves")));
+        assert!(stem.events.iter().any(|e| e.text.contains("tall stem")));
+        assert!(roots.events.iter().any(|e| e.text.contains("deep first roots")));
     }
 }

@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.33 (version 0.0.33): seedling start split (spend the seed's reserves at sprouting)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.32`.
+- **Seedling start split (`src/sim/site.rs`, `src/sim/plant.rs`, `src/sim/world.rs`)**: added `SproutStart` (`Balanced`, `Leaves`, `Stem`, `Roots`), `Plant::apply_sprout_start`, and `World::plant_player_with_start`. Spending the seed's initial sugar shifts starting resources without creating free carbon: `Broad leaves` opens a large cotyledon with extra shoot sugar at the cost of thinner roots; `Tall stem` stretches the first shoot above snails/litter with smaller cotyledons and lighter roots; `Deep roots` doubles starting taproot mass and adds nitrogen at the cost of smaller first leaves. Non-balanced starts log their opening choice on day 1; `plant_player` stays `Balanced` for backwards compatibility.
+- **Seed screen & Guide (`src/game/choose.rs`, `src/game/widgets.rs`, `src/game/guide_text.rs`, `ROADMAP.md`, `Cargo.toml`)**: added the `Start` button row (`Balanced`, `Broad leaves`, `Tall stem`, `Deep roots`) aligned right beside `Place` and `Site` on the seed screen, added `Action::Start(usize)` and four Guide entries (`start_balanced`, `start_leaves`, `start_stem`, `start_roots`), updated `What's new` (`0.0.33`), and ticked the item on `ROADMAP.md`.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 175 passed, 0 failed, 1 ignored (including `sprout_start_splits_reserves_with_real_tradeoffs`).
+- Smoke: `--smoke-test --shots` (inspected `0a_choose_seed.png`: `Place` + `Site` + `Start` align cleanly on one row at 1600x900) and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.32 (version 0.0.32): two payoff/cost tests for every older DNA value + missing trade-offs wired
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.31`.
 - **Two tests per older DNA value (`src/sim/acclim.rs`)**: added 18 payoff/cost unit tests covering all 9 older values listed on `ROADMAP.md` (`RootShare`, `ShadeStretch`, `LeafPower`, `LeafLife`, `InternodeLength`, `Branching`, `Leader`, `WoodDensity`, `SeedNumber`), verifying one condition where high wins and one where high loses.

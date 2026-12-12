@@ -9,7 +9,7 @@ use super::saves::{self, CurrentGame, Listed, SaveDir, WorldGen};
 use super::{Clock, CrashNote, HomeRequest, Phase, Sim, Toast, DAY_SECONDS, MORNING};
 use crate::files;
 use crate::sim::biome::Biome;
-use crate::sim::site::Site;
+use crate::sim::site::{Site, SproutStart};
 use crate::sim::dna::Dna;
 use crate::sim::plant::Plant;
 use crate::sim::preview::{grow_preview, PREVIEW_DAYS};
@@ -53,6 +53,8 @@ pub struct ChooseState {
     pub biome: Biome,
     /// Where the seed sprouts (index into `Site::ALL`).
     pub site: usize,
+    /// How the seed spends its starting sugar (index into `SproutStart::ALL`).
+    pub start: usize,
     /// Optional species filter on the seed screen (`None` = any species).
     pub species: Option<usize>,
 }
@@ -86,7 +88,7 @@ fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = offer_seeds(&sim.0, 0, None);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome(), site: 0, species: None });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome(), site: 0, start: 0, species: None });
 }
 
 impl ChooseState {
@@ -173,6 +175,10 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(18), px(4), px(0), px(0)), ..default() }));
                     for (i, s) in Site::ALL.iter().enumerate() {
                         row.spawn(gbutton(s.name(), Action::Site(i)));
+                    }
+                    row.spawn((Text::new("Start"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(18), px(4), px(0), px(0)), ..default() }));
+                    for (i, s) in SproutStart::ALL.iter().enumerate() {
+                        row.spawn(gbutton(s.name(), Action::Start(i)));
                     }
                 });
                 // Species choice: Any or one of the real species so you can pick what you play.
@@ -534,6 +540,12 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                     b.on = on;
                 }
             }
+            Action::Start(i) => {
+                let on = i == st.start;
+                if b.on != on {
+                    b.on = on;
+                }
+            }
             Action::Species(s) => {
                 let on = s == st.species;
                 if b.on != on {
@@ -655,6 +667,11 @@ fn actions(
                     st.dirty = true;
                 }
             }
+            Action::Start(i) => {
+                if i < SproutStart::ALL.len() && i != st.start {
+                    st.start = i;
+                }
+            }
             Action::Load => {
                 st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
                 st.loading = true;
@@ -724,7 +741,8 @@ fn actions(
                 let Some(i) = st.selected else { continue };
                 let dna = st.offers[i].clone();
                 let name = st.name.clone();
-                sim.0.plant_player(dna, &name);
+                let start = SproutStart::ALL.get(st.start).copied().unwrap_or_default();
+                sim.0.plant_player_with_start(dna, &name, start);
                 *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING };
                 // A new game: its own save file, written now so it shows in Load straight away.
                 *current = CurrentGame { path: None, created: saves::now() };

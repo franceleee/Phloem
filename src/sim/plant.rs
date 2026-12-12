@@ -374,6 +374,49 @@ impl Plant {
         p
     }
 
+    /// Split the seed's starting reserves at sprouting (ROADMAP 0.0.19).
+    /// `Balanced` leaves the default seedling unchanged.
+    pub fn apply_sprout_start(&mut self, start: super::site::SproutStart) {
+        use super::site::SproutStart;
+        match start {
+            SproutStart::Balanced => {}
+            SproutStart::Leaves => {
+                self.root_sugar = 1.05;
+                self.root_mass = 0.16;
+                if let Some(ph) = self.phytomers.get_mut(0) {
+                    ph.sugar = 0.50;
+                    if let Some(l) = &mut ph.leaf {
+                        l.max_area *= 1.15;
+                        l.area = l.max_area * 0.95;
+                    }
+                }
+            }
+            SproutStart::Stem => {
+                self.root_sugar = 1.05;
+                self.root_mass = 0.18;
+                if let Some(ph) = self.phytomers.get_mut(0) {
+                    ph.length = 0.07;
+                    ph.target_len = (self.traits.internode_len * 1.25).max(0.08);
+                    ph.sugar = 0.45;
+                    if let Some(l) = &mut ph.leaf {
+                        l.area = l.max_area * 0.35;
+                    }
+                }
+            }
+            SproutStart::Roots => {
+                self.root_sugar = 1.35;
+                self.root_mass = 0.55;
+                self.n_pool = 0.08;
+                if let Some(ph) = self.phytomers.get_mut(0) {
+                    ph.sugar = 0.18;
+                    if let Some(l) = &mut ph.leaf {
+                        l.area = l.max_area * 0.30;
+                    }
+                }
+            }
+        }
+    }
+
     fn attach_leaf(&mut self, i: usize, start_frac: f32) {
         let max_area = self.traits.leaf_area;
         let ph = &self.phytomers[i];

@@ -357,10 +357,16 @@ impl World {
         self.log(format!("The climate is now the {}'s, from tomorrow on.", biome.name().to_lowercase()));
     }
 
-    /// Put the chosen seed in the ground. Only meant for day 0, before the first step.
+    /// Put the chosen seed in the ground (balanced start). Only meant for day 0, before the first step.
     pub fn plant_player(&mut self, dna: Dna, name: &str) {
+        self.plant_player_with_start(dna, name, super::site::SproutStart::Balanced);
+    }
+
+    /// Put the chosen seed in the ground, splitting its starting reserves according to `start`.
+    pub fn plant_player_with_start(&mut self, dna: Dna, name: &str, start: super::site::SproutStart) {
         let origin = self.player.origin;
         self.player = Plant::new(dna, origin);
+        self.player.apply_sprout_start(start);
         self.player.species = Some(self.player.kind_index() as u16);
         self.player.refresh_geometry();
         self.season_stats = SeasonStats::begin(self.player.height());
@@ -372,6 +378,9 @@ impl World {
         self.events.clear();
         let text = germination_text(&self.player_name);
         self.log(text);
+        if let Some(note) = start.note() {
+            self.log(note.to_string());
+        }
         self.version += 1;
     }
 

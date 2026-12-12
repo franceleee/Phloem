@@ -97,7 +97,7 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] Snails: an early grazer that eats low leaves; Defence puts them off
 - [x] Soil exploration: Water and Nitrogen maps show only soil the roots have felt; finds are named
 - [x] First-season milestones: short log lines for firsts (true leaf, first branch, first weather survived, growing past a neighbour, height marks) (0.0.24)
-- [ ] Spend the seed's reserves: at sprouting, split the seed sugar between a leaf-first and a root-first start
+- [x] Spend the seed's reserves: at sprouting, split the seed sugar between a leaf-first and a root-first start (0.0.33: Balanced, Broad leaves, Tall stem, Deep roots)
 - [x] Early fungus encounter: done as the early fungus contract (see 0.0.21)
 - [x] Draw a cue for poisoned neighbours (Toxin): a violet ring, wisps and crosses (0.0.23)
 
