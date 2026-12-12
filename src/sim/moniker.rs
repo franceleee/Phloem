@@ -15,7 +15,7 @@ pub struct Moniker {
 
 /// Gene readings (0..1) that make each moniker; a pair (gene, high) counts the gene as it is
 /// when `high`, else as 1 - gene. A moniker's score is the mean of its readings.
-const READINGS: [&[(Gene, bool)]; 8] = [
+const READINGS: [&[(Gene, bool)]; 9] = [
     // Fast Pioneer: soft wood, short-lived leaves, strong leaves, plenty of seed.
     &[(WoodDensity, false), (LeafLife, false), (LeafPower, true), (SeedNumber, true)],
     // Deep Drinker: roots first, bold with water.
@@ -32,9 +32,11 @@ const READINGS: [&[(Gene, bool)]; 8] = [
     &[(Branching, true), (Leader, false), (LeafSize, true)],
     // Root Miser: roots first, cautious with water, compact.
     &[(RootShare, true), (WaterCaution, true), (InternodeLength, false)],
+    // Chemical Bully: strong root toxins and roots first.
+    &[(ToxinStrength, true), (RootShare, true)],
 ];
 
-pub const MONIKERS: [Moniker; 9] = [
+pub const MONIKERS: [Moniker; 10] = [
     Moniker { name: "Fast Pioneer", about: "Soft wood, quick leaves and plenty of seed: first into any gap, rarely there for long." },
     Moniker { name: "Deep Drinker", about: "Puts its sugar into roots and keeps drinking as the soil dries: hard on the water around it." },
     Moniker { name: "Shade Lurker", about: "Waits under others on long-lived leaves and does not stretch: patient, and there for years." },
@@ -43,6 +45,7 @@ pub const MONIKERS: [Moniker; 9] = [
     Moniker { name: "Careful Saver", about: "Closes up at the first dry day: it seldom wilts and seldom hurries." },
     Moniker { name: "Wide Sprawler", about: "Branches early and wide and claims the light beside it." },
     Moniker { name: "Root Miser", about: "Hoards its sugar in roots and spends water carefully: slow above ground, sure below." },
+    Moniker { name: "Chemical Bully", about: "Spends spare sugar poisoning the topsoil around its roots, weakening smaller neighbours and seedlings nearby." },
     Moniker { name: "Steady Generalist", about: "Nothing extreme: a little of everything, and no clear weakness." },
 ];
 
@@ -54,8 +57,8 @@ const CONTRADICTS: f32 = 0.4;
 
 /// Each moniker's score for this DNA (the generalist's is fixed at the threshold; a moniker
 /// one of whose genes leans the other way scores 0).
-pub fn scores(dna: &Dna) -> [f32; 9] {
-    let mut s = [STANDS_OUT; 9];
+pub fn scores(dna: &Dna) -> [f32; 10] {
+    let mut s = [STANDS_OUT; 10];
     for (k, r) in READINGS.iter().enumerate() {
         let reads: Vec<f32> = r.iter().map(|&(g, high)| if high { dna.value(g) } else { 1.0 - dna.value(g) }).collect();
         s[k] = if reads.iter().any(|&v| v < CONTRADICTS) { 0.0 } else { reads.iter().sum::<f32>() / reads.len() as f32 };
@@ -109,7 +112,7 @@ mod tests {
     #[test]
     fn random_seeds_meet_every_moniker() {
         let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(3);
-        let mut seen = [0usize; 9];
+        let mut seen = [0usize; 10];
         for _ in 0..2000 {
             let d = Dna::random(&mut rng);
             let m = of(&d);

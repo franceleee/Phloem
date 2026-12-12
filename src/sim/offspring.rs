@@ -426,6 +426,37 @@ impl World {
                 }
             }
         }
+        // Clonal runner supply lines: nearby runners of your species share sugar and water with
+        // your plant across wet/sunny vs dry/shaded patches.
+        if self.player.alive {
+            let p_k = self.player.kind_index() as u16;
+            let po = self.player.origin;
+            for r in self.rivals.iter_mut().filter(|r| r.alive) {
+                let Some(l) = &r.lineage else { continue };
+                if !l.runner || l.species != p_k {
+                    continue;
+                }
+                if (r.x - po.x).hypot(r.z - po.z) > 2.5 {
+                    continue;
+                }
+                // Sugar sharing: flows from the richer clonal patch to the poorer one (up to 0.06 g/day).
+                if self.player.root_sugar > 2.0 && r.reserve < self.player.root_sugar * 0.35 {
+                    let flow = (self.player.root_sugar * 0.02).min(0.06);
+                    self.player.root_sugar -= flow;
+                    r.reserve += flow;
+                } else if r.reserve > 2.0 && self.player.root_sugar < r.reserve * 0.35 {
+                    let flow = (r.reserve * 0.02).min(0.06);
+                    r.reserve -= flow;
+                    self.player.root_sugar += flow;
+                }
+                // Water sharing: stolon equalizes moisture stress between wet and dry micro-patches.
+                if self.player.water_status > 0.75 && r.water_status < 0.50 {
+                    r.water_status = (r.water_status + 0.08).min(0.75);
+                } else if r.water_status > 0.75 && self.player.water_status < 0.50 {
+                    self.player.water_status = (self.player.water_status + 0.08).min(0.75);
+                }
+            }
+        }
     }
 
     /// Root a runner of species `k` from a parent at (x, z): the same DNA, a little established.
@@ -750,5 +781,26 @@ mod tests {
         assert!(w.play_as_offspring(pid));
         assert_eq!(w.player.dna, orig_dna);
         assert_eq!(w.lineage.current_gen, 0);
+    }
+
+    #[test]
+    fn clonal_runners_share_sugar_and_water_across_patches() {
+        let fern = k("Nephrolepis exaltata");
+        let mut w = world_of(fern);
+        let dna = w.player.dna.clone();
+        let sp = w.lineage_species(fern);
+        let rid = w.next_id;
+        w.next_id += 1;
+        let mut runner = Rival::new_as(Form::Herb, rid, sp, w.player.origin.x + 1.0, w.player.origin.z, dna, 0.5);
+        runner.lineage = Some(Lineage { generation: 0, mother: 0, born: 10, runner: true, species: fern as u16 });
+        runner.reserve = 10.0;
+        runner.water_status = 0.9;
+        w.rivals.push(runner);
+
+        w.player.root_sugar = 0.5;
+        w.player.water_status = 0.3;
+        w.runner_step(Rest::None);
+        assert!(w.player.root_sugar > 0.5, "rich runner sends sugar to hungry parent: {}", w.player.root_sugar);
+        assert!(w.player.water_status > 0.3, "wet runner eases dry parent's water stress: {}", w.player.water_status);
     }
 }

@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.37 (version 0.0.37): Chemical Bully rivals & clonal runner supply lines
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.36`.
+- **Chemical Bully rivals (`src/sim/moniker.rs`, `src/sim/world.rs`)**: added the `Chemical Bully` moniker (`ToxinStrength` + `RootShare`, 10 monikers total). Living non-lineage rivals with `ToxinStrength > 0.65` and spare reserves now secrete allelopathic toxins into the shared `Soil::toxin` grid around their roots; if your roots sit in rival-poisoned topsoil (while your own `Toxin` is off), extra root detox upkeep nudges you to steer around them.
+- **Clonal runner supply lines (`src/sim/offspring.rs`)**: nearby living clonal runners of your species (within 2.5 m) now share sugar (up to `0.06 g/day` from richer to poorer patch) and equalize water stress (`water_status`) with your plant across wet/sunny and dry/shaded micro-patches.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.37` and added the `0.0.37` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 181 passed, 0 failed, 1 ignored (including `random_seeds_meet_every_moniker` with Chemical Bully and `clonal_runners_share_sugar_and_water_across_patches`).
+- Smoke: `--smoke-test --shots` and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.36 (version 0.0.36): Soil toxin tile layer & Storm nutrient pulse
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.35`.
 - **Soil toxin tile layer (`src/sim/soil.rs`, `src/sim/world.rs`, `src/sim/offspring.rs`, `src/sim/fungus.rs`)**: added `Soil::toxin` (`#[serde(default)]`, 0..1 per cell) with daily decay that accelerates in heavy rain. `allelopathy_step` writes root toxins into the soil cells of your `root_zone`; waking seeds in `seed_bank_step` suffer up to 75% lower germination on toxic tiles (making seed travel distance matter strategically); fungal networks gather less nitrogen from poisoned soil tiles.

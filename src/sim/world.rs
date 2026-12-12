@@ -883,6 +883,45 @@ impl World {
     /// you shrug it off. Nothing is made during a rest, and only as much as the roots can pay for.
     fn allelopathy_step(&mut self, rest: Rest) {
         self.poisoned = 0;
+        // Chemical Bully neighbours poison the topsoil around their own roots during growing days.
+        if rest == Rest::None {
+            let mut rival_tox = Vec::new();
+            for r in self.rivals.iter_mut().filter(|r| r.alive && r.lineage.is_none()) {
+                let ts = r.dna.value(super::genes::Gene::ToxinStrength);
+                if ts > 0.65 && r.reserve > r.root_c * 0.2 {
+                    let cost = r.root_c * 0.008 * (ts - 0.5);
+                    r.reserve -= cost;
+                    rival_tox.push((r.x, r.z, (ts - 0.5) * 0.22));
+                }
+            }
+            for (rx, rz, amt) in rival_tox {
+                if let Some((cx, cz)) = self.soil.cell_at(rx, rz) {
+                    let c = self.soil.idx(cx, cz);
+                    self.soil.add_toxin(c, amt);
+                    for (dx, dz) in [(-1i32, 0), (1, 0), (0, -1), (0, 1)] {
+                        let (nx, nz) = (cx as i32 + dx, cz as i32 + dz);
+                        if nx >= 0 && nz >= 0 && nx < self.soil.nx as i32 && nz < self.soil.nz as i32 {
+                            let ni = self.soil.idx(nx as usize, nz as usize);
+                            self.soil.add_toxin(ni, amt * 0.45);
+                        }
+                    }
+                }
+            }
+            // If your roots sit in rival-poisoned soil (while your own Toxin is off), extra root
+            // detox upkeep nudges you to steer your roots away.
+            if self.player.alive && self.player.toxin < 0.05 && !self.player.root_zone.cells.is_empty() {
+                let mut tsum = 0.0;
+                for &(c, _, _) in &self.player.root_zone.cells {
+                    tsum += self.soil.toxin_at(c);
+                }
+                let avg = tsum / self.player.root_zone.cells.len() as f32;
+                if avg > 0.12 {
+                    let stress = self.player.root_mass * 0.006 * avg;
+                    self.player.root_sugar -= stress;
+                    self.player.report.respiration += stress;
+                }
+            }
+        }
         let p = &mut self.player;
         let want = p.toxin.clamp(0.0, 1.0);
         if !p.alive || want < 0.01 || rest != Rest::None {
