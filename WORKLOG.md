@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.46 (version 0.0.46): Biome-specific 3D botanical frameworks (Desert, Wetland, Alpine)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.45`.
+- **7 new biome-specific 3D `BodyPlan`s (`src/game/flora_mesh.rs`, `src/game/flora_render.rs`)**:
+  - **Desert:** `ColumnarCactus` (fluted 6-ribbed saguaro/cardón column via `add_ribbed_tube`, curving upward arms, apical crown blossoms/fruit, sage-green cactus material), `SucculentRosette` (spiral agave/yucca fleshy blades + central flower stalk), and `DesertScrub` (gnarled multi-stemmed creosote/acacia silhouette).
+  - **Wetland:** `CypressTree` (dramatic flared swamp buttress trunk ringed with 6 emerging 3D cypress knees + wide feathery canopy) and `ReedClump` (arching sedges/reeds + upright stalks with 3D cattail heads).
+  - **Alpine:** `Krummholz` (wind-sculpted, leeward-leaning gnarled timberline pine) and `CushionPlant` (compact rock-hugging dome dotted with bright alpine blossoms).
+  - All 7 operate completely unskinned with baked hemisphere/sun/AO shading and automatically accept organ skins when textures are added later.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.46` and added the `0.0.46` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 185 passed, 0 failed, 1 ignored (all 16 `BodyPlan`s × 4 variants verified).
+- Smoke: Desert `--shots` (`exit=0`), Wetland `--shots` (`exit=0`), Alpine `--shots` (`exit=0`), and `--saves` twice (save + Continue, `exit=0` each). Visually inspected `10_summer_dawn.png` across all three biomes.
+
 ## 2026-12-12 [Gemini], branch 0.0.45 (version 0.0.45): Save/Load overhaul + full UI scroll & Escape audit
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.44`.
 - **In-game `Load` (`Ctrl+L`) & Load screen overhaul (`src/game/choose.rs`, `src/game/saves.rs`, `src/game/ui.rs`, `src/game/widgets.rs`)**:

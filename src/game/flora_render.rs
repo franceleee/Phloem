@@ -140,9 +140,10 @@ const FRUIT_PALETTE: [Color; 4] = [
 struct FloraAssets {
     /// Pre-built standalone (unskinned) 3D meshes per `(BodyPlan, variant)`.
     frames: HashMap<(BodyPlan, usize), FrameMeshes>,
-    /// Unskinned wood materials: woody bark, herbaceous green stem, and translucent veil wood.
+    /// Unskinned wood materials: woody bark, herbaceous green stem, sage cactus body, and translucent veil wood.
     wood_bark: Handle<StandardMaterial>,
     wood_stem: Handle<StandardMaterial>,
+    wood_cactus: Handle<StandardMaterial>,
     wood_veil: Handle<StandardMaterial>,
     /// Unskinned foliage materials: `[hue_bucket][look]`.
     unskinned_foliage: Vec<[Handle<StandardMaterial>; LOOKS]>,
@@ -191,6 +192,11 @@ fn setup_flora(
     let wood_stem = materials.add(StandardMaterial {
         base_color: pal::STEM_GREEN,
         perceptual_roughness: 0.85,
+        ..default()
+    });
+    let wood_cactus = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.42, 0.56, 0.36),
+        perceptual_roughness: 0.80,
         ..default()
     });
     let wood_veil = materials.add(StandardMaterial {
@@ -250,6 +256,7 @@ fn setup_flora(
         frames,
         wood_bark,
         wood_stem,
+        wood_cactus,
         wood_veil,
         unskinned_foliage,
         flower_mats,
@@ -350,6 +357,7 @@ fn kit_for(r: &Rival, w: &World) -> Option<&'static OrganCard> {
 
 /// Choose the 3D `BodyPlan` for a rival based on its age, species form/habit, and biome.
 fn plan_for(r: &Rival, w: &World, rf: bool) -> BodyPlan {
+    use crate::sim::biome::Biome;
     if super::rival_render::seedling_age(r.age) {
         return BodyPlan::Seedling;
     }
@@ -368,12 +376,31 @@ fn plan_for(r: &Rival, w: &World, rf: bool) -> BodyPlan {
             _ => {}
         }
     }
-    match r.form {
-        Form::Tree if rf && hash01(r.species, 41) < 1.0 / 6.0 => BodyPlan::Palm,
-        Form::Tree if !rf && !r.deciduous() => BodyPlan::Conifer,
-        Form::Tree => BodyPlan::BroadleafTree,
-        Form::Shrub => BodyPlan::Shrub,
-        Form::Herb => BodyPlan::Herb,
+    match w.biome() {
+        Biome::Desert => match r.form {
+            Form::Tree => BodyPlan::ColumnarCactus,
+            Form::Shrub => BodyPlan::DesertScrub,
+            Form::Herb => BodyPlan::SucculentRosette,
+        },
+        Biome::Wetland => match r.form {
+            Form::Tree if hash01(r.species, 41) < 0.65 => BodyPlan::CypressTree,
+            Form::Tree => BodyPlan::BroadleafTree,
+            Form::Shrub => BodyPlan::Shrub,
+            Form::Herb => BodyPlan::ReedClump,
+        },
+        Biome::Alpine => match r.form {
+            Form::Tree if hash01(r.species, 41) < 0.60 => BodyPlan::Krummholz,
+            Form::Tree => BodyPlan::Conifer,
+            Form::Shrub => BodyPlan::Krummholz,
+            Form::Herb => BodyPlan::CushionPlant,
+        },
+        Biome::Rainforest | Biome::Woodland => match r.form {
+            Form::Tree if rf && hash01(r.species, 41) < 1.0 / 6.0 => BodyPlan::Palm,
+            Form::Tree if !rf && !r.deciduous() => BodyPlan::Conifer,
+            Form::Tree => BodyPlan::BroadleafTree,
+            Form::Shrub => BodyPlan::Shrub,
+            Form::Herb => BodyPlan::Herb,
+        },
     }
 }
 
@@ -432,7 +459,10 @@ fn wood_mat_for(assets: &FloraAssets, plan: BodyPlan, skin_key: Option<&'static 
     if look == VEIL {
         return assets.wood_veil.clone();
     }
-    if matches!(plan, BodyPlan::Seedling | BodyPlan::Herb | BodyPlan::Fern | BodyPlan::AirPlant) {
+    if plan == BodyPlan::ColumnarCactus {
+        return assets.wood_cactus.clone();
+    }
+    if matches!(plan, BodyPlan::Seedling | BodyPlan::Herb | BodyPlan::Fern | BodyPlan::AirPlant | BodyPlan::SucculentRosette | BodyPlan::ReedClump) {
         return assets.wood_stem.clone();
     }
     if let Some(key) = skin_key {
@@ -458,17 +488,17 @@ fn plant_scales(r: &Rival, plan: BodyPlan) -> (Vec3, Vec3, bool) {
     let leafy = if r.deciduous() { r.foliage().clamp(0.0, 1.0) } else { 1.0 };
     let bare = r.deciduous() && leafy < 0.06;
     let rad = match plan {
-        BodyPlan::Palm => (r.crown_r * 0.92).clamp(h * 0.16, h * 0.48),
-        BodyPlan::BroadleafTree => (r.crown_r * 1.05).clamp(h * 0.22, h * 0.85),
-        BodyPlan::Conifer => (r.crown_r * 0.95).clamp(h * 0.18, h * 0.52),
-        BodyPlan::Shrub => (r.crown_r * 1.10).clamp(h * 0.35, h * 1.05),
-        BodyPlan::Herb | BodyPlan::Fern | BodyPlan::AirPlant => (r.crown_r * 1.25).clamp(h * 0.45, h * 1.35),
+        BodyPlan::Palm | BodyPlan::ColumnarCactus => (r.crown_r * 0.92).clamp(h * 0.16, h * 0.48),
+        BodyPlan::BroadleafTree | BodyPlan::CypressTree => (r.crown_r * 1.05).clamp(h * 0.22, h * 0.85),
+        BodyPlan::Conifer | BodyPlan::Krummholz => (r.crown_r * 0.95).clamp(h * 0.18, h * 0.58),
+        BodyPlan::Shrub | BodyPlan::DesertScrub => (r.crown_r * 1.10).clamp(h * 0.35, h * 1.05),
+        BodyPlan::Herb | BodyPlan::Fern | BodyPlan::AirPlant | BodyPlan::SucculentRosette | BodyPlan::ReedClump | BodyPlan::CushionPlant => (r.crown_r * 1.25).clamp(h * 0.45, h * 1.35),
         BodyPlan::Vine => (r.crown_r * 0.90).clamp(h * 0.16, h * 0.55),
         BodyPlan::Seedling => (r.crown_r * 1.15).clamp(h * 0.45, h * 1.10),
     };
     let wood_rad = match plan {
-        BodyPlan::Palm => (rad * 0.72).clamp(h * 0.12, h * 0.36),
-        BodyPlan::BroadleafTree | BodyPlan::Conifer => rad.clamp(h * 0.18, h * 0.75),
+        BodyPlan::Palm | BodyPlan::ColumnarCactus => (rad * 0.72).clamp(h * 0.12, h * 0.36),
+        BodyPlan::BroadleafTree | BodyPlan::Conifer | BodyPlan::CypressTree | BodyPlan::Krummholz => rad.clamp(h * 0.18, h * 0.75),
         _ => rad,
     };
     let fol_w = if bare { 0.0 } else { rad * (0.65 + 0.35 * leafy.sqrt()) };

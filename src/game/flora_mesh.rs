@@ -29,10 +29,24 @@ pub enum BodyPlan {
     Vine,
     /// Epiphytic air plant (orchid / bromeliad rosette) with aerial roots and flower spike.
     AirPlant,
+    /// Desert: fluted columnar cactus (saguaro / cardon) with curving upward arms.
+    ColumnarCactus,
+    /// Desert: tight spiral of thick pointed succulent blades (agave / yucca) with central stalk.
+    SucculentRosette,
+    /// Desert: low, gnarled spreading woody scrub (creosote / mesquite / acacia) with sparse leaves.
+    DesertScrub,
+    /// Wetland: buttressed swamp cypress ringed with emerging 3D cypress knees.
+    CypressTree,
+    /// Wetland: arching sedges and cattails with dark 3D seed spikes.
+    ReedClump,
+    /// Alpine: wind-sculpted, leeward-leaning gnarled timberline pine (krummholz).
+    Krummholz,
+    /// Alpine: compact rock-hugging cushion mound dotted with tiny alpine blossoms.
+    CushionPlant,
 }
 
 impl BodyPlan {
-    pub const ALL: [BodyPlan; 9] = [
+    pub const ALL: [BodyPlan; 16] = [
         BodyPlan::Seedling,
         BodyPlan::BroadleafTree,
         BodyPlan::Conifer,
@@ -42,6 +56,13 @@ impl BodyPlan {
         BodyPlan::Fern,
         BodyPlan::Vine,
         BodyPlan::AirPlant,
+        BodyPlan::ColumnarCactus,
+        BodyPlan::SucculentRosette,
+        BodyPlan::DesertScrub,
+        BodyPlan::CypressTree,
+        BodyPlan::ReedClump,
+        BodyPlan::Krummholz,
+        BodyPlan::CushionPlant,
     ];
 }
 
@@ -176,6 +197,34 @@ fn add_tube(b: &mut Buf, a: Vec3, c: Vec3, ra: f32, rc: f32, sides: usize, ao_a:
         tri(&mut b.pos, &mut b.norm, &mut b.col, a0, c0, c1, ca0, cc0, cc1);
         tri(&mut b.pos, &mut b.norm, &mut b.col, a0, c1, a1, ca0, cc1, ca1);
         let (u0, u1) = (bark_u(k, sides), bark_u(k + 1, sides));
+        b.uv.extend([[u0, v0], [u0, v1], [u1, v1], [u0, v0], [u1, v1], [u1, v0]]);
+    }
+}
+
+/// One fluted/ribbed 3D cactus column segment (alternating ridges and grooves).
+#[allow(clippy::too_many_arguments)]
+fn add_ribbed_tube(b: &mut Buf, a: Vec3, c: Vec3, ra: f32, rc: f32, ribs: usize, ao_a: f32, ao_c: f32, v0: f32, v1: f32) {
+    let n = ribs * 2;
+    let axis = (c - a).normalize_or(Vec3::Y);
+    let side = if axis.y.abs() < 0.92 { axis.cross(Vec3::Y).normalize() } else { axis.cross(Vec3::X).normalize() };
+    let fwd = side.cross(axis);
+    let ring = |center: Vec3, rad: f32, k: usize| {
+        let ang = k as f32 / n as f32 * TAU;
+        let flute = if k % 2 == 0 { 1.16 } else { 0.84 };
+        let dir = side * ang.cos() + fwd * ang.sin();
+        (center + dir * (rad * flute), dir)
+    };
+    for k in 0..n {
+        let (a0, na0) = ring(a, ra, k);
+        let (a1, na1) = ring(a, ra, k + 1);
+        let (c0, nc0) = ring(c, rc, k);
+        let (c1, nc1) = ring(c, rc, k + 1);
+        let groove_ao = if k % 2 == 1 { 0.86 } else { 1.02 };
+        let (ca0, ca1) = (bake_shade(na0, ao_a * groove_ao), bake_shade(na1, ao_a * groove_ao));
+        let (cc0, cc1) = (bake_shade(nc0, ao_c * groove_ao), bake_shade(nc1, ao_c * groove_ao));
+        tri(&mut b.pos, &mut b.norm, &mut b.col, a0, c0, c1, ca0, cc0, cc1);
+        tri(&mut b.pos, &mut b.norm, &mut b.col, a0, c1, a1, ca0, cc1, ca1);
+        let (u0, u1) = (bark_u(k, n), bark_u(k + 1, n));
         b.uv.extend([[u0, v0], [u0, v1], [u1, v1], [u0, v0], [u1, v1], [u1, v0]]);
     }
 }
@@ -549,6 +598,237 @@ fn build_skeleton(plan: BodyPlan, variant: usize) -> (Mesh, Vec<LeafAnchor>, Vec
                 });
             }
         }
+
+        BodyPlan::ColumnarCactus => {
+            // Fluted 6-ribbed columnar cactus with 1..3 curving upward arms and crown blossoms.
+            let r0 = 0.18 + 0.03 * rnd(1);
+            add_root_flare(&mut wood, Vec3::ZERO, r0 * 0.92, 0.10, 0.05, 0.04);
+            let segs = 5;
+            let mut prev = Vec3::new(0.0, 0.04, 0.0);
+            for s in 1..=segs {
+                let t = s as f32 / segs as f32;
+                let next = Vec3::new((rnd(2) - 0.5) * 0.05 * t, 0.04 + 0.92 * t, (rnd(3) - 0.5) * 0.05 * t);
+                let ra = r0 * (1.0 - (s - 1) as f32 / segs as f32 * 0.18);
+                let rc = if s == segs { r0 * 0.48 } else { r0 * (1.0 - t * 0.18) };
+                add_ribbed_tube(&mut wood, prev, next, ra, rc, 6, 0.80 + 0.16 * t, 0.84 + 0.14 * t, (s - 1) as f32, s as f32);
+                prev = next;
+            }
+            blooms.push(BloomAnchor { pos: prev + Vec3::Y * 0.02, dir: Vec3::Y, size: 0.14 });
+            // 2..3 classic curving upward saguaro arms.
+            let arms = 2 + (variant % 2);
+            let yaw0 = rnd(5) * TAU;
+            for a_idx in 0..arms {
+                let ang = yaw0 + a_idx as f32 * TAU / arms as f32 + (rnd(10 + a_idx as u32) - 0.5) * 0.5;
+                let y0 = 0.34 + 0.16 * a_idx as f32 + 0.06 * rnd(20 + a_idx as u32);
+                let reach = 0.32 + 0.10 * rnd(30 + a_idx as u32);
+                let p0 = Vec3::new(0.0, y0, 0.0);
+                let elbow = Vec3::new(ang.cos() * reach, y0 + 0.06, ang.sin() * reach);
+                let top = Vec3::new(ang.cos() * (reach * 1.05), (y0 + 0.36 + 0.12 * rnd(40 + a_idx as u32)).min(0.92), ang.sin() * (reach * 1.05));
+                let ar = r0 * 0.68;
+                add_ribbed_tube(&mut wood, p0, elbow, ar * 0.82, ar, 5, 0.82, 0.90, 0.0, 1.0);
+                add_ribbed_tube(&mut wood, elbow, top, ar, ar * 0.55, 5, 0.90, 0.98, 1.0, 2.2);
+                blooms.push(BloomAnchor { pos: top + Vec3::Y * 0.02, dir: Vec3::Y, size: 0.12 });
+            }
+        }
+
+        BodyPlan::SucculentRosette => {
+            // Thick, pointed agave/yucca blades radiating in a tight spiral rosette + central flower stalk.
+            add_root_flare(&mut wood, Vec3::ZERO, 0.10, 0.08, 0.06, 0.03);
+            let blades = 14usize;
+            let yaw0 = rnd(1) * TAU;
+            for i in 0..blades {
+                let ang = yaw0 + i as f32 * 2.39996;
+                let frac = i as f32 / (blades - 1) as f32;
+                let pitch = 0.92 - frac * 0.78;
+                let dir = Vec3::new(ang.cos(), pitch, ang.sin()).normalize();
+                leaves.push(LeafAnchor {
+                    base: Vec3::new(ang.cos() * 0.05, 0.05 + 0.06 * (1.0 - frac), ang.sin() * 0.05),
+                    dir,
+                    normal: Vec3::Y,
+                    len: 0.54 + 0.24 * frac,
+                    droop: 0.04 + 0.12 * frac,
+                    crown_ao: 0.96 - 0.22 * frac,
+                    flip: i % 2 == 1,
+                    narrow: true,
+                });
+            }
+            let stalk_top = Vec3::new(0.0, 0.96, 0.0);
+            add_tube(&mut wood, Vec3::new(0.0, 0.08, 0.0), stalk_top, 0.032, 0.014, 4, 0.82, 0.96, 0.0, 2.0);
+            for k in 0..3 {
+                let y = 0.72 + k as f32 * 0.11;
+                let a = yaw0 + k as f32 * 2.1;
+                blooms.push(BloomAnchor { pos: Vec3::new(a.cos() * 0.08, y, a.sin() * 0.08), dir: Vec3::new(a.cos(), 0.6, a.sin()).normalize(), size: 0.11 });
+            }
+        }
+
+        BodyPlan::DesertScrub => {
+            // Low, gnarled, multi-stemmed desert scrub (acacia/mesquite/creosote) with sparse drought foliage.
+            add_root_flare(&mut wood, Vec3::ZERO, 0.095, 0.10, 0.07, 0.04);
+            let stems = 5usize;
+            let yaw0 = rnd(1) * TAU;
+            for s in 0..stems {
+                let ang = yaw0 + s as f32 / stems as f32 * TAU + (rnd(10 + s as u32) - 0.5) * 0.45;
+                let reach = 0.48 + 0.18 * rnd(20 + s as u32);
+                let top_y = 0.58 + 0.24 * rnd(30 + s as u32);
+                let kink = Vec3::new((ang + 0.35).cos() * reach * 0.48, top_y * 0.48, (ang + 0.35).sin() * reach * 0.48);
+                let end = Vec3::new(ang.cos() * reach, top_y, ang.sin() * reach);
+                add_tube(&mut wood, Vec3::new(0.0, 0.05, 0.0), kink, 0.044, 0.028, 4, 0.78, 0.88, 0.0, 1.0);
+                add_tube(&mut wood, kink, end, 0.028, 0.014, 3, 0.88, 0.94, 1.0, 2.0);
+                blooms.push(BloomAnchor { pos: end + Vec3::Y * 0.03, dir: Vec3::Y, size: 0.10 });
+                for lf in 0..3 {
+                    let la = ang + (lf as f32 - 1.0) * 0.95;
+                    let dir = Vec3::new(la.cos(), 0.15 + 0.25 * rnd(40 + (s * 3 + lf) as u32), la.sin()).normalize();
+                    leaves.push(LeafAnchor {
+                        base: kink.lerp(end, 0.55 + 0.45 * (lf as f32 / 2.0)),
+                        dir,
+                        normal: Vec3::Y,
+                        len: 0.28 + 0.09 * rnd(50 + (s * 3 + lf) as u32),
+                        droop: 0.20,
+                        crown_ao: 0.78 + 0.20 * (lf as f32 / 2.0),
+                        flip: (s + lf) % 2 == 1,
+                        narrow: true,
+                    });
+                }
+            }
+        }
+
+        BodyPlan::CypressTree => {
+            // Dramatic flared swamp buttress trunk ringed with emerging 3D cypress knees + wide feathery crown.
+            let r0 = 0.17 + 0.03 * rnd(1);
+            add_root_flare(&mut wood, Vec3::ZERO, r0, 0.22, 0.14, 0.06);
+            // 6 emerging 3D cypress knees around the wet base.
+            let knees = 6usize;
+            let kyaw = rnd(2) * TAU;
+            for k in 0..knees {
+                let ka = kyaw + k as f32 / knees as f32 * TAU + (rnd(10 + k as u32) - 0.5) * 0.35;
+                let dist = 0.32 + 0.18 * rnd(20 + k as u32);
+                let kh = 0.09 + 0.09 * rnd(30 + k as u32);
+                let kb = Vec3::new(ka.cos() * dist, -0.02, ka.sin() * dist);
+                let kt = Vec3::new(ka.cos() * dist, kh, ka.sin() * dist);
+                add_tube(&mut wood, kb, kt, 0.042, 0.016, 4, 0.62, 0.88, 0.0, 0.6);
+            }
+            let p1 = Vec3::new(0.0, 0.46, 0.0);
+            let p2 = Vec3::new((rnd(3) - 0.5) * 0.06, 0.82, (rnd(4) - 0.5) * 0.06);
+            add_tube(&mut wood, Vec3::new(0.0, 0.12, 0.0), p1, r0 * 0.92, r0 * 0.58, 6, 0.78, 0.88, 0.0, 2.0);
+            add_tube(&mut wood, p1, p2, r0 * 0.58, r0 * 0.32, 5, 0.88, 0.95, 2.0, 3.6);
+            // Broad flat-topped wetland cypress boughs.
+            let boughs = 5usize;
+            for b in 0..boughs {
+                let ang = kyaw + b as f32 / boughs as f32 * TAU + 0.3;
+                let y0 = 0.52 + (b as f32 / boughs as f32) * 0.28;
+                let reach = 0.56 + 0.16 * rnd(40 + b as u32);
+                let start = p1.lerp(p2, (y0 - 0.46) / 0.36);
+                let end = Vec3::new(ang.cos() * reach, y0 + 0.12, ang.sin() * reach);
+                add_tube(&mut wood, start, end, r0 * 0.30, r0 * 0.14, 4, 0.86, 0.94, 0.0, 1.4);
+                blooms.push(BloomAnchor { pos: end + Vec3::Y * 0.02, dir: Vec3::new(ang.cos(), -0.2, ang.sin()).normalize(), size: 0.09 });
+                for lf in 0..5 {
+                    let la = ang + (lf as f32 - 2.0) * 0.65;
+                    let dir = Vec3::new(la.cos(), 0.08 + 0.20 * (lf as f32 / 4.0), la.sin()).normalize();
+                    leaves.push(LeafAnchor {
+                        base: start.lerp(end, 0.45 + 0.55 * (lf as f32 / 4.0)),
+                        dir,
+                        normal: Vec3::Y,
+                        len: 0.42 + 0.10 * rnd(60 + (b * 5 + lf) as u32),
+                        droop: 0.32,
+                        crown_ao: 0.70 + 0.28 * ((y0 - 0.48) / 0.35).clamp(0.0, 1.0),
+                        flip: (b + lf) % 2 == 1,
+                        narrow: true,
+                    });
+                }
+            }
+        }
+
+        BodyPlan::ReedClump => {
+            // Dense arching wetland reeds/sedges + upright stalks with dark 3D cattail seed heads.
+            add_root_flare(&mut wood, Vec3::ZERO, 0.08, 0.06, 0.05, 0.03);
+            let blades = 12usize;
+            let yaw0 = rnd(1) * TAU;
+            for i in 0..blades {
+                let ang = yaw0 + i as f32 * 2.39996;
+                let inner = i < 5;
+                let dir = Vec3::new(ang.cos() * if inner { 0.35 } else { 0.65 }, if inner { 0.92 } else { 0.72 }, ang.sin() * if inner { 0.35 } else { 0.65 }).normalize();
+                leaves.push(LeafAnchor {
+                    base: Vec3::new(ang.cos() * 0.06, 0.03, ang.sin() * 0.06),
+                    dir,
+                    normal: Vec3::Y,
+                    len: 0.76 + 0.18 * rnd(10 + i as u32),
+                    droop: if inner { 0.25 } else { 0.45 },
+                    crown_ao: if inner { 0.96 } else { 0.80 },
+                    flip: i % 2 == 1,
+                    narrow: true,
+                });
+            }
+            // 3 upright cattail stalks with cylindrical seed heads at the tips.
+            for k in 0..3 {
+                let a = yaw0 + k as f32 * TAU / 3.0 + 0.2;
+                let base = Vec3::new(a.cos() * 0.06, 0.03, a.sin() * 0.06);
+                let top = Vec3::new(a.cos() * 0.14, 0.86 + 0.10 * rnd(30 + k as u32), a.sin() * 0.14);
+                add_tube(&mut wood, base, top, 0.016, 0.011, 3, 0.78, 0.94, 0.0, 2.0);
+                blooms.push(BloomAnchor { pos: top - Vec3::Y * 0.06, dir: Vec3::Y, size: 0.12 });
+            }
+        }
+
+        BodyPlan::Krummholz => {
+            // Wind-sculpted, twisted alpine timberline pine leaning strongly leeward (+X) with dense mats.
+            let r0 = 0.12 + 0.02 * rnd(1);
+            add_root_flare(&mut wood, Vec3::ZERO, r0, 0.14, 0.10, 0.05);
+            let p1 = Vec3::new(0.16, 0.34, (rnd(2) - 0.5) * 0.10);
+            let p2 = Vec3::new(0.42, 0.64, (rnd(3) - 0.5) * 0.12);
+            let p3 = Vec3::new(0.62, 0.82, (rnd(4) - 0.5) * 0.10);
+            add_tube(&mut wood, Vec3::new(0.0, 0.06, 0.0), p1, r0, r0 * 0.78, 5, 0.76, 0.86, 0.0, 1.0);
+            add_tube(&mut wood, p1, p2, r0 * 0.78, r0 * 0.52, 4, 0.86, 0.92, 1.0, 2.0);
+            add_tube(&mut wood, p2, p3, r0 * 0.52, r0 * 0.26, 4, 0.92, 0.96, 2.0, 3.0);
+            let nodes = [p1, p2, p3];
+            for (ni, &np) in nodes.iter().enumerate() {
+                for br in 0..4 {
+                    let spread = (br as f32 - 1.5) * 0.55;
+                    let dir = Vec3::new(0.85, 0.15 + 0.10 * ni as f32, spread).normalize();
+                    let tip = np + dir * (0.28 + 0.08 * rnd(20 + (ni * 4 + br) as u32));
+                    add_tube(&mut wood, np, tip, 0.026, 0.012, 3, 0.85, 0.94, 0.0, 0.8);
+                    leaves.push(LeafAnchor {
+                        base: np.lerp(tip, 0.45),
+                        dir,
+                        normal: Vec3::Y,
+                        len: 0.38 + 0.10 * rnd(40 + (ni * 4 + br) as u32),
+                        droop: 0.14,
+                        crown_ao: 0.76 + 0.22 * (ni as f32 / 2.0),
+                        flip: (ni + br) % 2 == 1,
+                        narrow: true,
+                    });
+                }
+                blooms.push(BloomAnchor { pos: np + Vec3::new(0.18, 0.05, 0.0), dir: Vec3::Y, size: 0.09 });
+            }
+        }
+
+        BodyPlan::CushionPlant => {
+            // Compact rock-hugging alpine cushion dome dotted with tiny bright alpine blossoms.
+            add_root_flare(&mut wood, Vec3::ZERO, 0.14, 0.12, 0.16, 0.04);
+            let tufts = 12usize;
+            let yaw0 = rnd(1) * TAU;
+            for i in 0..tufts {
+                let ang = yaw0 + i as f32 * 2.39996;
+                let ring_r = if i < 4 { 0.14 } else { 0.34 };
+                let y = if i < 4 { 0.34 } else { 0.18 };
+                let dir = Vec3::new(ang.cos(), if i < 4 { 0.75 } else { 0.32 }, ang.sin()).normalize();
+                leaves.push(LeafAnchor {
+                    base: Vec3::new(ang.cos() * ring_r, y, ang.sin() * ring_r),
+                    dir,
+                    normal: Vec3::Y,
+                    len: 0.36 + 0.10 * rnd(10 + i as u32),
+                    droop: 0.26,
+                    crown_ao: if i < 4 { 0.96 } else { 0.78 },
+                    flip: i % 2 == 1,
+                    narrow: false,
+                });
+                if i < 6 {
+                    blooms.push(BloomAnchor {
+                        pos: Vec3::new(ang.cos() * (ring_r + 0.12), y + 0.20, ang.sin() * (ring_r + 0.12)),
+                        dir: Vec3::Y,
+                        size: 0.13,
+                    });
+                }
+            }
+        }
     }
 
     (wood.finish(), leaves, blooms)
@@ -764,9 +1044,10 @@ mod tests {
             for v in 0..VARIANTS {
                 let (wood, fol_raw) = build_unskinned(plan, v);
                 assert_valid(&wood, &format!("{plan:?}[{v}] wood"), 18);
-                assert_valid(&fol_raw, &format!("{plan:?}[{v}] unskinned foliage"), 18);
+                let min_fol = if plan == BodyPlan::ColumnarCactus { 0 } else { 18 };
+                assert_valid(&fol_raw, &format!("{plan:?}[{v}] unskinned foliage"), min_fol);
                 let fol_card = build_card_foliage(plan, v, LeafWrap::default());
-                assert_valid(&fol_card, &format!("{plan:?}[{v}] card foliage"), 18);
+                assert_valid(&fol_card, &format!("{plan:?}[{v}] card foliage"), min_fol);
                 let fl = build_flowers(plan, v);
                 let fr = build_fruit(plan, v);
                 let min_bf = if matches!(plan, BodyPlan::Seedling | BodyPlan::Fern) { 0 } else { 15 };
