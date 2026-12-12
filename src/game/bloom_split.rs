@@ -115,7 +115,8 @@ fn run_split(params: Res<SplitParams>, cards: Res<CardImages>, mut job: ResMut<S
                 if !splits(s.binomial) {
                     continue;
                 }
-                let Some((rgba, w, h)) = decode(c.strip) else { continue };
+                // A plain strip Franz drew is the start; its younger stages are still split.
+                let Some((rgba, w, h)) = decode(c.plain.unwrap_or(c.strip)) else { continue };
                 let (plain, _, _) = split(&rgba, w, h, CELL, &p);
                 let mut img = image(plain, w, h);
                 super::textures::finish_card(&mut img);
@@ -685,8 +686,20 @@ pub fn export_all(dir: &std::path::Path, p: &SplitParams) -> Result<usize, Strin
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make the folder: {e}"))?;
     let mut n = 0;
     for (c, s) in super::paper_cards::CARDS.iter().zip(crate::sim::flora::FLORA) {
-        let Some((rgba, w, h)) = decode(c.strip) else { continue };
-        let (plain, bloom, share) = if splits(s.binomial) { split(&rgba, w, h, CELL, p) } else { (rgba.clone(), vec![0; rgba.len()], 0.0) };
+        let Some((rgba, w, h)) = decode(c.plain.unwrap_or(c.strip)) else { continue };
+        let (plain, mut bloom, share) = if splits(s.binomial) { split(&rgba, w, h, CELL, p) } else { (rgba.clone(), vec![0; rgba.len()], 0.0) };
+        // With a drawn plain strip, the painted strip's mature stage is the flowering one: kept
+        // whole in the blooms file.
+        if c.plain.is_some() {
+            if let Some((painted, pw, _)) = decode(c.strip).filter(|d| d.1 == w && d.2 == h) {
+                for y in 0..h {
+                    for x in 3 * CELL..(4 * CELL).min(pw) {
+                        let i = (y * w + x) * 4;
+                        bloom[i..i + 4].copy_from_slice(&painted[i..i + 4]);
+                    }
+                }
+            }
+        }
         let st = stage_shares(&rgba, w, h, p);
         println!("{:<28} cut {:>5.1}%   stages {}", s.binomial, share * 100.0, st.iter().map(|v| format!("{:>5.1}%", v * 100.0)).collect::<Vec<_>>().join(" "));
         for (pixels, kind) in [(plain, "plain"), (bloom, "blooms")] {

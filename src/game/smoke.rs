@@ -53,7 +53,7 @@ fn smoke_drive(
     save_as: Res<super::manual::SaveAsUi>,
     mut rig: Query<&mut CameraRig>,
     mut exit: MessageWriter<AppExit>,
-    (biome, gaps, fallen): (Res<SmokeBiome>, Res<super::gaps::Gaps>, Res<super::fallen::Fallen>),
+    (biome, gaps, fallen, mut blooms): (Res<SmokeBiome>, Res<super::gaps::Gaps>, Res<super::fallen::Fallen>, ResMut<super::bloom_split::BloomMode>),
 ) {
     let rainforest = biome.0 == Biome::Rainforest;
     if st.started.is_none() {
@@ -310,6 +310,13 @@ fn smoke_drive(
         sim.0.version += 1;
         println!("SMOKE storm broke {broken} branches");
     }
+    // Rainforest: the plot once with every paper plant in flower and fruit (Gaea's Blooms: On).
+    if rainforest && st.frames == 326 {
+        *blooms = super::bloom_split::BloomMode::On;
+    }
+    if rainforest && st.frames == 334 {
+        *blooms = super::bloom_split::BloomMode::Auto;
+    }
     if st.frames == 290 {
         println!("SMOKE storm-broken branches lying={}", fallen.lying());
     }
@@ -350,7 +357,8 @@ fn smoke_drive(
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 19] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 20] = [
+            (332, 22.0, MapMode::Normal, "rf18_blooms_on", 0.54),
             (291, 1.8, MapMode::Normal, "rf17_storm_branches", 0.54),
             (322, 9.0, MapMode::Normal, "rf16_light_gap", 0.5),
             (182, 10.0, MapMode::Normal, "rf15_late_dry_close", 0.54),

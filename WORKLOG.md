@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Claude], branch 0.0.26 (version 0.0.26): Franz's hero and habit cards as the mature stage
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in the worktree workspace\claude-wt. Franz added single-plant cards in workspace\new flow assets: genus_species_hero.png (the plain mature plant) and genus_species_habit.png (the same plant flowering and fruiting, drawn at the same size and place, often with labels and inset sketches to cut away). More are coming, then the younger stages.
+- tools/make_paper.py --mature (also run at the end of a full run): for each species with a hero card, the mature stage of a new plain strip (assets/paper/plain/) is the hero; with a habit card, the painted strip's mature stage is the habit. Both are cut with one box and one scale so the plant does not jump when it flowers. The plant is the biggest group of plant pixels (labels, titles and inset sketches stand apart); grey lettering rows under the mound are trimmed. The mature stage's fill and blocks are planned on both outlines together. PHLOEM_NEW_CARDS points at the folder (default workspace\new flow assets).
+- Game: PaperCard.plain; the plain texture starts from the drawn plain strip, and the runtime split still cleans its younger stages. The blooms export keeps the habit's mature stage whole.
+- This run: 13 species (12 hero and habit, Cinchona hero only). assets/paper/split regenerated.
+- Smoke: new shot rf18_blooms_on (Blooms forced On at frame 326 to 334).
+- Coffee stays retired (Franz: remove it); its slot in the table can go to the first new shrub, which keeps saved games loading.
+### Checked
+- --mature run, looked at hero against habit for Hevea, Annona muricata, Couroupita, Euterpe, Amorphophallus, Gardenia, Lecythis, Licuala on a paper background: labels and the loose sprig gone, pairs the same size.
+- Rainforest smoke with --shots: SMOKE OK; rf6 (plain) and rf18 (blooms on) look right.
+
 ## 2026-12-12 [Claude], branch 0.0.25 (version 0.0.25): plain paper cards, flowers and fruit in season
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in the worktree workspace\claude-wt (another AI still has uncommitted sim edits in the clone). Franz: on the cardboard plants other than the player, take the flowers and fruit off and keep them as separate art; the plain form is the neutral one; the numbers adjustable in developer mode. Then: drop the coffee plant (too garish; understory species are coming instead).
 - src/game/bloom_split.rs: each card strip is split by colour into the plain plant and its blooms. Blooms: reds and pinks, oranges and yellows (bright and saturated, so not bark), blues and violets, and cream petals thick enough (petal size) not to be a leaf's paper edge; never inside the cut-out's paper edge, specks ignored, a bloom widened to its outline and taking its own paper outline; only from the young stage on. Each cut patch is filled with real texture copied from the nearest clean spot (leaves stay leaves); fruit hanging in the open becomes air, and small floating bits left beside it go too. A stage that is mostly bloom (Rafflesia, a flowering Amorphophallus) keeps its art; species whose colour is their leaves or traps (sundews, pitcher plants, blushing bromeliad, caladium, copper and Amazonian Alocasia, peacock Calathea, Goeppertia) are never split.

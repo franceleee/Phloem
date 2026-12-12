@@ -43,6 +43,9 @@ pub struct PaperBlock {
 pub struct PaperCard {
     /// PNG: four square cells side by side, the plant standing on each cell's bottom edge.
     pub strip: &'static [u8],
+    /// The plain strip (no flowers or fruit) where Franz drew one (the mature stage from a hero
+    /// card, tools/make_paper.py --mature); else the plain card is split from `strip`.
+    pub plain: Option<&'static [u8]>,
     /// Per stage, the share of its cell the cut-out fills (width, height).
     pub fill: [(f32, f32); 4],
     /// Per stage, shape-guided modular blocks exported by tools/make_paper.py.
@@ -273,7 +276,11 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
     cards.plain.clear();
     for (c, s) in CARDS.iter().zip(FLORA) {
         let tex = super::textures::load(&mut images, s.binomial, c.strip);
-        let plain = if super::bloom_split::splits(s.binomial) { tex.as_ref().and_then(|t| images.get(t).cloned()).map(|img| images.add(img)) } else { None };
+        let plain = match c.plain {
+            Some(bytes) => super::textures::load(&mut images, s.binomial, bytes),
+            None if super::bloom_split::splits(s.binomial) => tex.as_ref().and_then(|t| images.get(t).cloned()).map(|img| images.add(img)),
+            None => None,
+        };
         cards.plain.push(plain.clone());
         mats.push(card_mats(plain.or(tex.clone())));
         bloom_mats.push(card_mats(tex));

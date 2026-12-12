@@ -18,6 +18,11 @@ CARDS = os.environ.get("PHLOEM_CARDS", os.path.join(ROOT, "workspace", "flow ass
 OUT = os.path.join(ROOT, "assets", "paper")
 TABLE = os.path.join(ROOT, "src", "game", "paper_cards.rs")
 FLORA = os.path.join(ROOT, "src", "sim", "flora.rs")
+# Single-plant cards of a species' mature plant (Franz, 2026-12-12): genus_species_hero.png is the
+# plain plant, genus_species_habit.png the same plant flowering and fruiting (with labels and inset
+# sketches, which are left out). PHLOEM_NEW_CARDS points elsewhere.
+NEW_CARDS = os.environ.get("PHLOEM_NEW_CARDS", os.path.join(ROOT, "workspace", "new flow assets"))
+PLAIN_OUT = os.path.join(OUT, "plain")
 CELL = 512
 
 # (binomial, common name, growth form: tree, palm, shrub, herb, understory, life-stage card:
@@ -220,6 +225,113 @@ def cut(im, box):
     return rgba.crop(bb) if bb else rgba
 
 
+def main_plant(path):
+    """The one plant on a single-plant card, cut out: the biggest group of plant pixels (labels,
+    titles and inset sketches of flowers or seeds stand apart from it and are left out)."""
+    im = Image.open(path).convert("RGB")
+    a = np.asarray(im, dtype=np.float32) / 255
+    m = mask_of(a)
+    h, w = m.shape
+    n = 256
+    small = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).resize((n, n), Image.BOX)) > 40
+    small = np.asarray(Image.fromarray((small * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 127
+    label = np.zeros((n, n), dtype=np.int32)
+    sizes = [0]
+    for y0 in range(n):
+        for x0 in range(n):
+            if not small[y0, x0] or label[y0, x0]:
+                continue
+            k = len(sizes)
+            label[y0, x0] = k
+            stack, size = [(y0, x0)], 0
+            while stack:
+                y, x = stack.pop()
+                size += 1
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    yy, xx = y + dy, x + dx
+                    if 0 <= yy < n and 0 <= xx < n and small[yy, xx] and not label[yy, xx]:
+                        label[yy, xx] = k
+                        stack.append((yy, xx))
+            sizes.append(size)
+    if len(sizes) < 2:
+        sys.exit(f"no plant found on {path}")
+    best = int(np.argmax(sizes))
+    keep_small = Image.fromarray(((label == best) * 255).astype(np.uint8)).resize((w, h), Image.NEAREST)
+    keep = m & (np.asarray(keep_small) > 127)
+    # A name label under the plant may touch its mound: rows at the bottom that are mostly grey
+    # lettering (hardly any coloured pixels) are cut off, up to the mound.
+    sat = sat_of(a)
+    rows_with = np.where(keep.any(axis=1))[0]
+    for r in rows_with[::-1]:
+        row = keep[r]
+        if (row & (sat > 0.2)).sum() >= 0.3 * row.sum():
+            break
+        keep[r] = False
+    mm = Image.fromarray((keep * 255).astype(np.uint8))
+    mm = mm.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(1.0))
+    rgba = im.convert("RGBA")
+    rgba.putalpha(mm)
+    # The whole card with the plant cut out, and the plant's box on it: a hero and its habit are
+    # drawn at the same size and place, so both are cut with one box (see mature_pass).
+    return rgba, mm.point(lambda v: 255 if v > 60 else 0).getbbox()
+
+
+def place_in_cell(strip, s, c):
+    """Fit a cut-out into stage cell s, standing on the cell's bottom edge, centred, with its
+    cardboard edge (as the life-stage cut-outs)."""
+    sc = min((CELL - 14) / c.size[0], (CELL - 8) / c.size[1])
+    c = c.resize((max(1, int(c.size[0] * sc)), max(1, int(c.size[1] * sc))), Image.LANCZOS)
+    c = add_cardboard_edge(c)
+    strip.paste(Image.new("RGBA", (CELL, CELL), (0, 0, 0, 0)), (s * CELL, 0))
+    strip.alpha_composite(c, (s * CELL + (CELL - c.size[0]) // 2, CELL - c.size[1]))
+
+
+def save_strip(strip, path):
+    strip.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG).save(path, optimize=True)
+
+
+def mature_pass(rows):
+    """Where a species has a hero card, its mature stage becomes the hero (the plain strip, in
+    assets/paper/plain) and, with a habit card, the habit plant (the painted strip). The mature
+    stage's fill and blocks are planned on both outlines together, so either strip fits them."""
+    os.makedirs(PLAIN_OUT, exist_ok=True)
+    out = []
+    for name, common, form, fname, fills, stage_blocks in rows:
+        low = name.lower()
+        hero = os.path.join(NEW_CARDS, f"{low}_hero.png")
+        habit = os.path.join(NEW_CARDS, f"{low}_habit.png")
+        plain_path = os.path.join(PLAIN_OUT, fname)
+        if not os.path.exists(hero):
+            if os.path.exists(plain_path):
+                os.remove(plain_path)
+            out.append((name, common, form, fname, fills, stage_blocks, None))
+            continue
+        strip = Image.open(os.path.join(OUT, fname)).convert("RGBA")
+        plain = strip.copy()
+        hero_im, box = main_plant(hero)
+        habit_im = None
+        if os.path.exists(habit):
+            habit_im, hbox = main_plant(habit)
+            if habit_im.size == hero_im.size:
+                # One box for both, so the plant keeps its size and place when it flowers.
+                box = (min(box[0], hbox[0]), min(box[1], hbox[1]), max(box[2], hbox[2]), max(box[3], hbox[3]))
+            else:
+                print(f"WARNING {name}: hero and habit cards differ in size; cut separately")
+        place_in_cell(plain, 3, hero_im.crop(box))
+        if habit_im is not None:
+            place_in_cell(strip, 3, habit_im.crop(box if habit_im.size == hero_im.size else hbox))
+            save_strip(strip, os.path.join(OUT, fname))
+        save_strip(plain, plain_path)
+        fills, stage_blocks = list(fills), list(stage_blocks)
+        a = np.maximum(np.asarray(strip.crop((3 * CELL, 0, 4 * CELL, CELL)).getchannel("A")), np.asarray(plain.crop((3 * CELL, 0, 4 * CELL, CELL)).getchannel("A")))
+        ys, xs = np.where(a >= 128)
+        fills[3] = ((int(xs.max()) - int(xs.min()) + 1) / CELL, (int(ys.max()) - int(ys.min()) + 1) / CELL)
+        stage_blocks[3] = plan_blocks(a, form, 3)
+        print(f"{name:28} mature stage: hero{' and habit' if os.path.exists(habit) else ''}")
+        out.append((name, common, form, fname, fills, stage_blocks, f"plain/{fname}"))
+    return out
+
+
 def add_cardboard_edge(im, px=3):
     """Add a 2-3 px die-cut kraft/cream cardboard rim around the cut-out with a subtle
     top-left bevel highlight and bottom-right shadow edge."""
@@ -388,7 +500,9 @@ def plan_blocks(alpha, form, stage):
 
 
 def main():
-    blocks_only = "--blocks-only" in sys.argv
+    # --mature: only put the hero and habit cards into the strips already made (no life cards needed).
+    mature_only = "--mature" in sys.argv
+    blocks_only = "--blocks-only" in sys.argv or mature_only
     os.makedirs(OUT, exist_ok=True)
     rows = []
     for k, (name, common, form, kind, expect) in enumerate(SPECIES):
@@ -447,13 +561,14 @@ def main():
         for n in os.listdir(OUT):
             if n.endswith(".png") and n not in keep:
                 os.remove(os.path.join(OUT, n))
+    rows = mature_pass(rows)
     with open(TABLE, "w", newline="\r\n") as f:
         f.write("//! Generated by tools/make_paper.py from Franz's life-stage cards; do not edit by hand.\n")
         f.write("//! One strip per species in src/sim/flora.rs (same order): four stage cut-outs (seedling,\n")
         f.write("//! sapling, juvenile, mature), their cell fill (w, h), and shape-guided modular blocks.\n\n")
         f.write("use super::paper::{PaperBlock, PaperCard};\n\n")
         f.write("pub const CARDS: &[PaperCard] = &[\n")
-        for name, common, form, fname, fills, stage_blocks in rows:
+        for name, common, form, fname, fills, stage_blocks, plain in rows:
             fl = ", ".join(f"({w:.3f}, {h:.3f})" for w, h in fills)
             bl_strs = []
             for sb in stage_blocks:
@@ -462,7 +577,8 @@ def main():
                     for (r, p, z, role, ord_) in sb
                 )
                 bl_strs.append(f"&[{items}]")
-            f.write(f'    PaperCard {{ strip: include_bytes!("../../assets/paper/{fname}"), fill: [{fl}], blocks: [{", ".join(bl_strs)}] }},\n')
+            pl = f'Some(include_bytes!("../../assets/paper/{plain}"))' if plain else "None"
+            f.write(f'    PaperCard {{ strip: include_bytes!("../../assets/paper/{fname}"), plain: {pl}, fill: [{fl}], blocks: [{", ".join(bl_strs)}] }},\n')
         f.write("];\n")
     if not blocks_only:
         with open(FLORA, "w", newline="\r\n") as f:
@@ -473,7 +589,7 @@ def main():
             f.write("pub enum FloraForm {\n    Tree,\n    Palm,\n    Shrub,\n    Herb,\n    /// Scenery on the forest floor, never a neighbour of the simulation.\n    Understory,\n}\n\n")
             f.write("pub struct Flora {\n    /// The species' only identifier, e.g. \"Hura crepitans\".\n    pub binomial: &'static str,\n    pub common: &'static str,\n    pub form: FloraForm,\n}\n\n")
             f.write("pub const FLORA: &[Flora] = &[\n")
-            for name, common, form, fname, fills, _ in rows:
+            for name, common, form, fname, fills, _, _ in rows:
                 f.write(f'    Flora {{ binomial: "{name.replace("_", " ")}", common: "{common}", form: FloraForm::{form.capitalize()} }},\n')
             f.write("];\n\n")
             f.write("/// Species kept in the table (saved games refer to it by position) but no longer given to plants.\n")
