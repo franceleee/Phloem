@@ -1045,9 +1045,9 @@ fn tint_ground_cover(
         }
         for h in &cover.mats {
             if let Some(mut m) = mats.get_mut(h) {
-                // In the paper look, keep tufts unlit (tinted by daylight in update_sun) so SSAO
-                // does not blacken the crossed cards into harsh dark blots.
-                m.unlit = paper_rf;
+                // Tufts are unlit (tinted by daylight in update_sun) so SSAO and the shaded backs
+                // of the crossed cards do not blacken them into harsh dark blots.
+                m.unlit = true;
             }
         }
     }
@@ -1066,11 +1066,6 @@ fn tint_ground_cover(
     for k in 0..cover.mats.len() {
         let base = mix(mix(tones[k], grass, k_mix), dry_col, dry);
         cover.tints[k] = base;
-        if !paper_rf {
-            if let Some(mut m) = mats.get_mut(&cover.mats[k]) {
-                m.base_color = base;
-            }
-        }
     }
 }
 
@@ -1158,8 +1153,8 @@ fn update_sun(
             ambient.color = Color::srgb(0.55, 0.62, 1.0);
         }
     }
-    // In the paper look, tint the unlit ground-cover tufts with the same daylight as the paper trees.
-    if paper_rf {
+    // Tint the unlit ground-cover tufts with the daylight (the same as the paper trees).
+    {
         if let Some(cover) = cover {
             let strength = 0.38 + 0.62 * (light.illuminance / 9000.0).clamp(0.0, 1.0);
             let lc = light.color.to_linear();
