@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.34 (version 0.0.34): biological dilemmas — Ant pact & Emergency leaf drop
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.33`.
+- **Ant pact (`src/sim/plant.rs`, `src/sim/bloom.rs`)**: added `Plant::ant_pact` (`#[serde(default)]`) and `Plant::ants_active()`. When active on warm growing days (with stored sugar above 0.05 g), extrafloral nectaries pay a daily sugar tribute (`0.04 + 0.08 * leaf_area`, capped at 15% of `root_sugar`) to recruit mercenary ants that cut snail grazing by 75%, aphid settling by 75%, aphid feeding/breeding by 70%, and clear existing colonies (`-0.06/day`) without raising leaf upkeep. Cross-system trade-off: active ants deter shy insect pollinators during flowering (`visit *= 0.65` for `Pollination::Insects`, leaving wind/self-pollinated species unaffected).
+- **Emergency leaf drop (`src/sim/plant.rs`)**: added `Plant::emergency_shed()`, which drops up to 30% of living leaves (never the last leaf), prioritizing aphid-infested, shaded, and oldest leaves, reclaiming 45% nitrogen into `n_pool` and 20% carbon into `root_sugar`, knocking back pests on shed shoots by 70%, and immediately reducing transpiration water demand.
+- **HUD, Guide & Roadmap (`src/game/ui.rs`, `src/game/widgets.rs`, `src/game/mod.rs`, `src/game/guide.rs`, `src/game/guide_text.rs`, `ROADMAP.md`, `Cargo.toml`)**: added `[Ant pact]` and `[Shed leaves]` buttons on a compact row at the bottom of the left plant panel, Guide entries (`ant_pact`, `emergency_shed`), `What's new` (`0.0.34`), and ticked the dilemmas item on `ROADMAP.md`.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 177 passed, 0 failed, 1 ignored (including `ant_pact_cuts_grazers_and_aphids_for_nectar` and `emergency_shed_drops_infested_and_shaded_leaves_and_reclaims_nitrogen`).
+- Smoke: `--smoke-test --shots` (inspected `9a_rainforest_close.png`: new buttons sit cleanly above the event log) and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.33 (version 0.0.33): seedling start split (spend the seed's reserves at sprouting)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.32`.
 - **Seedling start split (`src/sim/site.rs`, `src/sim/plant.rs`, `src/sim/world.rs`)**: added `SproutStart` (`Balanced`, `Leaves`, `Stem`, `Roots`), `Plant::apply_sprout_start`, and `World::plant_player_with_start`. Spending the seed's initial sugar shifts starting resources without creating free carbon: `Broad leaves` opens a large cotyledon with extra shoot sugar at the cost of thinner roots; `Tall stem` stretches the first shoot above snails/litter with smaller cotyledons and lighter roots; `Deep roots` doubles starting taproot mass and adds nitrogen at the cost of smaller first leaves. Non-balanced starts log their opening choice on day 1; `plant_player` stays `Balanced` for backwards compatibility.

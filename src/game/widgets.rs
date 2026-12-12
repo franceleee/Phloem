@@ -106,6 +106,10 @@ pub enum Action {
     Neighbours,
     /// Plant panel: fade the leaves to see the branches and aphids inside.
     InnerView,
+    /// Plant panel: toggle extrafloral nectaries (Ant pact).
+    AntPact,
+    /// Plant panel: emergency leaf drop (abscise shaded/infested leaves).
+    EmergencyShed,
     /// Close the clicked neighbour's botanical species info card.
     CloseSpeciesCard,
 }
@@ -121,6 +125,8 @@ impl Action {
             Action::RestPlan => "rest_plan",
             Action::Neighbours => "neighbours",
             Action::InnerView => "inner_view",
+            Action::AntPact => "ant_pact",
+            Action::EmergencyShed => "emergency_shed",
             Action::CloseSpeciesCard => "species_card",
             Action::Map(MapMode::Normal) => "map_normal",
             Action::Map(MapMode::Light) => "map_light",

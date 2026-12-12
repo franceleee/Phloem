@@ -90,7 +90,7 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] DNA: two tests each for the older values (root share, shade stretch, leaf power, leaf life, internode, branching and leader, wood density, seed number) (0.0.32)
 - [x] Steering the roots turns easily and names every hold-up (0.0.27, after Franz's test)
 - [ ] Play on as one of your seedlings (a player choice, later)
-- [ ] Later dilemmas: ant pact, seedling start split, emergency leaf drop
+- [x] Later dilemmas: ant pact, seedling start split, emergency leaf drop (0.0.33-0.0.34)
 
 ## 0.0.19: Early game
 - [x] Choose where the seed sprouts: Clearing, Shade, Rock

@@ -217,7 +217,9 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
                 let way = pollination.row();
                 let warm = if way.needs_warmth { if temp > 12.0 { 1.0 } else if temp > 6.0 { 0.4 } else { 0.0 } } else if temp > 5.0 { 1.0 } else { 0.0 };
                 let weather = if rain > 2.0 { way.rain } else { 1.0 } * warm;
-                if rng.random::<f32>() < way.visit * weather {
+                // Aggressive mercenary ants deter shy insect pollinators (wind/self-pollinated species are unaffected).
+                let ant_deter = if pollination == crate::sim::species::Pollination::Insects && p.ants_active() { 0.65 } else { 1.0 };
+                if rng.random::<f32>() < way.visit * weather * ant_deter {
                     f.stage = Stage::Fruit;
                     f.days = 0.0;
                     f.size = 0.05;

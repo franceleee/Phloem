@@ -294,6 +294,10 @@ pub struct Plant {
     /// ones, its ways of living those of the closest species.
     #[serde(default)]
     pub species: Option<u16>,
+    /// Extrafloral nectaries open: pays daily sugar to recruit mercenary ants against aphids and
+    /// snails, at the cost of deterring shy insect pollinators.
+    #[serde(default)]
+    pub ant_pact: bool,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -368,6 +372,7 @@ impl Plant {
             growing_days: 0,
             acclim: Acclim::default(),
             species: None,
+            ant_pact: false,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -825,6 +830,12 @@ impl Plant {
         let rr = respiration(self.root_mass, temp, 0.012) * dormancy * (1.0 + REACH_UPKEEP * self.reach_k());
         self.root_sugar -= rr;
         rep.respiration += rr;
+        // Ant pact: extrafloral nectaries feed patrolling ants from stored sugar on warm growing days.
+        if self.ants_active() && temp > 6.0 {
+            let nectar = (0.04 + 0.08 * self.leaf_area()).min(self.root_sugar * 0.15);
+            self.root_sugar -= nectar;
+            rep.respiration += nectar;
+        }
 
         // 3. Phloem: sugar flows from rich to poor along the stem, and between stem and roots.
         self.transport();
@@ -1292,6 +1303,7 @@ impl Plant {
     fn pests_step(&mut self, temp: f32, rng: &mut impl Rng) {
         self.pest_drain = 0.0;
         let defence = self.defence_now();
+        let ants = self.ants_active();
         let n = self.phytomers.len();
         // Colonies feeding raise the defence (after today's feeding: the first bites hurt).
         if self.phytomers.iter().any(|p| !p.dead && p.pests > 0.0) {
@@ -1306,12 +1318,14 @@ impl Plant {
                 continue;
             }
             // Feeding: aphids tap the phloem, worst on sugary, nitrogen-rich young growth.
-            let take = (ph.sugar.max(0.0) * 0.15 * ph.pests).min(0.01 * ph.pests) * (1.0 - DEFENCE_FEEDING_CUT * defence);
+            let ant_cut = if ants { 0.30 } else { 1.0 };
+            let take = (ph.sugar.max(0.0) * 0.15 * ph.pests).min(0.01 * ph.pests) * (1.0 - DEFENCE_FEEDING_CUT * defence) * ant_cut;
             ph.sugar -= take;
             self.pest_drain += take;
-            // Ladybirds and cold slowly clear them; they grow in warm weather.
-            let growth = if temp > 12.0 { 0.04 * (1.0 - DEFENCE_BREEDING_CUT * defence) } else { -0.05 };
-            ph.pests = (ph.pests + growth - 0.025).clamp(0.0, 1.0);
+            // Ladybirds, cold, and patrolling ants clear them; they grow in warm weather.
+            let ant_clear = if ants { 0.06 } else { 0.0 };
+            let growth = if temp > 12.0 { 0.04 * (1.0 - DEFENCE_BREEDING_CUT * defence) * ant_cut } else { -0.05 };
+            ph.pests = (ph.pests + growth - 0.025 - ant_clear).clamp(0.0, 1.0);
             if ph.pests > 0.4 && rng.random::<f32>() < 0.15 {
                 if let Some(p) = ph.parent {
                     spread.push(p);
@@ -1345,9 +1359,10 @@ impl Plant {
             let nb = self.phytomers[*b].leaf.as_ref().map(|l| l.n_rel).unwrap_or(0.0);
             nb.partial_cmp(&na).unwrap_or(std::cmp::Ordering::Equal)
         });
+        let ant_settle = if self.ants_active() { 0.25 } else { 1.0 };
         let mut done = 0;
         for i in tips.into_iter().take(count * 2) {
-            if rng.random::<f32>() < 0.6 * (1.0 - DEFENCE_SETTLE_CUT * self.defence_now()) && done < count {
+            if rng.random::<f32>() < 0.6 * (1.0 - DEFENCE_SETTLE_CUT * self.defence_now()) * ant_settle && done < count {
                 self.phytomers[i].pests = 0.5;
                 done += 1;
             }
@@ -1363,7 +1378,7 @@ impl Plant {
             return 0.0;
         }
         let ground = self.origin.y;
-        let put_off = 1.0 - 0.8 * self.defence_now();
+        let put_off = (1.0 - 0.8 * self.defence_now()) * if self.ants_active() { 0.25 } else { 1.0 };
         let budget = self.leaf_area() * 0.05 * put_off;
         let bite = 0.15 * strength * put_off;
         let mut eaten = 0.0;
@@ -1388,6 +1403,52 @@ impl Plant {
             self.attacked = true;
         }
         eaten
+    }
+
+    /// Whether mercenary ants are currently patrolling the plant (nectaries open, stores above
+    /// empty, and not dormant/resting).
+    pub fn ants_active(&self) -> bool {
+        self.ant_pact && self.root_sugar > 0.05 && self.rest == Rest::None
+    }
+
+    /// Emergency abscission: intentionally drop up to 30% of living leaves (never the last leaf),
+    /// prioritizing aphid-infested, shaded, and oldest leaves. Reclaims 45% of their nitrogen and
+    /// 20% of their carbon, immediately lowering water demand and knocking back pests.
+    pub fn emergency_shed(&mut self) -> usize {
+        let count = self.leaf_count();
+        if !self.alive || count <= 1 {
+            return 0;
+        }
+        let target = ((count as f32 * 0.30).ceil() as usize).clamp(1, count - 1);
+        let mut ranked: Vec<(usize, bool, f32)> = self
+            .phytomers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, ph)| {
+                if ph.dead {
+                    return None;
+                }
+                let l = ph.leaf.as_ref()?;
+                let infested = ph.pests > 0.05;
+                let score = l.balance - l.light * 0.02 - l.age * 0.0005;
+                Some((i, infested, score))
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal)));
+        let mut dropped = 0;
+        for (i, _, _) in ranked.into_iter().take(target) {
+            if let Some(l) = self.phytomers[i].leaf.take() {
+                self.n_pool += l.area * LEAF_N_PER_M2 * l.n_rel * 0.45;
+                self.root_sugar += l.area * LEAF_COST_PER_M2 * 0.20;
+                self.litter += l.area * LEAF_COST_PER_M2 * 0.80;
+                self.phytomers[i].pests *= 0.30;
+                dropped += 1;
+            }
+        }
+        if dropped > 0 {
+            self.refresh_geometry();
+        }
+        dropped
     }
 
     pub fn infested(&self) -> usize {
@@ -1755,5 +1816,65 @@ mod tests {
         }
         assert_eq!(q.leaf_count(), 1);
         assert_eq!(q.graze(2.5, 9.0), 0.0);
+    }
+
+    #[test]
+    fn ant_pact_cuts_grazers_and_aphids_for_nectar() {
+        let (p, _, soil, rng) = grown(55);
+        assert!(p.leaf_count() > 4);
+        // Snails: ant pact cuts grazing damage sharply.
+        let (mut no_ants, mut with_ants) = (p.clone(), p.clone());
+        with_ants.ant_pact = true;
+        let e0 = no_ants.graze(2.0, 9.0);
+        let e1 = with_ants.graze(2.0, 9.0);
+        assert!(e1 < e0 * 0.4, "ant pact vs snails: {e1} against {e0}");
+
+        // Aphids & nectar cost: ants clear aphids faster and pay daily nectar from root_sugar.
+        let (mut a0, mut a1) = (p.clone(), p.clone());
+        a1.ant_pact = true;
+        for ph in a0.phytomers.iter_mut().take(4) { ph.pests = 0.6; }
+        for ph in a1.phytomers.iter_mut().take(4) { ph.pests = 0.6; }
+        let (mut r0, mut r1) = (rng.clone(), rng);
+        let mut f = LightField::new(16, 16, 0.5, 24, 0.25);
+        let (mut resp0, mut resp1) = (0.0, 0.0);
+        for _ in 0..8 {
+            day(&mut a0, &mut f, &soil, &mut r0, 22.0, 16.0, Rest::None);
+            day(&mut a1, &mut f, &soil, &mut r1, 22.0, 16.0, Rest::None);
+            resp0 += a0.report.respiration;
+            resp1 += a1.report.respiration;
+        }
+        assert!(a1.infested() < a0.infested() || a1.pest_drain < a0.pest_drain,
+            "ants suppress aphids: infested {} vs {}, drain {} vs {}", a1.infested(), a0.infested(), a1.pest_drain, a0.pest_drain);
+        assert!(resp1 > resp0, "nectar costs sugar: {resp1} against {resp0}");
+    }
+
+    #[test]
+    fn emergency_shed_drops_infested_and_shaded_leaves_and_reclaims_nitrogen() {
+        let (mut p, _, soil, _) = grown(60);
+        let before_leaves = p.leaf_count();
+        assert!(before_leaves >= 6);
+        // Infest one specific leaf node and mark it as highest priority.
+        let target_node = p.living().find(|(_, ph)| ph.leaf.is_some()).unwrap().0;
+        p.phytomers[target_node].pests = 0.8;
+        p.compute_demand(&soil, 1.5, 25.0);
+        let before_demand = p.water_demand;
+        let before_n = p.n_pool;
+        let before_sugar = p.root_sugar;
+
+        let dropped = p.emergency_shed();
+        assert!(dropped >= 2 && dropped < before_leaves);
+        assert!(p.phytomers[target_node].leaf.is_none(), "infested leaf is shed first");
+        assert!(p.phytomers[target_node].pests < 0.3, "shedding knocks back pests on that shoot");
+        assert!(p.n_pool > before_n, "reclaims nitrogen");
+        assert!(p.root_sugar > before_sugar, "reclaims carbon");
+        p.compute_demand(&soil, 1.5, 25.0);
+        assert!(p.water_demand < before_demand, "water demand drops immediately: {} vs {}", p.water_demand, before_demand);
+
+        // Never drops the last leaf.
+        while p.leaf_count() > 1 {
+            assert!(p.emergency_shed() > 0);
+        }
+        assert_eq!(p.leaf_count(), 1);
+        assert_eq!(p.emergency_shed(), 0);
     }
 }

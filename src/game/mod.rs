@@ -272,6 +272,8 @@ fn button_actions(
             Action::Autopilot => sim.0.autopilot = !sim.0.autopilot,
             Action::RestPlan => cycle_rest_plan(&mut sim),
             Action::InnerView => inner.0 = !inner.0,
+            Action::AntPact => toggle_ant_pact(&mut sim),
+            Action::EmergencyShed => emergency_shed(&mut sim),
             _ => {}
         }
     }
@@ -283,6 +285,31 @@ fn cycle_rest_plan(sim: &mut Sim) {
     w.player.cycle_rest_plan();
     w.version += 1;
     w.autopilot = false;
+}
+
+fn toggle_ant_pact(sim: &mut Sim) {
+    let w = &mut sim.0;
+    w.player.ant_pact = !w.player.ant_pact;
+    let msg = if w.player.ant_pact {
+        "You open extrafloral nectaries for mercenary ants: they patrol against aphids and snails for daily sugar, but shy insect pollinators keep their distance."
+    } else {
+        "You close the extrafloral nectaries; the patrolling ants drift back to the floor."
+    };
+    w.log(msg.to_string());
+    w.version += 1;
+    w.autopilot = false;
+}
+
+fn emergency_shed(sim: &mut Sim) {
+    let w = &mut sim.0;
+    let dropped = w.player.emergency_shed();
+    if dropped > 0 {
+        w.log(format!("Emergency leaf drop: shed {dropped} shaded or infested {}, reclaiming nitrogen and easing water demand.", if dropped == 1 { "leaf" } else { "leaves" }));
+        w.version += 1;
+        w.autopilot = false;
+    } else {
+        w.log("Only one leaf left: cannot shed it.".to_string());
+    }
 }
 
 fn advance_clock(time: Res<Time>, phase: Res<Phase>, mut clock: ResMut<Clock>, mut sim: ResMut<Sim>, mut ticked: ResMut<DayTicked>) {
