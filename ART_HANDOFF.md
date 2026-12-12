@@ -102,8 +102,8 @@ Settling snow on the ground, hoar frost, fallen logs, ground mist, seed fluff, b
 storm-felled trees lying flat, rainforest emergent crowns from above. Worth a shot each.
 
 ## 7. Ideas backlog (all use existing simulation state)
-1. **Storm-broken limbs of the player's plant**: `Plant::storm` marks phytomers dead and they just
-   vanish; draw the fallen branch on the ground for a while (do not draw branches the player pruned).
+1. **Storm-broken limbs of the player's plant**: done in 0.0.24 ([Claude], src/game/fallen.rs): they lie
+   at the plant's foot for a month (only phytomers that died while a storm blew).
 2. **Rival crowns sway** in wind and harder in storms (they only move once per day now).
 3. **Late-frost damage**: blackened young leaves after a LateFrost hazard (check what leaf health
    colouring already shows first).
