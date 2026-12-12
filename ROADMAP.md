@@ -87,7 +87,7 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] DNA as values that each have a payoff and a cost, acclimation in one life and inheritance across a lineage (DNA_DESIGN.md steps 1 to 4, 0.0.27): gene table read by name, Foraging reach and Reserve margin, acclimation of three values, species table with ways of living
 - [x] Seeds become your offspring in the plot (lineage), and runners; how seeds travel comes from the species (animals, drop, wind, exploding pods, water) (0.0.27, watch only)
 - [x] DNA step 5, the new values: flowering eagerness, fungus terms, toxin strength, hardening speed, ready defence, each with its two tests (0.0.27)
-- [ ] DNA: two tests each for the older values (root share, shade stretch, leaf power, leaf life, internode, branching and leader, wood density, seed number)
+- [x] DNA: two tests each for the older values (root share, shade stretch, leaf power, leaf life, internode, branching and leader, wood density, seed number) (0.0.32)
 - [x] Steering the roots turns easily and names every hold-up (0.0.27, after Franz's test)
 - [ ] Play on as one of your seedlings (a player choice, later)
 - [ ] Later dilemmas: ant pact, seedling start split, emergency leaf drop

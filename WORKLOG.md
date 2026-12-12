@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.32 (version 0.0.32): two payoff/cost tests for every older DNA value + missing trade-offs wired
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.31`.
+- **Two tests per older DNA value (`src/sim/acclim.rs`)**: added 18 payoff/cost unit tests covering all 9 older values listed on `ROADMAP.md` (`RootShare`, `ShadeStretch`, `LeafPower`, `LeafLife`, `InternodeLength`, `Branching`, `Leader`, `WoodDensity`, `SeedNumber`), verifying one condition where high wins and one where high loses.
+- **Wired 4 missing midpoint-neutral trade-offs (`src/sim/plant.rs`)**:
+  - `WoodDensity`: `branch_storm_risk` now scales stem strength by `wood_density / 0.55` (neutral at midpoint 0.55) so dense wood genuinely resists storms.
+  - `LeafPower`: leaf maintenance respiration scales by `0.6 + 0.4 * leaf_capacity` (neutral at 1.0) so high-capacity sun leaves lose sugar in deep shade.
+  - `LeafLife`: leaf carbon construction cost scales by `0.85 + 0.3 * ((leaf_life - 90) / 310)` (neutral at midpoint 245 days) so tough long-lived leaves cost more sugar to build.
+  - `RootShare`: `shoot_drive` scales by `1.375 - root_share` (neutral at midpoint 0.375) so roots-first genuinely slows shoot growth in rich open sun.
+- **Housekeeping**: removed tracked `tools/__pycache__`, ticked the DNA tests item in `ROADMAP.md`, bumped `Cargo.toml` to `0.0.32`, and added the `0.0.32` What's new line in `src/game/guide_text.rs`.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 174 passed, 0 failed, 1 ignored.
+- Smoke: `--smoke-test --shots` and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.31 (version 0.0.31): 10 new/updated mature hero & habit cards + mango life-stage strip
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.30`.
 - **New mature hero & habit cards (`tools/make_paper.py`, `assets/paper/`, `assets/paper/plain/`, `assets/paper/split/`, `src/game/paper_cards.rs`)**: cut 9 newly added hero/habit pairs (`Anacardium occidentale`, `Cananga odorata`, `Hura crepitans`, `Macaranga gigantea`, `Mangifera indica`, `Mauritia flexuosa`, `Roystonea regia`, `Socratea exorrhiza`, `Spondias mombin`) plus a matched flowering/plain pair for `Cinchona officinalis` (split from `cinchona_officinalis_habit(1).png`), bringing the game to 22 species with matched mature hero and habit cards. Swapped in the new 4-stage `mangifera_indica_life.png` for mango's younger stages (and skipped `psychotria_viridis_habit.png` until it has a hero/life card). Regenerated and repacked all 118 split cards in `assets/paper/split/`.

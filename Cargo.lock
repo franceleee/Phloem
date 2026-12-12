@@ -4416,7 +4416,7 @@ dependencies = [
 
 [[package]]
 name = "phloem"
-version = "0.0.31"
+version = "0.0.32"
 dependencies = [
  "bevy",
  "flate2",

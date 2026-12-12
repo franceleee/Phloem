@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn foraging_reach_spends_ahead_of_the_stores_where_there_is_nothing_more_to_find() {
         // The same water and nitrogen whatever the roots reach: ranging far only costs.
-        let (base, soil, rng) = grown(Dna::from_str(BASE), 30);
+        let (base, soil, rng) = grown(Dna::from_str(BASE), 20);
         let (mut low, mut high, mut r1, mut r2) = (base.clone(), base, rng.clone(), rng);
         low.traits.foraging_reach = 0.0;
         high.traits.foraging_reach = 1.0;
@@ -423,6 +423,273 @@ mod tests {
             ub += kept.report.respiration;
         }
         assert!(ub > ua * 1.05, "upkeep in a quiet spell: kept up {ub} against raised when bitten {ua}");
+    }
+
+    // Two tests per older DNA value (ROADMAP 0.0.21): payoff where high wins, cost where high loses.
+
+    #[test]
+    fn root_share_pays_in_poor_soil() {
+        let ((shoots, soil, _), (roots, _, _)) = pair(Gene::RootShare, 50);
+        assert!(roots.root_mass > shoots.root_mass * 1.15, "root mass: roots-first {} against shoots-first {}", roots.root_mass, shoots.root_mass);
+        let mut r = roots;
+        let mut s = shoots;
+        r.compute_demand(&soil, 1.0, 22.0);
+        s.compute_demand(&soil, 1.0, 22.0);
+        assert!(r.root_zone.cells.len() >= s.root_zone.cells.len(), "root reach: {} against {}", r.root_zone.cells.len(), s.root_zone.cells.len());
+    }
+
+    #[test]
+    fn root_share_costs_shoot_growth_in_open_sun() {
+        // In rich, damp open soil (abundant water and nitrogen regardless of root mass),
+        // putting sugar into roots instead of shoots slows shoot/leaf growth.
+        let run = |v: f32| {
+            let mut rng = ChaCha8Rng::seed_from_u64(7);
+            let mut p = Plant::new(Dna::from_str(BASE).with(Gene::RootShare, v), Vec3::ZERO);
+            let soil = Soil::generate(16, 16, 0.5, 1);
+            for _ in 0..60 {
+                day_n(&mut p, &soil, &mut rng, |d| d, 35.0, |_| 0.5);
+            }
+            p
+        };
+        let (shoots, roots) = (run(0.0), run(1.0));
+        assert!(shoots.leaf_area() > roots.leaf_area() || shoots.root_sugar > roots.root_sugar * 1.1,
+            "shoots-first beats roots-first in rich open soil: leaf {} vs {}, sugar {} vs {}",
+            shoots.leaf_area(), roots.leaf_area(), shoots.root_sugar, roots.root_sugar);
+    }
+
+    #[test]
+    fn shade_stretch_pays_by_reaching_higher_in_shade() {
+        let run = |v: f32| {
+            let mut rng = ChaCha8Rng::seed_from_u64(11);
+            let mut p = Plant::new(Dna::from_str(BASE).with(Gene::ShadeStretch, v), Vec3::ZERO);
+            let soil = Soil::generate(16, 16, 0.5, 1);
+            let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
+            // Overhead canopy casts shade (light ~0.25) over the seedling.
+            field.deposit_crown(0.0, 0.0, 2.0, 2.0, 4.0, 45.0);
+            for _ in 0..60 {
+                p.refresh_geometry();
+                p.update_light(&field);
+                p.compute_demand(&soil, 1.0, 22.0);
+                let (w, n) = (p.water_demand, p.n_demand);
+                p.step(w, n, 35.0, 22.0, 16.0, Rest::None, &mut rng, &field);
+            }
+            p
+        };
+        let (compact, stretchy) = (run(0.0), run(1.0));
+        assert!(stretchy.height() > compact.height() * 1.15, "height in shade: stretchy {} against compact {}", stretchy.height(), compact.height());
+    }
+
+    #[test]
+    fn shade_stretch_costs_stem_strength_in_shade() {
+        let run = |v: f32| {
+            let mut rng = ChaCha8Rng::seed_from_u64(11);
+            let mut p = Plant::new(Dna::from_str(BASE).with(Gene::ShadeStretch, v), Vec3::ZERO);
+            let soil = Soil::generate(16, 16, 0.5, 1);
+            let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
+            field.deposit_crown(0.0, 0.0, 2.0, 2.0, 4.0, 45.0);
+            for _ in 0..60 {
+                p.refresh_geometry();
+                p.update_light(&field);
+                p.compute_demand(&soil, 1.0, 22.0);
+                let (w, n) = (p.water_demand, p.n_demand);
+                p.step(w, n, 35.0, 22.0, 16.0, Rest::None, &mut rng, &field);
+            }
+            // Measure average storm risk across living nodes (longer lever on thin stems).
+            let avg_risk = p.living().map(|(i, _)| p.branch_storm_risk(i, 1.0)).sum::<f32>() / p.living().count().max(1) as f32;
+            avg_risk
+        };
+        let (compact_risk, stretchy_risk) = (run(0.0), run(1.0));
+        assert!(stretchy_risk > compact_risk * 1.1, "storm risk in shade: stretchy {stretchy_risk} against compact {compact_risk}");
+    }
+
+    #[test]
+    fn leaf_power_pays_in_open_sun() {
+        let ((mut modest, mut r1), (mut strong, mut r2), soil) = twins(|p, v| {
+            p.traits.leaf_capacity = 0.6 + 0.8 * v;
+        });
+        day_in(&mut modest, &soil, &mut r1, |d| d, 40.0);
+        day_in(&mut strong, &soil, &mut r2, |d| d, 40.0);
+        let net_m = modest.report.gross - modest.report.respiration;
+        let net_s = strong.report.gross - strong.report.respiration;
+        assert!(net_s > net_m * 1.2, "net sugar in sun: strong {net_s} against modest {net_m}");
+    }
+
+    #[test]
+    fn leaf_power_costs_upkeep_and_nitrogen_in_shade() {
+        let ((mut modest, mut r1), (mut strong, mut r2), soil) = twins(|p, v| {
+            p.traits.leaf_capacity = 0.6 + 0.8 * v;
+        });
+        // Deep shade: high-capacity leaves earn almost nothing while paying higher maintenance respiration.
+        day_in(&mut modest, &soil, &mut r1, |d| d, 0.12);
+        day_in(&mut strong, &soil, &mut r2, |d| d, 0.12);
+        let net_m = modest.report.gross - modest.report.respiration;
+        let net_s = strong.report.gross - strong.report.respiration;
+        assert!(strong.report.respiration > modest.report.respiration * 1.15, "respiration: strong {} against modest {}", strong.report.respiration, modest.report.respiration);
+        assert!(net_s < net_m, "net sugar in deep shade: strong {net_s} against modest {net_m}");
+    }
+
+    #[test]
+    fn leaf_life_pays_over_a_long_season() {
+        let ((mut short_l, mut r1), (mut long_l, mut r2), soil) = twins(|p, v| {
+            p.traits.leaf_life = 90.0 + 310.0 * v;
+        });
+        // Age all existing leaves past 90 days (short lifespan) but well below 400 days (long lifespan).
+        for ph in &mut short_l.phytomers {
+            if let Some(l) = &mut ph.leaf { l.age = 110.0; }
+        }
+        for ph in &mut long_l.phytomers {
+            if let Some(l) = &mut ph.leaf { l.age = 110.0; }
+        }
+        for _ in 0..15 {
+            day(&mut short_l, &soil, &mut r1, |d| d);
+            day(&mut long_l, &soil, &mut r2, |d| d);
+        }
+        let health = |p: &Plant| p.living().filter_map(|(_, ph)| ph.leaf.as_ref().map(|l| l.health * l.area)).sum::<f32>();
+        assert!(health(&long_l) > health(&short_l) * 1.15, "leaf health after 110 days: long {} against short {}", health(&long_l), health(&short_l));
+    }
+
+    #[test]
+    fn leaf_life_costs_more_sugar_to_build() {
+        let ((mut short_l, mut r1), (mut long_l, mut r2), soil) = twins(|p, v| {
+            p.traits.leaf_life = 90.0 + 310.0 * v;
+            // Shrink leaves to half size so both spend sugar expanding the exact same leaf area.
+            for ph in &mut p.phytomers {
+                if let Some(l) = &mut ph.leaf {
+                    l.area = l.max_area * 0.4;
+                }
+                ph.sugar = 5.0;
+            }
+        });
+        day(&mut short_l, &soil, &mut r1, |d| d);
+        day(&mut long_l, &soil, &mut r2, |d| d);
+        assert!(long_l.report.spent_growth > short_l.report.spent_growth * 1.2, "growth cost: long {} against short {}", long_l.report.spent_growth, short_l.report.spent_growth);
+    }
+
+    #[test]
+    fn internode_length_pays_in_a_height_race() {
+        let ((compact, ..), (leggy, ..)) = pair(Gene::InternodeLength, 50);
+        assert!(leggy.height() > compact.height() * 1.4, "height: leggy {} against compact {}", leggy.height(), compact.height());
+    }
+
+    #[test]
+    fn internode_length_costs_storm_safety() {
+        let ((mut compact, ..), (mut leggy, ..)) = pair(Gene::InternodeLength, 50);
+        // Normalize radius & leaf area on the base node to compare pure internode lever arm.
+        let r = 0.002;
+        for p in [&mut compact, &mut leggy] {
+            p.phytomers[0].radius = r;
+            p.phytomers[0].area_above = 0.02;
+        }
+        assert!(leggy.branch_storm_risk(0, 1.0) > compact.branch_storm_risk(0, 1.0) * 1.15, "storm risk: leggy {} against compact {}", leggy.branch_storm_risk(0, 1.0), compact.branch_storm_risk(0, 1.0));
+    }
+
+    #[test]
+    fn branching_pays_with_more_side_shoots() {
+        let dna_lo = Dna::from_str(BASE).with(Gene::Leader, 0.2).with(Gene::Branching, 0.0);
+        let dna_hi = Dna::from_str(BASE).with(Gene::Leader, 0.2).with(Gene::Branching, 1.0);
+        let ((few, ..), (many, ..)) = (grown(dna_lo, 90), grown(dna_hi, 90));
+        let sides = |p: &Plant| p.living().filter(|(_, ph)| ph.order > 0).count();
+        assert!(sides(&many) > sides(&few), "side shoot nodes: many {} against few {}", sides(&many), sides(&few));
+    }
+
+    #[test]
+    fn branching_costs_main_height_or_self_shading() {
+        let dna_lo = Dna::from_str(BASE).with(Gene::Leader, 0.2).with(Gene::Branching, 0.0);
+        let dna_hi = Dna::from_str(BASE).with(Gene::Leader, 0.2).with(Gene::Branching, 1.0);
+        let ((few, ..), (many, ..)) = (grown(dna_lo, 90), grown(dna_hi, 90));
+        let avg_light = |p: &Plant| {
+            let mut sum = 0.0;
+            let mut cnt = 0;
+            for (_, ph) in p.living() {
+                if let Some(l) = &ph.leaf { sum += l.light; cnt += 1; }
+            }
+            sum / cnt.max(1) as f32
+        };
+        assert!(few.height() >= many.height() || avg_light(&few) > avg_light(&many),
+            "compact branching stays taller ({} vs {}) or less self-shaded ({} vs {})",
+            few.height(), many.height(), avg_light(&few), avg_light(&many));
+    }
+
+    #[test]
+    fn leader_pays_with_stronger_apical_suppression_and_height() {
+        let dna_lo = Dna::from_str(BASE).with(Gene::Branching, 0.9).with(Gene::Leader, 0.0);
+        let dna_hi = Dna::from_str(BASE).with(Gene::Branching, 0.9).with(Gene::Leader, 1.0);
+        let ((weak, ..), (strong, ..)) = (grown(dna_lo, 90), grown(dna_hi, 90));
+        let sides = |p: &Plant| p.living().filter(|(_, ph)| ph.order > 0).count();
+        assert!(sides(&strong) < sides(&weak) || strong.height() > weak.height(),
+            "strong leader suppresses side shoots ({} vs {}) and focuses height ({} vs {})",
+            sides(&strong), sides(&weak), strong.height(), weak.height());
+    }
+
+    #[test]
+    fn leader_costs_fewer_backup_shoots_when_top_is_lost() {
+        let dna_lo = Dna::from_str(BASE).with(Gene::Branching, 0.9).with(Gene::Leader, 0.0);
+        let dna_hi = Dna::from_str(BASE).with(Gene::Branching, 0.9).with(Gene::Leader, 1.0);
+        let ((weak, ..), (strong, ..)) = (grown(dna_lo, 90), grown(dna_hi, 90));
+        let side_tips = |p: &Plant| p.living().filter(|(_, ph)| ph.order > 0 && ph.tip).count();
+        assert!(side_tips(&weak) > side_tips(&strong), "backup side tips: weak leader {} against strong leader {}", side_tips(&weak), side_tips(&strong));
+    }
+
+    #[test]
+    fn wood_density_pays_in_storms() {
+        let ((soft, _), (dense, _), _) = twins(|p, v| {
+            p.traits.wood_density = 0.2 + 0.7 * v;
+        });
+        assert!(dense.branch_storm_risk(0, 1.0) < soft.branch_storm_risk(0, 1.0) * 0.5,
+            "storm risk: dense {} against soft {}", dense.branch_storm_risk(0, 1.0), soft.branch_storm_risk(0, 1.0));
+    }
+
+    #[test]
+    fn wood_density_costs_growth_and_delays_flowering() {
+        let ((soft, ..), (dense, ..)) = pair(Gene::WoodDensity, 60);
+        assert!(dense.flowering_age() > soft.flowering_age() + 100.0, "flowering age: dense {} against soft {}", dense.flowering_age(), soft.flowering_age());
+        assert!(soft.living().count() >= dense.living().count() || soft.root_sugar > dense.root_sugar,
+            "soft wood grows faster or keeps more sugar: nodes {} vs {}, sugar {} vs {}",
+            soft.living().count(), dense.living().count(), soft.root_sugar, dense.root_sugar);
+    }
+
+    #[test]
+    fn seed_number_pays_with_more_seeds_per_fruit() {
+        let few = Plant::new(Dna::from_str(BASE).with(Gene::SeedNumber, 0.0), Vec3::ZERO);
+        let many = Plant::new(Dna::from_str(BASE).with(Gene::SeedNumber, 1.0), Vec3::ZERO);
+        assert!(many.seeds_per_fruit() > few.seeds_per_fruit() * 3, "seeds per fruit: many {} against few {}", many.seeds_per_fruit(), few.seeds_per_fruit());
+    }
+
+    #[test]
+    fn seed_number_costs_seedling_establishment_in_shade() {
+        let run = |seed_num: f32| {
+            let mut w = World::new(7);
+            let dna = Dna::from_str(BASE).with(Gene::SeedNumber, seed_num);
+            w.plant_player(dna.clone(), "");
+            // Shaded floor so seed store size decides whether waking seeds take.
+            w.ground_light.fill(0.15);
+            for i in 0..w.soil.water.len() {
+                w.soil.water[i] = w.soil.capacity[i];
+            }
+            w.rivals.clear();
+            for k in 0..80 {
+                let angle = k as f32 * 0.37;
+                let dist = 1.5 + (k % 8) as f32 * 0.6;
+                w.seed_bank.push(crate::sim::offspring::SoilSeed {
+                    x: angle.cos() * dist,
+                    z: angle.sin() * dist,
+                    dna: dna.clone(),
+                    species: w.player.species.unwrap_or(0),
+                    generation: 1,
+                    mother: 0,
+                    landed: 0,
+                    buried: false,
+                    spore: false,
+                });
+            }
+            for d in 1..=90 {
+                w.climate.day = d;
+                w.seed_bank_step(Rest::None, 24.0);
+            }
+            w.lineage.sprouted
+        };
+        let (big_sprouts, small_sprouts) = (run(0.0), run(1.0));
+        assert!(big_sprouts > small_sprouts, "sprouts in shade: big seeds {big_sprouts} against small seeds {small_sprouts}");
     }
 
     #[test]

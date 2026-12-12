@@ -554,11 +554,12 @@ impl Plant {
     }
 
     /// Chance (0..0.9) that phytomer `i` snaps at its base in a storm of `strength`: a long, heavy
-    /// limb (leaf area carried times length) on a thin stem is the one that goes.
+    /// limb (leaf area carried times length) on a thin stem is the one that goes; denser wood holds.
     pub fn branch_storm_risk(&self, i: usize, strength: f32) -> f32 {
         let Some(ph) = self.phytomers.get(i) else { return 0.0 };
         let lever = ph.area_above * 40.0 * (ph.length + 0.1);
-        let strength_of_stem = (ph.radius / 0.0015).powi(3);
+        let wood_factor = (self.traits.wood_density / 0.55).max(0.2);
+        let strength_of_stem = (ph.radius / 0.0015).powi(3) * wood_factor;
         (lever / strength_of_stem * strength).min(0.9)
     }
 
@@ -704,7 +705,9 @@ impl Plant {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
                 let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
                 let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp);
-                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * (1.0 + DEFENCE_UPKEEP * defence_now);
+                // Stronger leaves (higher leaf_capacity) carry more photosynthetic machinery and pay more upkeep.
+                let power_upkeep = 0.6 + 0.4 * self.traits.leaf_capacity;
+                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * power_upkeep * (1.0 + DEFENCE_UPKEEP * defence_now);
                 let net = gross - resp;
                 l.last_gain = net;
                 l.balance = l.balance * 0.85 + net * 0.15;
@@ -895,7 +898,7 @@ impl Plant {
     fn grow(&mut self, tf: f32, short_days: bool, rng: &mut impl Rng, field: &LightField, rep: &mut DayReport) {
         let t = self.traits.clone();
         let density = t.wood_density;
-        let shoot_drive = (2.0 - 2.0 * self.root_priority).clamp(0.2, 2.0);
+        let shoot_drive = ((2.0 - 2.0 * self.root_priority) * (1.375 - t.root_share)).clamp(0.2, 2.0);
         let n_now = self.phytomers.len();
         // Thrift: when the stored sugar is below half of what the coming rest needs, new shoots come slowly.
         let thrift = if self.root_sugar < self.thrift_line() { 0.35 } else { 1.0 };
@@ -918,7 +921,9 @@ impl Plant {
             if let Some(l) = &mut ph.leaf {
                 if l.area < l.max_area && l.health > 0.5 {
                     let add = (l.max_area * 0.14 * tf * self.water_status).min(l.max_area - l.area);
-                    let cost = add * LEAF_COST_PER_M2;
+                    // Tough, long-lived leaves cost more carbon (higher LMA).
+                    let life_cost = 0.85 + 0.3 * ((t.leaf_life - 90.0) / 310.0).clamp(0.0, 1.0);
+                    let cost = add * LEAF_COST_PER_M2 * life_cost;
                     let ncost = add * LEAF_N_PER_M2;
                     if ph.sugar >= cost && add > 0.0 {
                         let n_frac = (self.n_pool / ncost.max(1e-9)).min(1.0);
