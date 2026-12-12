@@ -213,10 +213,11 @@ def refine_cutout(crop, mm):
     sat = (mx - mn) / (mx + 1e-6)
     lum = a.mean(axis=2)
 
-    # Reject warm smooth drop shadows on the cream paper.
+    # Reject soft warm drop shadows on the cream paper (light, smooth, low-saturation warm-grey;
+    # never dark brown bark or bronze leaves).
     std = np.sqrt(np.maximum(cv2.blur(lum * lum, (9, 9)) - cv2.blur(lum, (9, 9)) ** 2, 0.0))
     hue = np.degrees(np.arctan2(np.sqrt(3.0) * (g - b), 2.0 * r - g - b)) % 360.0
-    shadow = (g < r * 0.97) & (hue > 15.0) & (hue < 55.0) & (mx < 0.72) & (std < 0.028)
+    shadow = (g < r * 0.97) & (hue > 15.0) & (hue < 55.0) & (mx < 0.82) & (lum > 0.48) & (sat < 0.24) & (std < 0.022)
 
     # Punch out trapped interior warm cream-paper pockets between fine branches/leaflets.
     # Require smooth texture (std < 0.025) so pale textured bark (e.g. Hevea) stays solid!
@@ -280,7 +281,21 @@ def main_plant(path):
     im = Image.open(path).convert("RGB")
     a = np.asarray(im, dtype=np.float32) / 255
     m = mask_of(a)
+    # Pale grey / silver trunks (e.g. Roystonea, Socratea, Cananga, Hura) are low-saturation and
+    # brighter than 0.38, so mask_of misses them. Compare against the card's border paper tone:
+    # pixels clearly cooler or darker-and-textured than the warm cream paper belong to the plant.
     h, w = m.shape
+    pad = max(8, min(h, w) // 40)
+    border = np.concatenate([a[:pad].reshape(-1, 3), a[-pad:].reshape(-1, 3), a[:, :pad].reshape(-1, 3), a[:, -pad:].reshape(-1, 3)], axis=0)
+    paper_rgb = np.median(border, axis=0)
+    paper_lum = float(paper_rgb.mean())
+    paper_rb = float(paper_rgb[0] - paper_rgb[2])
+    lum = a.mean(axis=2)
+    rb = a[..., 0] - a[..., 2]
+    std = np.sqrt(np.maximum(cv2.blur(lum * lum, (9, 9)) - cv2.blur(lum, (9, 9)) ** 2, 0.0))
+    cool_bark = (rb < paper_rb - 0.032) & (lum < paper_lum - 0.05)
+    textured_bark = (lum < paper_lum - 0.11) & (std > 0.018)
+    m = m | cool_bark | textured_bark
     n = 256
     small = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).resize((n, n), Image.BOX)) > 40
     small = np.asarray(Image.fromarray((small * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 127
@@ -313,9 +328,14 @@ def main_plant(path):
     rows_with = np.where(keep.any(axis=1))[0]
     for r in rows_with[::-1]:
         row = keep[r]
-        if (row & (sat > 0.2)).sum() >= 0.3 * row.sum():
+        if (row & (sat > 0.28)).sum() >= 0.35 * row.sum():
             break
         keep[r] = False
+    # Also drop any detached caption component sitting at the very bottom after trimming.
+    n_cc, lab_cc, st_cc, _ = cv2.connectedComponentsWithStats(keep.astype(np.uint8), 8)
+    if n_cc > 2:
+        main_cc = 1 + int(np.argmax(st_cc[1:, cv2.CC_STAT_AREA]))
+        keep = (lab_cc == main_cc)
     rgba = refine_cutout(im, keep)
     # The whole card with the plant cut out, and the plant's box on it: a hero and its habit are
     # drawn at the same size and place, so both are cut with one box (see mature_pass).

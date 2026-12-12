@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.31 (version 0.0.31): 10 new/updated mature hero & habit cards + mango life-stage strip
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.30`.
+- **New mature hero & habit cards (`tools/make_paper.py`, `assets/paper/`, `assets/paper/plain/`, `assets/paper/split/`, `src/game/paper_cards.rs`)**: cut 9 newly added hero/habit pairs (`Anacardium occidentale`, `Cananga odorata`, `Hura crepitans`, `Macaranga gigantea`, `Mangifera indica`, `Mauritia flexuosa`, `Roystonea regia`, `Socratea exorrhiza`, `Spondias mombin`) plus a matched flowering/plain pair for `Cinchona officinalis` (split from `cinchona_officinalis_habit(1).png`), bringing the game to 22 species with matched mature hero and habit cards. Swapped in the new 4-stage `mangifera_indica_life.png` for mango's younger stages (and skipped `psychotria_viridis_habit.png` until it has a hero/life card). Regenerated and repacked all 118 split cards in `assets/paper/split/`.
+- **Pale-bark & bottom-caption cutout fixes (`tools/make_paper.py`)**: updated `main_plant` to detect cool/textured pale grey trunks (`Roystonea`, `Socratea`, `Cananga`, `Hura`, `Macaranga`) against each card's border paper tone, tightened `refine_cutout` shadow rejection so smooth bark and bronze seedling leaves stay solid, and tightened bottom-caption trimming + largest-component filtering so Latin captions under root mounds are cleanly stripped.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.31` and added the `0.0.31` What's new line.
+### Checked
+- Visually audited all 10 new/updated hero|habit pairs on a cream contact sheet (`workspace\review_0_0_31_mature.png`) and the 4-stage `Mangifera_indica.png` strip.
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 156 passed, 0 failed, 1 ignored.
+- Smoke: `--smoke-test --shots` (inspected `9a_rainforest_close.png`, `9b_rainforest_plot.png`) and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.30 (version 0.0.30): Mauritia flexuosa organ kit (all 6 starter species), slender tall trees, sculpted wildflowers & Woodland 3D plant
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`.
 - **All 6 starter species have bespoke organ kits (`tools/make_organs.py`, `src/game/organs.rs`, `src/game/organ_cards.rs`)**: added `Mauritia flexuosa` (fan-leaf frond + ringed palm bark cut from `Mauritia_flexuosa_hero.jpg`), bringing the library to 48 kits; updated `organs::tests::every_starter_species_has_a_kit` to verify every species in `SPECIES`.
