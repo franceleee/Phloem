@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.39 (version 0.0.39): Stem cuttings (asexual propagation on prune)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.38`.
+- **Stem cuttings (`src/sim/offspring.rs`, `src/game/interact.rs`)**: added `World::prune_and_root_cutting(node)`. Pruning a leafy living branch (`>= 3` nodes, `>= 2` leaves) during a warm growing season (`temp > 12 C`, `Rest::None`) onto damp, open, non-rocky soil within `0.8..2.2 m` roots it as a clonal cutting of your lineage (exact same DNA, starting more mature at 0.25 yr, wearing the warm lineage halo, and playable via **Play as this plant**).
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: updated the `pruning` Guide entry, bumped to `0.0.39`, and added the `0.0.39` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 183 passed, 0 failed, 1 ignored (including `pruning_a_leafy_branch_in_growing_season_roots_a_cutting`).
+- Smoke: `--smoke-test --shots` and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.38 (version 0.0.38): Nitrogen fixation (symbiotic root nodules)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.37`.
 - **Nitrogen fixation (`src/sim/plant.rs`)**: added `Plant::nodules` (`#[serde(default)]`). On warm growing days (`temp > 8 C`, `water_status > 0.35`, `root_sugar > 0.1`), root nodules trade heavy daily sugar (`0.05 + 0.035 * root_mass`, capped at 20% of `root_sugar`) for atmospheric nitrogen (`0.085 g N / g C` scaled by temperature and moisture) — roughly 3.5× costlier in sugar than a fungal network, but completely independent of leached soil, root toxins, or rival suitors.

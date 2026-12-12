@@ -179,9 +179,8 @@ fn click(
     w.autopilot = false;
     if ctrl {
         // Only what could not be done gets a message; the plant itself shows the cut.
-        if w.player.prune(i) {
-            w.version += 1;
-        } else {
+        let (ok, _) = w.prune_and_root_cutting(i);
+        if !ok {
             toast.text = "The seedling's base cannot be pruned.".into();
             toast.timer = 3.0;
         }

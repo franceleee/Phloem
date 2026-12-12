@@ -574,6 +574,51 @@ impl World {
         self.version += 1;
         true
     }
+
+    /// Prune a branch on your plant; if it is a leafy living shoot (>= 3 nodes, >= 2 leaves) cut
+    /// during a warm growing season with damp open soil nearby, it takes root as a clonal cutting
+    /// of your lineage (same DNA, starting more mature than a seed).
+    pub fn prune_and_root_cutting(&mut self, node: usize) -> (bool, Option<f32>) {
+        let sub = self.player.subtree_stats(node);
+        if !self.player.prune(node) {
+            return (false, None);
+        }
+        self.version += 1;
+        if sub.nodes < 3 || sub.leaves < 2 || self.climate.rest() != Rest::None || self.climate.temp <= 12.0 || self.alive_rivals() >= MAX_RIVALS {
+            return (true, None);
+        }
+        let k = self.player.kind_index();
+        let dna = self.player.dna.clone();
+        let p = self.player.origin;
+        let h = self.half_extent() - 0.25;
+        for _ in 0..12 {
+            let ang: f32 = self.rng.random_range(0.0..std::f32::consts::TAU);
+            let d = self.rng.random_range(0.8..=2.2);
+            let (nx, nz) = (p.x + ang.cos() * d, p.z + ang.sin() * d);
+            if nx.abs() > h || nz.abs() > h {
+                continue;
+            }
+            let Some((cx, cz)) = self.soil.cell_at(nx, nz) else { continue };
+            let cell = self.soil.idx(cx, cz);
+            if self.soil.rock[cell] || self.soil.moisture(cell) <= 0.12 {
+                continue;
+            }
+            if self.rivals.iter().any(|r| r.alive && (r.x - nx).hypot(r.z - nz) < CROWDED * 0.6) {
+                continue;
+            }
+            let sp = self.lineage_species(k);
+            let id = self.next_id;
+            self.next_id += 1;
+            let mut r = Rival::new_as(form_of(SPECIES[k].habit), id, sp, nx, nz, dna, 0.25);
+            r.last_update = self.climate.day;
+            r.lineage = Some(Lineage { generation: self.lineage.current_gen, mother: 0, born: self.climate.day, runner: true, species: k as u16 });
+            self.rivals.push(r);
+            self.lineage.runners += 1;
+            self.log(format!("The pruned branch took root as a cutting {d:.1} m away (your plant's own DNA, starting more mature)."));
+            return (true, Some(d));
+        }
+        (true, None)
+    }
 }
 
 #[cfg(test)]
@@ -802,5 +847,28 @@ mod tests {
         w.runner_step(Rest::None);
         assert!(w.player.root_sugar > 0.5, "rich runner sends sugar to hungry parent: {}", w.player.root_sugar);
         assert!(w.player.water_status > 0.3, "wet runner eases dry parent's water stress: {}", w.player.water_status);
+    }
+
+    #[test]
+    fn pruning_a_leafy_branch_in_growing_season_roots_a_cutting() {
+        let mut w = world_of(k("Hura crepitans"));
+        w.climate.temp = 24.0;
+        for i in 0..w.soil.water.len() {
+            w.soil.water[i] = w.soil.capacity[i];
+        }
+        // Grow a small leafy subtree above node 1.
+        let base = w.player.phytomers[0].clone();
+        for n in 1..=5 {
+            let mut ph = base.clone();
+            ph.parent = Some(n - 1);
+            ph.order = if n >= 2 { 1 } else { 0 };
+            w.player.phytomers.push(ph);
+        }
+        w.player.refresh_geometry();
+        let (ok, rooted) = w.prune_and_root_cutting(2);
+        assert!(ok, "branch pruned");
+        assert!(rooted.is_some(), "leafy branch rooted as a cutting");
+        assert!(w.rivals.iter().any(|r| r.alive && r.lineage.as_ref().is_some_and(|l| l.runner && r.dna == w.player.dna)));
+        assert!(w.events.iter().any(|e| e.text.contains("took root as a cutting")));
     }
 }
