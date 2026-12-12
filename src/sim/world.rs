@@ -269,7 +269,8 @@ impl World {
                 }
             }
         }
-        let player = Plant::new(player_dna, origin);
+        let mut player = Plant::new(player_dna, origin);
+        player.species = Some(player.kind_index() as u16);
         let mut w = Self {
             gaea: Default::default(),
             seed,
@@ -349,6 +350,7 @@ impl World {
     pub fn plant_player(&mut self, dna: Dna, name: &str) {
         let origin = self.player.origin;
         self.player = Plant::new(dna, origin);
+        self.player.species = Some(self.player.kind_index() as u16);
         self.player.refresh_geometry();
         self.season_stats = SeasonStats::begin(self.player.height());
         self.canopy_war_announced = false;

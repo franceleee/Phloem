@@ -6,6 +6,7 @@
 
 use super::biome::Rest;
 use super::genes::Gene;
+use super::species::Pollination;
 use super::physiology::LEAF_N_PER_M2;
 use super::plant::Plant;
 use super::world::World;
@@ -33,8 +34,6 @@ pub const BUD_DAYS: f32 = 10.0;
 pub const OPEN_DAYS: f32 = 10.0;
 pub const FRUIT_DAYS: f32 = 50.0;
 pub const RIPE_DAYS: f32 = 12.0;
-/// Chance a day that insects pollinate an open flower in good weather.
-const VISIT_CHANCE: f32 = 0.3;
 /// Days in a row without sugar before a young fruit is dropped.
 const STARVE_DROP: u8 = 7;
 /// Fruit only grows above this temperature, C.
@@ -85,6 +84,8 @@ pub struct Bloom {
     #[serde(default)]
     pub dropped_n: u32,
     pub season_seeds: u32,
+    /// The log has said that this plant (a fern) makes no flowers.
+    pub spore_note: bool,
 }
 
 impl Plant {
@@ -177,6 +178,7 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
     // Nor the nitrogen below what the leaves need.
     let n_floor = p.n_floor();
     let spf = p.seeds_per_fruit();
+    let pollination = p.kind().pollination;
     let mut keep = Vec::with_capacity(p.flowers.len());
     let flowers = std::mem::take(&mut p.flowers);
     for mut f in flowers {
@@ -194,9 +196,12 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
             }
             Stage::Open => {
                 f.days += 1.0;
-                // Insects fly on warm, dry days.
-                let weather = if rain > 2.0 { 0.25 } else { 1.0 } * if temp > 12.0 { 1.0 } else if temp > 6.0 { 0.4 } else { 0.0 };
-                if rng.random::<f32>() < VISIT_CHANCE * weather {
+                // Insects fly on warm, dry days; wind and the plant's own pollen need no warmth,
+                // but rain washes pollen down.
+                let way = pollination.row();
+                let warm = if way.needs_warmth { if temp > 12.0 { 1.0 } else if temp > 6.0 { 0.4 } else { 0.0 } } else if temp > 5.0 { 1.0 } else { 0.0 };
+                let weather = if rain > 2.0 { way.rain } else { 1.0 } * warm;
+                if rng.random::<f32>() < way.visit * weather {
                     f.stage = Stage::Fruit;
                     f.days = 0.0;
                     f.size = 0.05;
@@ -286,8 +291,10 @@ impl World {
         }
         let mut notes: Vec<String> = Vec::new();
 
-        // Time to decide this season's flowers.
-        let in_window = rest == Rest::None && (WINDOW.0..=WINDOW.1).contains(&p.growing_days);
+        // Time to decide this season's flowers (its species' flowering season).
+        let window = p.kind().season.window();
+        let in_window = rest == Rest::None && (window.0..=window.1).contains(&p.growing_days);
+        let spores = p.kind().pollination == Pollination::Spores;
         // Not while last season's fruit still hangs.
         if in_window && p.bloom.decided != p.bloom.season && p.flowers.is_empty() && p.can_flower() {
             p.bloom.decided = p.bloom.season;
@@ -295,7 +302,12 @@ impl World {
             let per = FLOWER_COST + FRUIT_COST;
             let spare_n = p.n_pool - p.n_floor();
             let per_n = FLOWER_N + FRUIT_N;
-            if p.flowering < 0.01 {
+            if spores {
+                if !p.bloom.spore_note {
+                    p.bloom.spore_note = true;
+                    notes.push(format!("{name} is old enough to reproduce. Like every {}, it makes no flowers: it spreads by spores on the wind and by runners.", p.kind().common));
+                }
+            } else if p.flowering < 0.01 {
                 notes.push(format!("{name} is old enough to flower, but Flowers is at 0%: it keeps growing instead this year."));
             } else if spare < per * 2.0 {
                 notes.push(format!("{name} is old enough to flower, but its stores are too thin this year: it flowers once it has sugar to spare beyond the coming rest."));
@@ -393,6 +405,8 @@ mod tests {
         }
         p.phytomers[0].tip = false;
         p.phytomers[0].age = 2000.0;
+        // A species pollinated by insects (Hura crepitans).
+        p.species = Some(0);
         p.root_mass = 5.0;
         p.root_sugar = 200.0;
         p.n_pool = 5.0;

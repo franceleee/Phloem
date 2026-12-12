@@ -255,7 +255,7 @@ fn spawn_ui(mut commands: Commands) {
         ))
         .with_children(|p| {
             p.spawn((Text::new(""), font(TYPE_TITLE), TextColor(TEXT), NameText, Node { margin: UiRect::bottom(px(4)), ..default() }));
-            p.spawn((Text::new(""), font(TYPE_BODY), TextColor(MUTED), DeadText));
+            p.spawn((Text::new(""), font(TYPE_BODY), TextColor(MUTED), DeadText, RelativeCursorPosition::default(), Tip(super::guide_text::tip("species"))));
             for (label, stat, tip) in [
                 ("Height", Stat::Height, "height"),
                 ("Leaves", Stat::Leaves, "leaves"),
@@ -604,7 +604,15 @@ fn update_texts(
         t.0 = w.player_name.clone();
     }
     if let Ok(mut t) = texts.p6().single_mut() {
-        t.0 = if p.alive { String::new() } else { "Your plant has died.".into() };
+        let s = if p.alive {
+            let k = p.kind();
+            format!("{}, {}", k.binomial, k.common)
+        } else {
+            "Your plant has died.".into()
+        };
+        if t.0 != s {
+            t.0 = s;
+        }
     }
     let r = &p.report;
     let net = r.gross - r.respiration;

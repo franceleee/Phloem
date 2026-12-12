@@ -23,6 +23,7 @@ pub mod preview;
 pub mod rival;
 pub mod seeds;
 pub mod site;
+pub mod species;
 pub mod soil;
 pub mod steer;
 pub mod world;

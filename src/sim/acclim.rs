@@ -313,6 +313,8 @@ mod tests {
     fn dry_days_and_rests_move_the_values_and_the_log_tells_it() {
         let mut w = World::new(5);
         w.plant_player(Dna::from_str(BASE), "");
+        // A plant of no species: the full range to shift in.
+        w.player.species = None;
         w.player.root_sugar = 30.0;
         for _ in 0..200 {
             w.player.water_status = 0.2;
@@ -334,6 +336,11 @@ mod tests {
         let before = w.player.acclim.get(Gene::ForagingReach);
         w.acclim_step(Rest::None, 25.0, true, true);
         assert!(w.player.acclim.get(Gene::ForagingReach) > before);
+        // A species' range holds the shift: a mango's water caution goes no higher than 0.85.
+        let mut m = Plant::new(Dna::from_str(BASE).with(Gene::WaterCaution, 0.84), Vec3::ZERO);
+        m.species = crate::sim::species::by_binomial("Mangifera indica").map(|k| k as u16);
+        m.acclim.set(Gene::WaterCaution, 0.15);
+        assert!((m.value(Gene::WaterCaution) - 0.85).abs() < 1e-6);
         // Saved and loaded.
         let q: Plant = serde_json::from_str(&serde_json::to_string(&w.player).unwrap()).unwrap();
         assert_eq!(q.acclim, w.player.acclim);

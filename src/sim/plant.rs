@@ -11,6 +11,7 @@ use super::bloom::{Bloom, Flower};
 use super::acclim::Acclim;
 use super::dna::{Dna, Traits};
 use super::genes::Gene;
+use super::species::{closest, SpeciesRow, SPECIES};
 use super::light::LightField;
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
@@ -268,6 +269,11 @@ pub struct Plant {
     /// How its values have shifted in this life (none for older saves).
     #[serde(default)]
     pub acclim: Acclim,
+    /// Its species (index into `species::SPECIES`): the one its DNA was closest to when it
+    /// sprouted, or its mother's. None in older saves: an unnamed wild plant, its ranges the full
+    /// ones, its ways of living those of the closest species.
+    #[serde(default)]
+    pub species: Option<u16>,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -338,6 +344,7 @@ impl Plant {
             bloom: Bloom::default(),
             growing_days: 0,
             acclim: Acclim::default(),
+            species: None,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -393,8 +400,26 @@ impl Plant {
     /// including its own DNA value.
     pub fn range(&self, g: Gene) -> (f32, f32) {
         let own = self.dna.value(g);
-        let (lo, hi) = (0.0f32, 1.0f32);
+        let (lo, hi) = match self.species {
+            Some(_) => {
+                let (_, lo, hi) = self.kind().value(g);
+                (lo, hi)
+            }
+            None => (0.0, 1.0),
+        };
         (lo.min(own), hi.max(own))
+    }
+
+    /// Its species row: its own, or for a plant of no species the closest to its DNA.
+    pub fn kind(&self) -> &'static SpeciesRow {
+        &SPECIES[self.kind_index()]
+    }
+
+    pub fn kind_index(&self) -> usize {
+        match self.species {
+            Some(k) if (k as usize) < SPECIES.len() => k as usize,
+            _ => closest(|g| self.dna.value(g)),
+        }
     }
 
     /// What a value comes out as today: the DNA value plus this life's acclimation, inside the
