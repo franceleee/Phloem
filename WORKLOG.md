@@ -15,6 +15,7 @@ Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in th
 - The halo glows softer at night (its unlit glow was the brightest thing in a dark plot). The event log is capped at 186 px high and shows only as many whole entries as fit (a word-wrap estimate, 56 characters by 10 lines), so long lines no longer push it up over the plant panel or end cut in half.
 - Smoke: a shot's zoom and time are set 8 frames ahead but never before the previous shot is taken; 3c_fruit_a's setup had turned 11_summer_night into a noon shot.
 - Smoke: the woodland 17_fungus_trading shot moved from frame 240 (winter, nothing traded) to 326, with trading switched on for it.
+- Paper look: a cut-out at the very front of a close view (taller than 40% of the screen, its foot in the bottom fifth) turns see-through like those in front of your plant, so the floor stays readable.
 - Storm-broken limbs (ART_HANDOFF backlog 1, src/game/fallen.rs): branches a storm snaps off your plant lie on the ground at its foot, wood and withering leaves, for 30 days, sinking away over the last 6; read game-side from phytomers that died while a storm blew (nothing saved). Smoke: the storm breaks branches at frame 287 and a close shot (18_storm_branches / rf17_storm_branches) at 291, plus a "SMOKE storm-broken branches lying=" line.
 - Milestones: "first true leaves" only in a plant's first 90 days (it fired again when leaves came back in the second spring).
 - Smoke: the inner view now turns off at frame 148, so 2_plant_summer no longer shows it.

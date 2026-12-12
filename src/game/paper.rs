@@ -377,6 +377,7 @@ fn veil_paper(
         // Your plant's box on screen: from a little below its foot to its top, as wide as its leaves.
         let pts = [foot - Vec3::Y * 0.05, foot + Vec3::Y * (p.height() + 0.05), foot + ct.right().as_vec3() * r, foot - ct.right().as_vec3() * r];
         let proj: Vec<Vec2> = pts.iter().filter_map(|q| cam.world_to_viewport(ct, *q).ok()).collect();
+        let vh = cam.logical_viewport_size().map_or(900.0, |s| s.y);
         if proj.len() == 4 {
             let (lo, hi) = proj.iter().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
             for rv in w.rivals.iter().filter(|rv| rv.alive && a.shown.contains_key(&rv.id)) {
@@ -391,7 +392,10 @@ fn veil_paper(
                 let (Ok(b), Ok(t)) = (cam.world_to_viewport(ct, base), cam.world_to_viewport(ct, base + Vec3::Y * rv.height)) else { continue };
                 let wpx = (b - t).length() / rv.height.max(0.05) * half;
                 let (rlo, rhi) = (Vec2::new(b.x.min(t.x) - wpx, b.y.min(t.y)), Vec2::new(b.x.max(t.x) + wpx, b.y.max(t.y)));
-                if rlo.x < hi.x && rhi.x > lo.x && rlo.y < hi.y && rhi.y > lo.y {
+                // Also a cut-out standing right at the front of a close view, filling the bottom of
+                // the screen: it hides the floor the player is looking at.
+                let looming = (b - t).length() > vh * 0.4 && b.y > vh * 0.78;
+                if looming || (rlo.x < hi.x && rhi.x > lo.x && rlo.y < hi.y && rhi.y > lo.y) {
                     now.insert(rv.id);
                 }
             }

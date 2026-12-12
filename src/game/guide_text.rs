@@ -200,7 +200,7 @@ pub const ENTRIES: &[Entry] = &[
         "Q E, W A S D, F, wheel"),
     e("marker", "Plant marker", Topic::View,
         "A soft green halo on the ground under your plant, as wide as its leaves spread, and its name show where it is. Its leaves have a dark outline so it stands out from the neighbours.",
-        "The halo stays at every zoom and glows softer at night; the name fades when you zoom in close. In Below the halo sits round the stem only. In the paper look the cut-outs are drawn a little softer than your plant, and any that stand in front of it turn see-through.", ""),
+        "The halo stays at every zoom and glows softer at night; the name fades when you zoom in close. In Below the halo sits round the stem only. In the paper look the cut-outs are drawn a little softer than your plant, and any that stand in front of it, or loom large at the front of a close view, turn see-through.", ""),
     e("inner_view", "Inner view", Topic::View,
         "Fades your leaves so the branches inside show, and marks every shoot with aphids in red with a pin over it. Also on while Ctrl is held for pruning.",
         "Use it to find aphid colonies hiding inside the crown and to see which branch a prune would take. The leaves come back as soon as you switch it off or let go of Ctrl. It changes only what you see.",
