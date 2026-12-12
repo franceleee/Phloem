@@ -5,7 +5,8 @@ use super::palette::{self as pal, hash01, shade};
 use super::scene::{build_mesh, lin, tri};
 use super::Sim;
 use crate::sim::bloom::{Flower, Stage};
-use crate::sim::plant::{Bud, Plant};
+use super::organs::{self, OrganCard};
+use crate::sim::plant::{Bud, Leaf, Plant};
 use bevy::prelude::*;
 
 pub struct PlantRenderPlugin;
@@ -19,7 +20,11 @@ impl Plugin for PlantRenderPlugin {
 #[derive(Resource)]
 pub struct PlantMeshes {
     stems: Handle<Mesh>,
+    /// Stems wrapped in the species' own bark (paper look, a species whose card shows bark).
+    bark: Handle<Mesh>,
     leaves: Handle<Mesh>,
+    /// The species card the plant wears now (paper look), by binomial; None: the drawn leaves.
+    kit: Option<&'static str>,
     built_version: u64,
     since: f32,
     /// Resting leaf positions and how each point may move, for the breeze.
@@ -41,11 +46,16 @@ pub struct LeafSway {
     reach: Vec<[f32; 2]>,
 }
 
-/// Your plant's two materials, so the paper look can light them like the cut-outs.
+/// Your plant's materials, so the paper look can light them like the cut-outs.
 #[derive(Resource)]
 pub struct PlantMats {
     pub stem: Handle<StandardMaterial>,
     pub leaf: Handle<StandardMaterial>,
+    pub bark: Handle<StandardMaterial>,
+    /// The leaves are cut from the species' card: drawn with an alpha cut, not as solid blades.
+    pub leaf_cut: bool,
+    /// The veined leaf of the drawn (3D) look.
+    veins: Option<Handle<Image>>,
 }
 
 /// Leaves move at most this often (seconds): smooth enough, and keeps the upload small.
@@ -53,27 +63,70 @@ const SWAY_STEP: f32 = 1.0 / 30.0;
 
 fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let veins = super::textures::load(&mut images, "leaves", super::textures::LEAVES);
-    let (s, l, sway) = plant_meshes_swaying(&sim.0.player);
+    let (s, bk, l, sway) = plant_meshes_swaying(&sim.0.player, None);
     let stems = meshes.add(s);
+    let bark = meshes.add(bk);
     let leaves = meshes.add(l);
     let stem_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.85, ..default() });
+    let bark_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() });
     let leaf_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         // The veined leaf from Franz's coffee card; the vertex colours still carry health and season.
-        base_color_texture: veins,
+        base_color_texture: veins.clone(),
         perceptual_roughness: 0.7,
         double_sided: true,
         cull_mode: None,
         ..default()
     });
-    commands.insert_resource(PlantMats { stem: stem_mat.clone(), leaf: leaf_mat.clone() });
+    commands.insert_resource(PlantMats { stem: stem_mat.clone(), leaf: leaf_mat.clone(), bark: bark_mat.clone(), leaf_cut: false, veins });
     commands.spawn((Mesh3d(stems.clone()), MeshMaterial3d(stem_mat)));
+    commands.spawn((Mesh3d(bark.clone()), MeshMaterial3d(bark_mat)));
     commands.spawn((Mesh3d(leaves.clone()), MeshMaterial3d(leaf_mat)));
-    commands.insert_resource(PlantMeshes { stems, leaves, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
+    commands.insert_resource(PlantMeshes { stems, bark, leaves, kit: None, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
 }
 
-fn rebuild_plant(time: Res<Time>, sim: Res<Sim>, world_gen: Res<super::saves::WorldGen>, mut seen: Local<u64>, mut pm: ResMut<PlantMeshes>, mut meshes: ResMut<Assets<Mesh>>) {
+/// The species card your plant should wear: with the paper look on, its species' kit (if its
+/// card has been cut); otherwise none, and the leaves are drawn.
+fn wanted_kit(sim: &Sim, look: &super::paper::PaperLook, gaea: &super::gaea::GaeaView) -> Option<&'static OrganCard> {
+    if !(look.0 && gaea.rainforest) {
+        return None;
+    }
+    organs::kit(sim.0.player.kind().binomial)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rebuild_plant(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    world_gen: Res<super::saves::WorldGen>,
+    look: Res<super::paper::PaperLook>,
+    gaea: Res<super::gaea::GaeaView>,
+    mut seen: Local<u64>,
+    mut pm: ResMut<PlantMeshes>,
+    mut mats: ResMut<PlantMats>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
     pm.since += time.delta_secs();
+    // Put on (or take off) the species' card: its leaf and bark pictures, read only while worn.
+    let want = wanted_kit(&sim, &look, &gaea);
+    if want.map(|k| k.binomial) != pm.kit {
+        pm.kit = want.map(|k| k.binomial);
+        let leaf_img = want.and_then(|k| super::textures::load(&mut images, k.binomial, k.leaf));
+        let bark_img = want.and_then(|k| k.bark).and_then(|b| super::textures::load(&mut images, "bark", b));
+        mats.leaf_cut = leaf_img.is_some();
+        if let Some(mut m) = materials.get_mut(&mats.leaf) {
+            m.alpha_mode = if leaf_img.is_some() { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque };
+            m.base_color_texture = leaf_img.or_else(|| mats.veins.clone());
+        }
+        if let Some(mut m) = materials.get_mut(&mats.bark) {
+            m.base_color_texture = bark_img;
+        }
+        pm.built_version = u64::MAX;
+        pm.since = 1.0;
+    }
+    let kit = if mats.leaf_cut { want } else { None };
     if *seen != world_gen.0 {
         *seen = world_gen.0; // another world was loaded: rebuild now
         pm.built_version = u64::MAX;
@@ -84,9 +137,12 @@ fn rebuild_plant(time: Res<Time>, sim: Res<Sim>, world_gen: Res<super::saves::Wo
     }
     pm.since = 0.0;
     pm.built_version = sim.0.version;
-    let (s, l, sway) = plant_meshes_swaying(&sim.0.player);
+    let (s, bk, l, sway) = plant_meshes_swaying(&sim.0.player, kit);
     if let Some(mut m) = meshes.get_mut(&pm.stems) {
         *m = s;
+    }
+    if let Some(mut m) = meshes.get_mut(&pm.bark) {
+        *m = bk;
     }
     if let Some(mut m) = meshes.get_mut(&pm.leaves) {
         *m = l;
@@ -228,9 +284,88 @@ fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32;
     }
 }
 
-/// The plant's stem and leaf meshes, plus what the breeze needs to move the leaves.
-pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
+/// Rows along the midrib of a card leaf; across it, a left and a right half (a shallow V-fold).
+const CARD_ROWS: usize = 6;
+const CARD_COLS: [f32; 3] = [-1.0, 0.0, 1.0];
+/// The paper thickness of a card leaf's edge, in leaf lengths.
+const EDGE_THICK: f32 = 0.022;
+
+/// A leaf's colour: from its species' base colour, lime when young, yellowing with too little
+/// nitrogen or failing health, brown when dying, pale in shade, dull when short of water.
+fn leaf_colour(start: Color, l: &Leaf) -> Color {
+    let mut col = start;
+    let young = (1.0 - l.age / 8.0).clamp(0.0, 1.0);
+    col = pal::mix(col, pal::LEAF_YOUNG, young * 0.6);
+    let yellow = ((1.0 - l.n_rel) * 0.8).max((1.0 - l.health) * 1.2).clamp(0.0, 1.0);
+    col = pal::mix(col, pal::LEAF_YELLOW, yellow);
+    if l.health < 0.4 {
+        col = pal::mix(col, pal::LEAF_DEAD, (0.4 - l.health) / 0.4);
+    }
+    col = pal::mix(col, pal::LEAF_PALE, (1.0 - l.light).clamp(0.0, 1.0) * 0.35);
+    pal::mix(col, pal::LEAF_DRY, (1.0 - l.water).clamp(0.0, 1.0) * 0.4)
+}
+
+/// One leaf cut from the species' card: the picture on a bent strip (the midrib arches and droops
+/// like a drawn blade, the halves fold up a little), cut to the leaf's outline by the picture's own
+/// alpha. `tint` turns the picture's colours (see `organs::tint`); `flip` mirrors it, so the
+/// same leaf repeated up the stem does not look stamped. `edge` (thickness, colour): a strip of
+/// paper along the outline, back from the face, so a leaf seen edge-on is a sliver of card.
+#[allow(clippy::too_many_arguments)]
+fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: &OrganCard, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], flip: bool, edge: Option<(f32, [f32; 4])>) {
+    let w = k.half * len;
+    let point = |t: f32, s: f32| -> Vec3 {
+        let tc = t.clamp(0.0, 1.0);
+        let arch = (tc * std::f32::consts::PI).sin() * 0.10 - tc * tc * (0.10 + droop * 0.35);
+        base + dir * (len * t) + normal * (len * arch) + side * (s * w) + normal * (s.abs() * w * 0.18)
+    };
+    let [t0, t1] = k.blade;
+    let uv = |t: f32, s: f32| -> [f32; 2] {
+        let si = if flip { -s } else { s };
+        [(si + 1.0) * 0.5 * k.leaf_u, (t1 - t) / (t1 - t0)]
+    };
+    // How far each point swings in the breeze: more toward the tip and the rims.
+    let reach = |t: f32, s: f32| [t.max(0.0) * len * (1.0 + 0.2 * s.abs()), phase];
+    for r in 0..CARD_ROWS {
+        let ta = t0 + (t1 - t0) * r as f32 / CARD_ROWS as f32;
+        let tb = t0 + (t1 - t0) * (r + 1) as f32 / CARD_ROWS as f32;
+        for c in 0..CARD_COLS.len() - 1 {
+            let (sa, sb) = (CARD_COLS[c], CARD_COLS[c + 1]);
+            tri(lp, ln, lc, point(ta, sa), point(ta, sb), point(tb, sb), tint, tint, tint);
+            tri(lp, ln, lc, point(ta, sa), point(tb, sb), point(tb, sa), tint, tint, tint);
+            lu.extend([uv(ta, sa), uv(ta, sb), uv(tb, sb), uv(ta, sa), uv(tb, sb), uv(tb, sa)]);
+            lr.extend([reach(ta, sa), reach(ta, sb), reach(tb, sb), reach(ta, sa), reach(tb, sb), reach(tb, sa)]);
+        }
+    }
+    if let Some((th, col)) = edge {
+        let back = -normal * th;
+        let patch = [k.patch_u, 0.5];
+        let n = k.outline.len();
+        for i in 0..n {
+            let [sa, ta] = k.outline[i];
+            let [sb, tb] = k.outline[(i + 1) % n];
+            let (sa, sb) = if flip { (-sa, -sb) } else { (sa, sb) };
+            let (a, b) = (point(ta, sa), point(tb, sb));
+            tri(lp, ln, lc, a, b, b + back, col, col, col);
+            tri(lp, ln, lc, a, b + back, a + back, col, col, col);
+            lu.extend([patch; 6]);
+            lr.extend([reach(ta, sa), reach(tb, sb), reach(tb, sb), reach(ta, sa), reach(tb, sb), reach(ta, sa)]);
+        }
+    }
+}
+
+/// Where round a stem the bark picture is (u), for ring corner `k` of 6: across the picture on the
+/// near half and back on the far half, so the bark meets itself without a seam.
+fn bark_u(k: usize) -> f32 {
+    1.0 - (1.0 - 2.0 * k as f32 / 6.0).abs()
+}
+
+/// The plant's stem, bark and leaf meshes, plus what the breeze needs to move the leaves. With a
+/// species card (`kit`), the leaves are cut from it and the stems wear its bark (if it shows one).
+pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, Mesh, LeafSway) {
     let (mut sp, mut sn, mut sc) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut bp, mut bn, mut bc) = (Vec::new(), Vec::new(), Vec::new());
+    let mut bu: Vec<[f32; 2]> = Vec::new();
+    let bark = kit.filter(|k| k.bark.is_some());
     let (mut lp, mut ln, mut lc) = (Vec::new(), Vec::new(), Vec::new());
     let mut lr: Vec<[f32; 2]> = Vec::new();
     let mut lu: Vec<[f32; 2]> = Vec::new();
@@ -268,7 +403,32 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
             let t = k as f32 / 6.0 * std::f32::consts::TAU;
             center + (side * t.cos() + up2 * t.sin()) * rad
         };
-        for k in 0..6 {
+        // The species' own bark, tinted green on young shoots and turning to the bark as drawn
+        // as the stem thickens; the picture runs up the stem, once per turn round it.
+        if let Some(kc) = bark {
+            let bark_col = kc.bark_colour();
+            let mut target = pal::mix(pal::STEM_GREEN, bark_col, woody);
+            if ph.strain > STRAIN_SHOWN {
+                let t = ((ph.strain - STRAIN_SHOWN) / (1.0 - STRAIN_SHOWN)).clamp(0.0, 1.0);
+                target = pal::mix(target, pal::STEM_STRAIN, 0.2 + 0.4 * t);
+            }
+            let v0 = hash01(i as u32, 61);
+            let v1 = v0 + (b - a).length() / (std::f32::consts::TAU * r);
+            for k in 0..6 {
+                let n = hash01(i as u32, k as u32);
+                let top = organs::tint(shade(target, 0.9 + n * 0.16), bark_col);
+                let low = organs::tint(shade(target, (0.9 + n * 0.16) * 0.86), bark_col);
+                let (a0, a1) = (ring(a, r, k), ring(a, r, k + 1));
+                let (b0, b1) = (ring(b, r * 0.92, k), ring(b, r * 0.92, k + 1));
+                tri(&mut bp, &mut bn, &mut bc, a0, b0, b1, low, top, top);
+                tri(&mut bp, &mut bn, &mut bc, a0, b1, a1, low, top, low);
+                let (u0, u1) = (bark_u(k), bark_u(k + 1));
+                bu.extend([[u0, v0], [u0, v1], [u1, v1], [u0, v0], [u1, v1], [u1, v0]]);
+            }
+        }
+        // Otherwise the drawn stem: green, then tan, then grey-brown bark with dark furrows.
+        let rings = if bark.is_some() { 0 } else { 6 };
+        for k in 0..rings {
             let n = hash01(i as u32, k as u32);
             let mut c = shade(stem, 0.9 + n * 0.16);
             if woody > 0.5 && (k + i) % 3 == 0 {
@@ -323,19 +483,31 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
             };
             let normal = side.cross(dir);
             let base = ph.top() + l.out * 0.008;
+            let phase = hash01(i as u32, 7) * std::f32::consts::TAU;
+            let vary = 0.95 + hash01(i as u32, 99) * 0.1;
+
+            // A leaf cut from the species' card, its picture tinted the way the drawn leaves are
+            // coloured, an ink outline under it as on the drawn leaves, and a paper edge.
+            if let Some(k) = kit {
+                // As long as needed for the leaf's real area.
+                let len = (l.area / k.area.max(0.08)).sqrt();
+                let mean = k.leaf_colour();
+                let col = leaf_colour(shade(mean, vary), l);
+                let rim = pal::mix(pal::PLAYER_RIM, col, 0.15);
+                let flip = hash01(i as u32, 13) < 0.5;
+                let th = len * EDGE_THICK;
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, base - dir * (len * 0.03) - normal * (th + 0.0008), dir, side, normal, len * 1.09, droop, organs::tint(rim, mean), flip, None);
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, base, dir, side, normal, len, droop, organs::tint(col, mean), flip, Some((th, lin(pal::PAPER_EDGE))));
+                // Petiole: a thin sliver from the node to the blade (the picture's white patch, tinted).
+                let pc = lin(pal::STEM_GREEN);
+                tri(&mut lp, &mut ln, &mut lc, ph.top(), base + side * 0.001, base - side * 0.001, pc, pc, pc);
+                lr.extend([[0.0, phase]; 3]);
+                lu.extend([[k.patch_u, 0.5]; 3]);
+                continue;
+            }
 
             // Colour: species green, yellowing with low N or failing health, pale in shade, lime when young.
-            let mut col = shade(green, 0.95 + hash01(i as u32, 99) * 0.1);
-            let young = (1.0 - l.age / 8.0).clamp(0.0, 1.0);
-            col = pal::mix(col, pal::LEAF_YOUNG, young * 0.6);
-            let yellow = ((1.0 - l.n_rel) * 0.8).max((1.0 - l.health) * 1.2).clamp(0.0, 1.0);
-            col = pal::mix(col, pal::LEAF_YELLOW, yellow);
-            if l.health < 0.4 {
-                col = pal::mix(col, pal::LEAF_DEAD, (0.4 - l.health) / 0.4);
-            }
-            col = pal::mix(col, pal::LEAF_PALE, (1.0 - l.light).clamp(0.0, 1.0) * 0.35);
-            col = pal::mix(col, pal::LEAF_DRY, (1.0 - l.water).clamp(0.0, 1.0) * 0.4);
-            let phase = hash01(i as u32, 7) * std::f32::consts::TAU;
+            let col = leaf_colour(shade(green, vary), l);
             // A dark ink outline: a slightly larger blade just under the leaf, so your plant stands
             // out from the cream-edged paper cut-outs round it.
             let rim = pal::mix(pal::PLAYER_RIM, col, 0.15);
@@ -349,8 +521,12 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
         }
     }
     debug_assert_eq!(lp.len(), lr.len());
+    debug_assert_eq!(lp.len(), lu.len());
     let sway = if lp.is_empty() { LeafSway::default() } else { LeafSway { rest: lp.clone(), reach: lr } };
-    (build_mesh(sp, sn, sc), super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu), sway)
+    let mut bark_mesh = build_mesh(bp, bn, bc);
+    bu.resize(bark_mesh.count_vertices(), [0.0, 0.0]);
+    bark_mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, bu);
+    (build_mesh(sp, sn, sc), bark_mesh, super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu), sway)
 }
 
 /// The plant's petal and ripe-fruit colours, fixed by its DNA.

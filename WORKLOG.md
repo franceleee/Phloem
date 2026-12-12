@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini] (finishing [Claude]'s WIP), branch 0.0.28 (version 0.0.28): species organ cards (leaves and bark) for your plant
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, fast-forwarded onto `origin/0.0.27` (`711e758`).
+- Took over Claude's partially completed organ-card work (`tools/make_organs.py`, `src/game/organs.rs`, `src/game/organ_cards.rs`, `assets/organs/`, and integration in `plant_render.rs`, `paper.rs`, `signals.rs`, `gaea.rs`, `guide_text.rs`).
+- Audited all 47 generated species kits visually via `--review` contact sheets: fixed `Bertholletia excelsa` and `Lecythis pisonis` bark boxes (auto-pick had selected fruit/nut pods instead of their bark panels), tightened `Coffea arabica` bark crop to remove a left cream sliver, added 10 missing bark panels (`Hura crepitans`, `Mangifera indica`, `Cinchona officinalis`, `Annona reticulata`, `Couroupita guianensis`, `Dracontomelon dao`, `Macaranga gigantea`, `Manihot glaziovii`, `Spondias mombin`, `Tetracera scandens`) so all four woody playable species wear their own real bark, and fixed upside-down/sideways leaf orientations on `Goeppertia insignis` and `Tetracera scandens`.
+- Merged `origin/0.0.27` cleanly (resolved `guide_text.rs` What's new).
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 155 passed, 0 failed, 1 ignored (including `organs::tests::*`, `guide::tests::*`, and `paper::tests::*`).
+- Smoke: rainforest `--shots`, woodland `--shots`, and rainforest `--saves` twice (save + Continue): all exited 0. Inspected `rf1_seedling_close.png`, `rf2_wet_season.png`, `rf5_wet_again_close.png`, and `rf6_wet_season_plot.png`: real `Hura crepitans` spiny bark and veined leaves confirmed in-game.
+
 ## 2026-12-12 [Claude], branch 0.0.27 (version 0.0.27): DNA values, acclimation, species and offspring (DNA_DESIGN.md)
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in the worktree workspace\claude-wt (another AI still has uncommitted sim edits in the clone). Franz: "continue with the roadmap: work on the seed and DNA implementation now"; built in DNA_DESIGN.md's order of work.
 - Step 1, gene table and read-by-name (src/sim/genes.rs): every value has a stable id, name, group, codon slot, low and high words, payoff, cost and what acclimates it. Systems read `dna.value(Gene::X)`; the old `gene(11)`/`gene(13)` reads (flowering age, seeds per fruit), the moniker readings, the biome species pools, the fungus suitor and the flower colours moved over. Two new values in slots 14 and 15: Foraging reach and Reserve margin; a string without them reads their middle, which is today's behaviour. Random DNA still draws only the first 14 genes from the random stream (the new ones are spun from those letters), so a world seed offers the same seeds as before. Seed screen: two new tendencies, Reach and Stores.

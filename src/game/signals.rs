@@ -442,7 +442,9 @@ const INNER_LEAF_ALPHA: f32 = 0.16;
 fn inner_leaves(inner: Res<InnerView>, keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mats: Option<Res<super::plant_render::PlantMats>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let Some(m) = mats else { return };
     let on = *phase == Phase::Playing && inner_active(&inner, &keys);
-    let (mode, a) = if on { (AlphaMode::Blend, INNER_LEAF_ALPHA) } else { (AlphaMode::Opaque, 1.0) };
+    // Leaves cut from the species' card keep their alpha cut when the view is off.
+    let rest = if m.leaf_cut { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque };
+    let (mode, a) = if on { (AlphaMode::Blend, INNER_LEAF_ALPHA) } else { (rest, 1.0) };
     let ok = materials.get(&m.leaf).is_some_and(|l| l.alpha_mode == mode && (l.base_color.alpha() - a).abs() < 0.01);
     if !ok {
         if let Some(mut l) = materials.get_mut(&m.leaf) {

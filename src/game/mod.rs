@@ -16,6 +16,8 @@ mod manual;
 mod milestones;
 mod marker;
 mod neighbours;
+mod organ_cards;
+mod organs;
 pub mod palette;
 pub mod paper;
 mod paper_cards;

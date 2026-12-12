@@ -725,7 +725,7 @@ fn paper_daylight(
     // the cut-outs (its own colours, health and season, stay in its vertices). A touch brighter
     // than the cards, so the eye finds it first.
     if let Some(p) = plant {
-        for h in [&p.leaf, &p.stem] {
+        for h in [&p.leaf, &p.stem, &p.bark] {
             if let Some(mut m) = materials.get_mut(h) {
                 m.unlit = on;
                 m.base_color = if on { Color::linear_rgb(day[0] * 1.14, day[1] * 1.14, day[2] * 1.14) } else { Color::WHITE };

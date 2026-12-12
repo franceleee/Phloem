@@ -62,7 +62,7 @@ const SWITCHES: [(&str, &str); 8] = [
     ("Always noon", "The sun stays at noon, for looking at things. The simulation is not changed."),
     ("Light grid", "Draws the shared light grid: each cell holding leaves, dark purple for deep shade to yellow for full sun."),
     ("Rainforest", "Turns this game into a rainforest game: from tomorrow the climate (warm, a wet and a dry season), the events and how the soil weathers are the rainforest's, and it is drawn with the rainforest art. The plants and soil layers already there stay. Off: back to the woodland. Saved with the game."),
-    ("Paper look", "Rainforest only, a prototype: the neighbouring plants are paper cut-outs from the botanical cards, each species growing through its own life stages. Off: the 3D plants."),
+    ("Paper look", "Rainforest only, a prototype: the neighbouring plants are paper cut-outs from the botanical cards, each species growing through its own life stages, and your plant wears its own species' leaf and bark. Off: the 3D plants."),
 ];
 
 fn switch(sim: &Sim, view: &GaeaView, paper: &super::paper::PaperLook, i: usize) -> bool {
