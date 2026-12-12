@@ -222,7 +222,7 @@ fn smoke_drive(
     if st.frames == 141 {
         commands.insert_resource(super::signals::InnerView(true));
     }
-    if st.frames == 150 {
+    if st.frames == 148 {
         commands.insert_resource(super::signals::InnerView(false));
     }
     // An aphid colony on the young tips, so the close summer shot shows them.
