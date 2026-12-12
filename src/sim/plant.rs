@@ -253,6 +253,9 @@ pub struct Plant {
     /// What the log has already said about the current root target (see `steer`).
     #[serde(default)]
     pub steer_note: u8,
+    /// What the steered roots do today, or what holds them back (not saved; set every day).
+    #[serde(skip)]
+    pub steer_state: super::steer::SteerState,
     /// Player setting 0..1: how much of the spare stored sugar goes into flowers and fruit once
     /// the plant is old enough to flower. Half by default and for older saves.
     #[serde(default = "default_flowering")]
@@ -339,6 +342,7 @@ impl Plant {
             root_target: None,
             root_shift: [0.0, 0.0],
             steer_note: 0,
+            steer_state: Default::default(),
             flowering: default_flowering(),
             flowers: Vec::new(),
             bloom: Bloom::default(),

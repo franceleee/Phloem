@@ -945,15 +945,44 @@ fn steer_line(w: &crate::sim::World, x: usize, z: usize) -> String {
         return String::new();
     }
     let here = p.root_target.and_then(|[tx, tz]| w.soil.cell_at(tx, tz)) == Some((x, z));
-    if here {
-        "\nYour roots are steered here. Click to stop steering.".to_string()
+    let mut s = if here {
+        "\nYour roots are steered here. Click again to stop steering (they then draw back to the stem).".to_string()
     } else {
         let (cx, cz) = w.soil.cell_centre(x, z);
         let d = (cx - p.origin.x).hypot(cz - p.origin.z);
         let reach = p.max_root_shift();
-        let word = if d > reach { "this way" } else { "here" };
-        format!("\nClick to steer your roots {word} ({d:.1} m from the stem; they reach {reach:.1} m for now)")
+        if d > reach {
+            format!("\nClick to steer your roots this way ({d:.1} m from the stem). For now they reach {reach:.1} m (the dashed ring) and stop there; the reach grows as the roots grow.")
+        } else {
+            format!("\nClick to steer your roots here ({d:.1} m from the stem; they reach {reach:.1} m for now).")
+        }
+    };
+    if let Some(now) = steer_status(p) {
+        s.push_str("\n");
+        s.push_str(&now);
     }
+    s
+}
+
+/// What the steered roots are doing today, or exactly what holds them back.
+pub fn steer_status(p: &Plant) -> Option<String> {
+    use crate::sim::steer::{SteerState, STEER_RATE, STEER_REACH_K, TURN_RATE};
+    let k = 1.0 + STEER_REACH_K * p.reach_k();
+    Some(match p.steer_state {
+        SteerState::Idle => return None,
+        SteerState::Back => "Roots now: drawing back toward the stem (free).".to_string(),
+        SteerState::Turning(d) => {
+            let days = (d / (TURN_RATE * k).to_degrees()).ceil().max(1.0);
+            format!("Roots now: swinging round toward the spot, {d:.0} degrees to go (about {days:.0} days). Turning is quick and cheap: new side roots grow that way.")
+        }
+        SteerState::Out(m) => format!("Roots now: growing out, {m:.2} m to go at about {:.1} cm a day, paid from the stored sugar.", STEER_RATE * k * 100.0),
+        SteerState::There => "Roots now: at the spot.".to_string(),
+        SteerState::AtReach(r) => format!("Roots now: as far toward the spot as they reach for now ({r:.1} m). The reach grows as the roots grow."),
+        SteerState::Resting => "Roots now: waiting. The plant is resting, and roots only grow while it grows.".to_string(),
+        SteerState::Cold => "Roots now: waiting. The soil is too cold for roots to grow (5 C or below).".to_string(),
+        SteerState::Short(n) => format!("Roots now: stopped. Growing out is paid from the stored sugar and the stores are too low; they go on once about {n:.2} g is stored."),
+        SteerState::Rock(at) => format!("Roots now: stopped by rock {at:.1} m out in that direction. Aim a little to one side to go round it."),
+    })
 }
 
 /// A meter's or slider's number: 0 (empty, closed, off) to 100 (full, open).

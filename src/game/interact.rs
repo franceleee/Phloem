@@ -1,6 +1,7 @@
 //! Hovering and clicking things in the world: leaves, buds, rivals, and in Below the soil
 //! and the neighbours' roots. Left click a node: wake / pinch its bud. Ctrl + left click: prune there.
 //! Left click the soil in Below: steer the roots there (again on the same spot: stop steering).
+//! What the roots then do, and what holds them back, is in steer.rs and shown in the soil's hover.
 
 use super::below::{below_rivals, GroundCut};
 use super::camera::CameraRig;
