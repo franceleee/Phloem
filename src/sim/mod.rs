@@ -7,6 +7,7 @@ pub mod autopilot;
 pub mod biome;
 pub mod bloom;
 pub mod gaea;
+pub mod genes;
 pub mod climate;
 pub mod dna;
 pub mod events;

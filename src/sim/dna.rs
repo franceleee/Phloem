@@ -7,10 +7,14 @@
 //! Strings may be shorter than today's genes (saved before a gene was added): a missing gene
 //! reads as the middle of its range, so old plants keep their traits and new genes stay neutral.
 
+pub use super::genes::Gene;
 use rand::Rng;
 
-pub const GENES: usize = 14;
+pub const GENES: usize = super::genes::SLOTS;
 pub const DNA_LEN: usize = GENES * 3;
+/// The genes random DNA drew from the random stream before more were added. Later genes are
+/// spun from those letters instead, so a world seed still offers the same seeds as before.
+const DRAWN_GENES: usize = 14;
 const LETTERS: [char; 4] = ['A', 'C', 'G', 'T'];
 /// The codon a missing gene reads as: 32 of 0..63, the middle of every trait range.
 const NEUTRAL_CODON: &str = "GAA";
@@ -51,11 +55,61 @@ pub struct Traits {
     pub hue: f32,
     /// Seed output when mature (rivals: how fast they spread).
     pub fecundity: f32,
+    /// Foraging reach 0..1: how far and fast the roots push out, and how far ahead of its stores
+    /// the plant spends to do it. 0.5 is the behaviour from before the value existed.
+    #[serde(default = "half")]
+    pub foraging_reach: f32,
+    /// Reserve margin 0..1: how much the plant keeps back beyond what the coming rest needs.
+    /// 0.5 is the behaviour from before the value existed.
+    #[serde(default = "half")]
+    pub reserve_margin: f32,
+}
+
+fn half() -> f32 {
+    0.5
+}
+
+impl Traits {
+    /// Traits from a value for each gene (0..1): the DNA's own, or what it comes out as today.
+    pub fn from_values(v: impl Fn(Gene) -> f32) -> Traits {
+        let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        Traits {
+            internode_len: lerp(0.03, 0.10, v(Gene::InternodeLength)),
+            leaf_area: lerp(0.004, 0.02, v(Gene::LeafSize)),
+            phyllotaxis: lerp(90.0, 180.0, v(Gene::LeafArrangement)).to_radians(),
+            branch_angle: lerp(25.0, 65.0, v(Gene::BranchAngle)).to_radians(),
+            branching: lerp(0.01, 0.08, v(Gene::Branching)),
+            apical_dominance: lerp(0.2, 0.95, v(Gene::Leader)),
+            shade_avoidance: lerp(0.0, 1.0, v(Gene::ShadeStretch)),
+            root_share: lerp(0.2, 0.55, v(Gene::RootShare)),
+            leaf_capacity: lerp(0.7, 1.3, v(Gene::LeafPower)),
+            leaf_life: lerp(90.0, 400.0, v(Gene::LeafLife)),
+            water_caution: lerp(0.1, 0.9, v(Gene::WaterCaution)),
+            wood_density: lerp(0.2, 0.9, v(Gene::WoodDensity)),
+            hue: v(Gene::Hue),
+            fecundity: lerp(0.2, 1.0, v(Gene::SeedNumber)),
+            foraging_reach: v(Gene::ForagingReach),
+            reserve_margin: v(Gene::ReserveMargin),
+        }
+    }
+}
+
+/// A well-mixed number (splitmix64).
+fn mix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
 }
 
 impl Dna {
     pub fn random(rng: &mut impl Rng) -> Self {
-        let code = (0..DNA_LEN).map(|_| LETTERS[rng.random_range(0..4)]).collect();
+        let mut code: String = (0..DRAWN_GENES * 3).map(|_| LETTERS[rng.random_range(0..4)]).collect();
+        let mut h = code.bytes().fold(0x5EED_u64, |h, b| mix(h ^ b as u64));
+        while code.len() < DNA_LEN {
+            h = mix(h);
+            code.push(LETTERS[(h % 4) as usize]);
+        }
         Self { code }
     }
 
@@ -77,7 +131,18 @@ impl Dna {
         Self { code }
     }
 
-    /// A copy with gene `i` set to about `value` (0..1). Used to draw a biome's species.
+    /// A copy with a value set to about `value` (0..1).
+    pub fn with(&self, g: Gene, value: f32) -> Self {
+        self.with_gene(g.slot(), value)
+    }
+
+    /// The DNA's own value of a gene, 0..1 (a gene the string is too short for reads as the
+    /// middle of its range).
+    pub fn value(&self, g: Gene) -> f32 {
+        self.gene(g.slot())
+    }
+
+    /// A copy with gene slot `i` set to about `value` (0..1). Prefer `with`.
     pub fn with_gene(&self, i: usize, value: f32) -> Self {
         let mut d = Dna::from_str(&self.code);
         let v = (value.clamp(0.0, 1.0) * 63.0).round() as usize;
@@ -116,25 +181,9 @@ impl Dna {
         v as f32 / 63.0
     }
 
+    /// The traits the DNA itself gives (no acclimation).
     pub fn traits(&self) -> Traits {
-        let g = |i| self.gene(i);
-        let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        Traits {
-            internode_len: lerp(0.03, 0.10, g(0)),
-            leaf_area: lerp(0.004, 0.02, g(1)),
-            phyllotaxis: lerp(90.0, 180.0, g(2)).to_radians(),
-            branch_angle: lerp(25.0, 65.0, g(3)).to_radians(),
-            branching: lerp(0.01, 0.08, g(4)),
-            apical_dominance: lerp(0.2, 0.95, g(5)),
-            shade_avoidance: lerp(0.0, 1.0, g(6)),
-            root_share: lerp(0.2, 0.55, g(7)),
-            leaf_capacity: lerp(0.7, 1.3, g(8)),
-            leaf_life: lerp(90.0, 400.0, g(9)),
-            water_caution: lerp(0.1, 0.9, g(10)),
-            wood_density: lerp(0.2, 0.9, g(11)),
-            hue: g(12),
-            fecundity: lerp(0.2, 1.0, g(13)),
-        }
+        Traits::from_values(|g| self.value(g))
     }
 }
 
@@ -151,18 +200,20 @@ impl Dna {
     /// The seed's tendencies in plain words. They describe how it grows, never what kind of
     /// plant it is: what it becomes is left to its DNA and the player's choices.
     pub fn tendencies(&self) -> Vec<Tendency> {
-        let g = |i| self.gene(i);
+        let g = |x: Gene| self.value(x);
         let t = |name, low, high, value: f32| Tendency { name, low, high, value: value.clamp(0.0, 1.0) };
         vec![
-            t("Growth", "compact", "leggy", g(0)),
-            t("Leaves", "small", "large", g(1)),
-            t("Branching", "one leader", "bushy", (g(4) + 1.0 - g(5)) * 0.5),
-            t("Roots", "shoots first", "roots first", g(7)),
-            t("Thirst", "bold", "cautious", g(10)),
-            t("Wood", "soft, quick", "dense, strong", g(11)),
-            t("Leaf life", "short", "long", g(9)),
-            t("In shade", "stays put", "stretches", g(6)),
-            t("Leaf power", "modest", "strong", g(8)),
+            t("Growth", "compact", "leggy", g(Gene::InternodeLength)),
+            t("Leaves", "small", "large", g(Gene::LeafSize)),
+            t("Branching", "one leader", "bushy", (g(Gene::Branching) + 1.0 - g(Gene::Leader)) * 0.5),
+            t("Roots", "shoots first", "roots first", g(Gene::RootShare)),
+            t("Thirst", "bold", "cautious", g(Gene::WaterCaution)),
+            t("Wood", "soft, quick", "dense, strong", g(Gene::WoodDensity)),
+            t("Leaf life", "short", "long", g(Gene::LeafLife)),
+            t("In shade", "stays put", "stretches", g(Gene::ShadeStretch)),
+            t("Leaf power", "modest", "strong", g(Gene::LeafPower)),
+            t("Reach", "stays close", "ranges far", g(Gene::ForagingReach)),
+            t("Stores", "spends", "keeps back", g(Gene::ReserveMargin)),
         ]
     }
 
@@ -182,6 +233,8 @@ impl Dna {
                     ("Wood", _) => (if high { "dense wood" } else { "soft wood" }).to_string(),
                     ("Leaf life", _) => (if high { "long-lived leaves" } else { "short-lived leaves" }).to_string(),
                     ("In shade", _) => (if high { "stretches in shade" } else { "stays put in shade" }).to_string(),
+                    ("Reach", _) => (if high { "roots range far" } else { "roots stay close" }).to_string(),
+                    ("Stores", _) => (if high { "keeps stores back" } else { "spends its stores" }).to_string(),
                     _ => (if high { "strong leaves" } else { "modest leaves" }).to_string(),
                 }
             })
@@ -225,8 +278,42 @@ mod tests {
     }
 
     #[test]
+    fn new_genes_keep_old_dna_and_old_seeds_as_they_were() {
+        // A string saved with 14 genes: the new values read as their middle, today's behaviour.
+        let old = Dna::from_str("GATTACAGATTACAGATTACAGATTACAGATTACAGATTACA");
+        assert!((old.value(Gene::ForagingReach) - 0.5).abs() < 0.02);
+        assert!((old.value(Gene::ReserveMargin) - 0.5).abs() < 0.02);
+        let t = old.traits();
+        assert!((t.foraging_reach - 0.5).abs() < 0.02 && (t.reserve_margin - 0.5).abs() < 0.02);
+        // Random DNA draws the same first 14 genes from the stream as before, and the stream
+        // is left where it was, so a world seed offers the same seeds.
+        use rand::SeedableRng;
+        let mut a = rand_chacha::ChaCha8Rng::seed_from_u64(9);
+        let mut b = rand_chacha::ChaCha8Rng::seed_from_u64(9);
+        let d = Dna::random(&mut a);
+        let old_way: String = (0..42).map(|_| LETTERS[b.random_range(0..4)]).collect();
+        assert_eq!(&d.code[..42], old_way);
+        assert_eq!(d.code.len(), DNA_LEN);
+        assert_eq!(a.random::<u32>(), b.random::<u32>());
+        // A saved Traits without the new fields loads them as the middle.
+        let mut v = serde_json::to_value(old.traits()).unwrap();
+        v.as_object_mut().unwrap().remove("foraging_reach");
+        let back: Traits = serde_json::from_value(v).unwrap();
+        assert_eq!(back.foraging_reach, 0.5);
+    }
+
+    #[test]
+    fn values_are_read_by_name() {
+        let d = Dna::from_str("").with(Gene::WaterCaution, 1.0).with(Gene::SeedNumber, 0.0);
+        assert_eq!(d.value(Gene::WaterCaution), 1.0);
+        assert_eq!(d.gene(10), 1.0);
+        assert_eq!(d.value(Gene::SeedNumber), 0.0);
+        assert!((d.traits().water_caution - 0.9).abs() < 1e-6);
+    }
+
+    #[test]
     fn genes_in_range() {
-        let d = Dna::from_str("TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT");
+        let d = Dna::from_str(&"T".repeat(DNA_LEN));
         for i in 0..GENES {
             assert!((0.0..=1.0).contains(&d.gene(i)));
         }

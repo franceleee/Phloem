@@ -114,7 +114,7 @@ pub struct RivalPool {
     pub evergreen_leaf_gene: (f32, f32),
     pub deciduous_leaf_gene: (f32, f32),
     /// (gene, low, high): other genes drawn within a range.
-    pub genes: &'static [(usize, f32, f32)],
+    pub genes: &'static [(super::genes::Gene, f32, f32)],
     /// Days of the year (inclusive) on which mature rivals scatter seed.
     pub seed_doys: (u32, u32),
 }
@@ -237,7 +237,7 @@ pub static RAINFOREST: BiomeParams = BiomeParams {
         evergreen_leaf_gene: (0.72, 1.0),
         deciduous_leaf_gene: (0.05, 0.55),
         // Denser wood (more trees), bolder stomata.
-        genes: &[(11, 0.35, 1.0), (10, 0.1, 0.8)],
+        genes: &[(super::genes::Gene::WoodDensity, 0.35, 1.0), (super::genes::Gene::WaterCaution, 0.1, 0.8)],
         // Seed falls early in the wet season, so seedlings have months of rain before the dry season.
         seed_doys: (100, 120),
     },

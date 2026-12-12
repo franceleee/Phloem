@@ -141,7 +141,7 @@ impl World {
         let suitor = self.fungus.suitor.and_then(|id| self.rivals.iter().position(|r| r.id == id && r.alive));
         let suitor_paid = suitor.map_or(0.0, |k| {
             let r = &self.rivals[k];
-            let pay = SUITOR_PAY + SUITOR_PAY_ROOTS * r.dna.gene(7);
+            let pay = SUITOR_PAY + SUITOR_PAY_ROOTS * r.dna.value(super::genes::Gene::RootShare);
             if r.reserve > pay * 5.0 { pay } else { 0.0 }
         });
         if paid + suitor_paid <= 1e-9 {

@@ -355,8 +355,8 @@ pub fn plant_meshes_swaying(p: &Plant) -> (Mesh, Mesh, LeafSway) {
 
 /// The plant's petal and ripe-fruit colours, fixed by its DNA.
 fn flower_colours(p: &Plant) -> (Color, Color) {
-    let petal = pal::FLOWER_PETALS[((p.dna.gene(12) * 97.0) as usize) % pal::FLOWER_PETALS.len()];
-    let ripe = pal::FRUIT_RIPE_KINDS[((p.dna.gene(13) * 31.0) as usize) % pal::FRUIT_RIPE_KINDS.len()];
+    let petal = pal::FLOWER_PETALS[((p.dna.value(crate::sim::genes::Gene::Hue) * 97.0) as usize) % pal::FLOWER_PETALS.len()];
+    let ripe = pal::FRUIT_RIPE_KINDS[((p.dna.value(crate::sim::genes::Gene::SeedNumber) * 31.0) as usize) % pal::FRUIT_RIPE_KINDS.len()];
     (petal, ripe)
 }
 

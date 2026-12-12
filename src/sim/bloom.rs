@@ -5,6 +5,7 @@
 //! goal: the Flowers setting decides how much it spends on it.
 
 use super::biome::Rest;
+use super::genes::Gene;
 use super::physiology::LEAF_N_PER_M2;
 use super::plant::Plant;
 use super::world::World;
@@ -90,7 +91,7 @@ impl Plant {
     /// The age (days) from which this plant can flower: soft wood and many seeds flower young,
     /// dense wood and few seeds late.
     pub fn flowering_age(&self) -> f32 {
-        let slow = (self.dna.gene(11) + 1.0 - self.dna.gene(13)) * 0.5;
+        let slow = (self.dna.value(Gene::WoodDensity) + 1.0 - self.dna.value(Gene::SeedNumber)) * 0.5;
         AGE_FAST + (AGE_SLOW - AGE_FAST) * slow
     }
 
@@ -106,7 +107,7 @@ impl Plant {
 
     /// Seeds in one ripe fruit, 1 to 8, from the DNA.
     pub fn seeds_per_fruit(&self) -> u32 {
-        1 + (self.dna.gene(13) * 7.0).round() as u32
+        1 + (self.dna.value(Gene::SeedNumber) * 7.0).round() as u32
     }
 
     /// The flower on a node, if any.
@@ -478,8 +479,8 @@ mod tests {
 
     #[test]
     fn young_plants_and_dense_wood_wait_longer() {
-        let soft = Plant::new(Dna::from_str("").with_gene(11, 0.0).with_gene(13, 1.0), Vec3::ZERO);
-        let dense = Plant::new(Dna::from_str("").with_gene(11, 1.0).with_gene(13, 0.0), Vec3::ZERO);
+        let soft = Plant::new(Dna::from_str("").with(Gene::WoodDensity, 0.0).with(Gene::SeedNumber, 1.0), Vec3::ZERO);
+        let dense = Plant::new(Dna::from_str("").with(Gene::WoodDensity, 1.0).with(Gene::SeedNumber, 0.0), Vec3::ZERO);
         assert!((soft.flowering_age() - AGE_FAST).abs() < 1.0);
         assert!((dense.flowering_age() - AGE_SLOW).abs() < 1.0);
         assert!(!soft.can_flower(), "a seedling does not flower");

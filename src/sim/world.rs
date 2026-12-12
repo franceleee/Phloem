@@ -381,10 +381,10 @@ impl World {
             let mut dna = Dna::random(&mut self.rng);
             if let Some(share) = pool.evergreen_share {
                 let (lo, hi) = if self.rng.random::<f32>() < share { pool.evergreen_leaf_gene } else { pool.deciduous_leaf_gene };
-                dna = dna.with_gene(9, self.rng.random_range(lo..hi));
+                dna = dna.with(super::genes::Gene::LeafLife, self.rng.random_range(lo..hi));
             }
             for &(gene, lo, hi) in pool.genes {
-                dna = dna.with_gene(gene, self.rng.random_range(lo..hi));
+                dna = dna.with(gene, self.rng.random_range(lo..hi));
             }
             let name = species_name(&dna);
             self.species.push(Species { name, dna, flora: None });

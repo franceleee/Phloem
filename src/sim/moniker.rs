@@ -4,6 +4,8 @@
 //! moniker is never a species label, only a reading of the plant's real growth rules.
 
 use super::dna::Dna;
+use super::genes::Gene;
+use Gene::*;
 
 /// One character: its name and what it means in play.
 pub struct Moniker {
@@ -13,23 +15,23 @@ pub struct Moniker {
 
 /// Gene readings (0..1) that make each moniker; a pair (gene, high) counts the gene as it is
 /// when `high`, else as 1 - gene. A moniker's score is the mean of its readings.
-const READINGS: [&[(usize, bool)]; 8] = [
+const READINGS: [&[(Gene, bool)]; 8] = [
     // Fast Pioneer: soft wood, short-lived leaves, strong leaves, plenty of seed.
-    &[(11, false), (9, false), (8, true), (13, true)],
+    &[(WoodDensity, false), (LeafLife, false), (LeafPower, true), (SeedNumber, true)],
     // Deep Drinker: roots first, bold with water.
-    &[(7, true), (10, false)],
+    &[(RootShare, true), (WaterCaution, false)],
     // Shade Lurker: does not stretch in shade, long-lived and large leaves.
-    &[(6, false), (9, true), (1, true)],
+    &[(ShadeStretch, false), (LeafLife, true), (LeafSize, true)],
     // Sky Racer: stretches in shade, long internodes, one strong leader, few side shoots.
-    &[(6, true), (0, true), (5, true), (4, false)],
+    &[(ShadeStretch, true), (InternodeLength, true), (Leader, true), (Branching, false)],
     // Slow Fortress: dense wood, long-lived leaves, little seed.
-    &[(11, true), (9, true), (13, false)],
+    &[(WoodDensity, true), (LeafLife, true), (SeedNumber, false)],
     // Careful Saver: cautious with water, modest leaves.
-    &[(10, true), (8, false)],
+    &[(WaterCaution, true), (LeafPower, false)],
     // Wide Sprawler: bushy (many woken buds, weak leader), large leaves.
-    &[(4, true), (5, false), (1, true)],
+    &[(Branching, true), (Leader, false), (LeafSize, true)],
     // Root Miser: roots first, cautious with water, compact.
-    &[(7, true), (10, true), (0, false)],
+    &[(RootShare, true), (WaterCaution, true), (InternodeLength, false)],
 ];
 
 pub const MONIKERS: [Moniker; 9] = [
@@ -55,7 +57,7 @@ const CONTRADICTS: f32 = 0.4;
 pub fn scores(dna: &Dna) -> [f32; 9] {
     let mut s = [STANDS_OUT; 9];
     for (k, r) in READINGS.iter().enumerate() {
-        let reads: Vec<f32> = r.iter().map(|&(g, high)| if high { dna.gene(g) } else { 1.0 - dna.gene(g) }).collect();
+        let reads: Vec<f32> = r.iter().map(|&(g, high)| if high { dna.value(g) } else { 1.0 - dna.value(g) }).collect();
         s[k] = if reads.iter().any(|&v| v < CONTRADICTS) { 0.0 } else { reads.iter().sum::<f32>() / reads.len() as f32 };
     }
     s
@@ -82,10 +84,10 @@ mod tests {
     fn neutral_dna_is_a_generalist_and_extremes_are_named() {
         assert_eq!(of(&Dna::from_str("")).name, "Steady Generalist");
         // Roots first and bold with water: a Deep Drinker.
-        let d = Dna::from_str("").with_gene(7, 1.0).with_gene(10, 0.0);
+        let d = Dna::from_str("").with(RootShare, 1.0).with(WaterCaution, 0.0);
         assert_eq!(of(&d).name, "Deep Drinker");
         // Dense wood, long-lived leaves, little seed: a Slow Fortress.
-        let d = Dna::from_str("").with_gene(11, 1.0).with_gene(9, 1.0).with_gene(13, 0.0);
+        let d = Dna::from_str("").with(WoodDensity, 1.0).with(LeafLife, 1.0).with(SeedNumber, 0.0);
         assert_eq!(of(&d).name, "Slow Fortress");
     }
 
@@ -98,8 +100,8 @@ mod tests {
             let m = of(&d);
             let Some(k) = MONIKERS.iter().position(|x| x.name == m.name).filter(|&k| k < READINGS.len()) else { continue };
             for &(g, high) in READINGS[k] {
-                let v = if high { d.gene(g) } else { 1.0 - d.gene(g) };
-                assert!(v >= CONTRADICTS, "{} with gene {g} at {:.2}", m.name, d.gene(g));
+                let v = if high { d.value(g) } else { 1.0 - d.value(g) };
+                assert!(v >= CONTRADICTS, "{} with gene {g:?} at {:.2}", m.name, d.value(g));
             }
         }
     }
