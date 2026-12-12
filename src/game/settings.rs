@@ -3,6 +3,7 @@
 //! says how many first and waits for Apply.
 
 use super::saves::{self, all_saves, prune, CurrentGame, History, SaveDir};
+use super::sound::SoundSettings;
 use super::widgets::*;
 use super::{Clock, Phase, Sim, Toast};
 use bevy::prelude::*;
@@ -39,6 +40,7 @@ fn settings_input(
     mut pressed: MessageReader<Pressed>,
     mut ui: ResMut<SettingsUi>,
     mut history: ResMut<History>,
+    mut sound: ResMut<SoundSettings>,
     dir: Res<SaveDir>,
     phase: Res<Phase>,
     sim: Res<Sim>,
@@ -58,6 +60,15 @@ fn settings_input(
             }
             Action::ToggleFullscreen => {
                 toggle_fs = true;
+            }
+            Action::SoundMute => {
+                sound.muted = !sound.muted;
+                ui.dirty = true;
+            }
+            Action::SoundVolume(v) => {
+                sound.volume = v;
+                sound.muted = false;
+                ui.dirty = true;
             }
             Action::NewSeed => {
                 ui.open = false;
@@ -113,7 +124,7 @@ fn settings_input(
     }
 }
 
-fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history: Res<History>, phase: Res<Phase>, windows: Query<&Window>, old: Query<Entity, With<SettingsPanel>>) {
+fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history: Res<History>, sound: Res<SoundSettings>, phase: Res<Phase>, windows: Query<&Window>, old: Query<Entity, With<SettingsPanel>>) {
     if !ui.dirty {
         return;
     }
@@ -162,6 +173,13 @@ fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history:
                     row.spawn(button("Cancel", Action::CancelHistory, "Cancel\nKeeps the current setting and every point."));
                 });
             }
+            p.spawn((Text::new("Audio"), font(TYPE_BODY), TextColor(MUTED)));
+            p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
+                row.spawn(gbutton(if sound.muted { "Ambience: Muted" } else { "Ambience: On" }, Action::SoundMute));
+                for v in [25u8, 50, 75, 100] {
+                    row.spawn(gbutton(format!("{v}%"), Action::SoundVolume(v)));
+                }
+            });
             p.spawn((Text::new("Display"), font(TYPE_BODY), TextColor(MUTED)));
             p.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
                 row.spawn(gbutton(if is_fs { "Windowed" } else { "Fullscreen" }, Action::ToggleFullscreen));
@@ -176,12 +194,14 @@ fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history:
         });
 }
 
-fn settings_looks(ui: Res<SettingsUi>, history: Res<History>, mut q: Query<&mut Btn>) {
+fn settings_looks(ui: Res<SettingsUi>, history: Res<History>, sound: Res<SoundSettings>, mut q: Query<&mut Btn>) {
     let shown = ui.pending.map(|p| p.0).unwrap_or(*history);
     for mut b in &mut q {
         let on = match b.action {
             Action::HistoryOption(i) => History::ALL[i] == shown,
             Action::Settings => ui.open,
+            Action::SoundMute => !sound.muted,
+            Action::SoundVolume(v) => !sound.muted && sound.volume == v,
             _ => continue,
         };
         if b.on != on {

@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.47 (version 0.0.47): Dynamic ambient soundscape (breeze, rain, birds, cicadas, night crickets & frogs)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.46`.
+- **Procedural 5-layer ambient soundscape (`src/game/sound.rs`)**: synthesized seamless loopable 16-bit PCM WAV beds in memory (`wind`, `rain`, `birds`, `cicadas`, `night`) played via Bevy's native `bevy_audio` (`AudioPlayer` + `AudioSink`, zero new crates). Mixes smoothly from time of day (dawn chorus, daytime birds/cicadas, night crickets & frogs), weather (rain & storms), biome (Rainforest, Woodland, Desert, Wetland, Alpine), and Above/Below (muffled earthen hush underground). Silent in `--smoke-test` / headless runs (`SoundEnabled(false)`). Ready to swap any bed to AI-generated or recorded WAV/OGG files later, plus a clean Music slot for Franz's own theme.
+- **Audio controls & persistence (`src/game/settings.rs`, `src/game/widgets.rs`, `src/game/mod.rs`, `src/files.rs`)**: added **Audio** section in Settings (`Ambience: On / Muted`, `25% / 50% / 75% / 100%`) plus `M` key mute toggle, saved in `phloem-settings.txt`.
+- **Guide & version (`Cargo.toml`, `src/game/guide.rs`, `src/game/guide_text.rs`)**: added `ambience_sound` Guide entry, bumped to `0.0.47`, and added the `0.0.47` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 187 passed, 0 failed, 1 ignored (including `procedural_beds_are_finite_bounded_and_valid_wav` and `soundscape_mix_responds_to_day_night_rain_and_below`).
+- Smoke: rainforest `--shots` (`exit=0`) and `--saves` twice (save + Continue, `exit=0` each). Visually inspected `7_settings.png`.
+
 ## 2026-12-12 [Gemini], branch 0.0.46 (version 0.0.46): Biome-specific 3D botanical frameworks (Desert, Wetland, Alpine)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.45`.
 - **7 new biome-specific 3D `BodyPlan`s (`src/game/flora_mesh.rs`, `src/game/flora_render.rs`)**:

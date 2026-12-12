@@ -131,12 +131,20 @@ pub fn end_session() {
 }
 
 /// Saved settings. Only what the player expects to be remembered.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub autopilot: bool,
     /// How many earlier points each game keeps (a key from the game's save-history choices;
     /// empty: the default).
     pub history: String,
+    pub sound_muted: bool,
+    pub sound_volume: u8,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { autopilot: false, history: String::new(), sound_muted: false, sound_volume: 60 }
+    }
 }
 
 pub fn load_settings() -> Settings {
@@ -148,6 +156,12 @@ pub fn load_settings() -> Settings {
             match k.trim() {
                 "autopilot" => s.autopilot = v.trim() == "on",
                 "history" => s.history = v.trim().to_string(),
+                "sound_muted" => s.sound_muted = v.trim() == "on",
+                "sound_volume" => {
+                    if let Ok(vol) = v.trim().parse::<u8>() {
+                        s.sound_volume = vol.min(100);
+                    }
+                }
                 _ => {}
             }
         }
@@ -157,7 +171,13 @@ pub fn load_settings() -> Settings {
 
 pub fn save_settings(s: &Settings) -> Result<(), String> {
     let p = path(SETTINGS_FILE).ok_or("the game folder could not be found")?;
-    let text = format!("autopilot={}\nhistory={}\n", if s.autopilot { "on" } else { "off" }, s.history);
+    let text = format!(
+        "autopilot={}\nhistory={}\nsound_muted={}\nsound_volume={}\n",
+        if s.autopilot { "on" } else { "off" },
+        s.history,
+        if s.sound_muted { "on" } else { "off" },
+        s.sound_volume,
+    );
     fs::write(&p, text).map_err(|e| {
         let msg = format!("Could not save the settings: {e}");
         log_line(&msg);

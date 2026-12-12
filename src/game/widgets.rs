@@ -128,6 +128,10 @@ pub enum Action {
     DeleteTopManual(usize),
     /// Toggle borderless fullscreen / windowed mode (also F11).
     ToggleFullscreen,
+    /// Toggle ambient soundscape mute (also M).
+    SoundMute,
+    /// Set ambient soundscape volume (0..=100).
+    SoundVolume(u8),
 }
 
 impl Action {
@@ -149,6 +153,7 @@ impl Action {
             Action::NewSeed => "new_seed",
             Action::QuitGame => "quit_game",
             Action::ToggleFullscreen => "fullscreen",
+            Action::SoundMute | Action::SoundVolume(_) => "ambience_sound",
             Action::Map(MapMode::Normal) => "map_normal",
             Action::Map(MapMode::Light) => "map_light",
             Action::Map(MapMode::Moisture) => "map_water",

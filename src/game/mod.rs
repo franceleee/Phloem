@@ -33,6 +33,7 @@ mod scene;
 mod settings;
 mod signals;
 mod smoke;
+mod sound;
 pub mod species_db;
 mod textures;
 mod ui;
@@ -184,6 +185,8 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         .insert_resource(Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING })
         .insert_resource(Phase::Choosing)
         .insert_resource(saves::History::from_key(&settings.history))
+        .insert_resource(sound::SoundEnabled(!smoke))
+        .insert_resource(sound::SoundSettings { muted: settings.sound_muted, volume: settings.sound_volume })
         .insert_resource(SettingsSync { enabled: !smoke, saved: settings })
         .insert_resource(CrashNote(crashed))
         .init_resource::<MapMode>()
@@ -212,7 +215,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         ))
         .add_plugins(signals::SignalsPlugin)
         .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin, fallen::FallenPlugin, bloom_split::BloomSplitPlugin))
-        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, neighbours::NeighboursPlugin))
+        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, sound::SoundPlugin, neighbours::NeighboursPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
         app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).add_plugins(smoke::SmokePlugin);
@@ -227,9 +230,9 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
     code
 }
 
-/// Save the settings the player expects to be remembered (the autopilot) whenever they change.
-fn save_settings(sim: Res<Sim>, history: Res<saves::History>, mut sync: ResMut<SettingsSync>, mut toast: ResMut<Toast>) {
-    let s = files::Settings { autopilot: sim.0.autopilot, history: history.key().to_string() };
+/// Save the settings the player expects to be remembered (autopilot, history, audio) whenever they change.
+fn save_settings(sim: Res<Sim>, history: Res<saves::History>, sound: Res<sound::SoundSettings>, mut sync: ResMut<SettingsSync>, mut toast: ResMut<Toast>) {
+    let s = files::Settings { autopilot: sim.0.autopilot, history: history.key().to_string(), sound_muted: sound.muted, sound_volume: sound.volume };
     if !sync.enabled || sync.saved == s {
         return;
     }
