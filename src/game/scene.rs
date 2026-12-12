@@ -895,45 +895,77 @@ fn puddle_mesh() -> Mesh {
     build_mesh(pos, nor, col)
 }
 
-/// A unit-height wildflower: green stem, a few leaves, and a flat five-petal head with a golden centre.
-/// Petals are white in the vertex colour, so the material gives each patch its colour; stem and centre are
-/// darkened/tinted so they still read as green and gold under any petal colour.
+/// A unit-height botanical wildflower: gently curved slender stem, cupped basal leaves, green
+/// sepal calyx, and a six-petal cupped bloom with a domed golden stamen centre.
+/// Petals are white in vertex colour (tinted by the material per patch); stem, leaves and calyx
+/// are shaded darker so they read organically under any petal colour.
 fn flower_mesh() -> Mesh {
     let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
-    let stem = lin(pal::FLOWER_STEM);
-    let w = 0.025;
-    let top = Vec3::new(0.0, 0.85, 0.0);
-    for (a, b) in [(Vec3::X, Vec3::Z), (Vec3::Z, Vec3::X)] {
-        let _ = b;
-        tri(&mut pos, &mut nor, &mut col, -a * w, top - a * w * 0.6, top + a * w * 0.6, stem, stem, stem);
-        tri(&mut pos, &mut nor, &mut col, -a * w, top + a * w * 0.6, a * w, stem, stem, stem);
+    let stem_bot = lin(shade(pal::FLOWER_STEM, 0.72));
+    let stem_top = lin(pal::FLOWER_STEM);
+    // Gently arched 3-segment stem (tapered 3-sided tube) instead of flat crossed planes.
+    let pts = [Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.02, 0.30, 0.01), Vec3::new(0.05, 0.60, 0.02), Vec3::new(0.07, 0.86, 0.02)];
+    let rads = [0.022f32, 0.018, 0.014, 0.011];
+    let ring = |c: Vec3, r: f32, k: usize| {
+        let a = k as f32 / 3.0 * std::f32::consts::TAU;
+        c + Vec3::new(a.cos() * r, 0.0, a.sin() * r)
+    };
+    for seg in 0..3 {
+        let c0 = if seg == 0 { stem_bot } else { stem_top };
+        for k in 0..3 {
+            let (a0, a1) = (ring(pts[seg], rads[seg], k), ring(pts[seg], rads[seg], k + 1));
+            let (b0, b1) = (ring(pts[seg + 1], rads[seg + 1], k), ring(pts[seg + 1], rads[seg + 1], k + 1));
+            tri(&mut pos, &mut nor, &mut col, a0, b0, b1, c0, stem_top, stem_top);
+            tri(&mut pos, &mut nor, &mut col, a0, b1, a1, c0, stem_top, c0);
+        }
     }
-    // Two small leaves on the stem.
-    for (k, h) in [(0.0f32, 0.25f32), (2.6, 0.45)] {
-        let d = Vec3::new(k.cos(), 0.0, k.sin());
+    // Three arching basal leaves around the foot.
+    let leaf_tip = lin(shade(pal::FLOWER_STEM, 1.08));
+    for k in 0..3 {
+        let ang = k as f32 * 2.1 + 0.4;
+        let d = Vec3::new(ang.cos(), 0.0, ang.sin());
         let s = Vec3::new(-d.z, 0.0, d.x);
-        let base = Vec3::Y * h;
-        let tip = base + d * 0.28 + Vec3::Y * 0.12;
-        tri(&mut pos, &mut nor, &mut col, base, base + d * 0.14 + s * 0.06 + Vec3::Y * 0.08, tip, stem, stem, stem);
-        tri(&mut pos, &mut nor, &mut col, base, tip, base + d * 0.14 - s * 0.06 + Vec3::Y * 0.04, stem, stem, stem);
+        let base = Vec3::Y * (0.04 + 0.05 * k as f32);
+        let mid = base + d * 0.16 + Vec3::Y * 0.12;
+        let tip = base + d * 0.30 + Vec3::Y * 0.08;
+        tri(&mut pos, &mut nor, &mut col, base, mid + s * 0.07, tip, stem_bot, stem_top, leaf_tip);
+        tri(&mut pos, &mut nor, &mut col, base, tip, mid - s * 0.07, stem_bot, leaf_tip, stem_top);
     }
-    let petal = [1.0, 1.0, 1.0, 1.0];
-    let inner = lin(shade(Color::WHITE, 0.85));
-    let centre = lin(pal::FLOWER_CENTRE);
+    let top = pts[3];
+    // Five small green calyx sepals cradling the underside of the bloom.
     for k in 0..5 {
-        let a = k as f32 / 5.0 * std::f32::consts::TAU;
+        let a = k as f32 / 5.0 * std::f32::consts::TAU + 0.3;
         let d = Vec3::new(a.cos(), 0.0, a.sin());
         let s = Vec3::new(-d.z, 0.0, d.x);
-        let base = top + d * 0.05;
-        let tip = top + d * 0.3 + Vec3::Y * 0.06;
-        tri(&mut pos, &mut nor, &mut col, base, base + d * 0.12 + s * 0.11 + Vec3::Y * 0.03, tip, inner, petal, petal);
-        tri(&mut pos, &mut nor, &mut col, base, tip, base + d * 0.12 - s * 0.11 + Vec3::Y * 0.03, inner, petal, petal);
+        let b = top - Vec3::Y * 0.025;
+        tri(&mut pos, &mut nor, &mut col, b, b + d * 0.10 + s * 0.03 + Vec3::Y * 0.015, b + d * 0.10 - s * 0.03 + Vec3::Y * 0.015, stem_bot, stem_top, stem_top);
     }
+    // Six cupped, softly shaded botanical petals (2-stage curve: cup upward, then flare out).
+    let p_tip = [1.0, 1.0, 1.0, 1.0];
+    let p_mid = lin(shade(Color::WHITE, 0.94));
+    let p_in = lin(shade(Color::WHITE, 0.76));
+    for k in 0..6 {
+        let a = k as f32 / 6.0 * std::f32::consts::TAU;
+        let d = Vec3::new(a.cos(), 0.0, a.sin());
+        let s = Vec3::new(-d.z, 0.0, d.x);
+        let base = top + d * 0.035;
+        let ml = top + d * 0.15 + s * 0.085 + Vec3::Y * 0.065;
+        let mr = top + d * 0.15 - s * 0.085 + Vec3::Y * 0.065;
+        let mc = top + d * 0.16 + Vec3::Y * 0.045;
+        let tip = top + d * 0.27 + Vec3::Y * 0.085;
+        tri(&mut pos, &mut nor, &mut col, base, ml, mc, p_in, p_mid, p_mid);
+        tri(&mut pos, &mut nor, &mut col, base, mc, mr, p_in, p_mid, p_mid);
+        tri(&mut pos, &mut nor, &mut col, mc, ml, tip, p_mid, p_mid, p_tip);
+        tri(&mut pos, &mut nor, &mut col, mc, tip, mr, p_mid, p_tip, p_mid);
+    }
+    // Domed golden stamen centre.
+    let c_top = lin(shade(pal::FLOWER_CENTRE, 1.08));
+    let c_rim = lin(shade(pal::FLOWER_CENTRE, 0.82));
     for k in 0..6 {
         let a0 = k as f32 / 6.0 * std::f32::consts::TAU;
         let a1 = (k + 1) as f32 / 6.0 * std::f32::consts::TAU;
-        let c = top + Vec3::Y * 0.04;
-        tri(&mut pos, &mut nor, &mut col, c, top + Vec3::new(a1.cos(), 0.02, a1.sin()) * 0.07, top + Vec3::new(a0.cos(), 0.02, a0.sin()) * 0.07, centre, centre, centre);
+        let peak = top + Vec3::Y * 0.07;
+        tri(&mut pos, &mut nor, &mut col, peak, top + Vec3::new(a1.cos() * 0.065, 0.025, a1.sin() * 0.065), top + Vec3::new(a0.cos() * 0.065, 0.025, a0.sin() * 0.065), c_top, c_rim, c_rim);
     }
     build_mesh(pos, nor, col)
 }

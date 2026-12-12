@@ -88,10 +88,10 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
     commands.insert_resource(PlantMeshes { stems, bark, leaves, kit: None, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
 }
 
-/// The species card your plant should wear: with the paper look on, its species' kit (if its
-/// card has been cut); otherwise none, and the leaves are drawn.
-fn wanted_kit(sim: &Sim, look: &super::paper::PaperLook, gaea: &super::gaea::GaeaView) -> Option<&'static OrganCard> {
-    if !(look.0 && gaea.rainforest) {
+/// The species card your plant should wear: with the paper look on, its species' kit in both
+/// Rainforest and Woodland; with Paper look off (`--classic`), the drawn leaves.
+fn wanted_kit(sim: &Sim, look: &super::paper::PaperLook, _gaea: &super::gaea::GaeaView) -> Option<&'static OrganCard> {
+    if !look.0 {
         return None;
     }
     organs::kit(sim.0.player.kind().binomial)

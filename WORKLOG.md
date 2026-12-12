@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.30 (version 0.0.30): Mauritia flexuosa organ kit (all 6 starter species), slender tall trees, sculpted wildflowers & Woodland 3D plant
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`.
+- **All 6 starter species have bespoke organ kits (`tools/make_organs.py`, `src/game/organs.rs`, `src/game/organ_cards.rs`)**: added `Mauritia flexuosa` (fan-leaf frond + ringed palm bark cut from `Mauritia_flexuosa_hero.jpg`), bringing the library to 48 kits; updated `organs::tests::every_starter_species_has_a_kit` to verify every species in `SPECIES`.
+- **Grounded 3D textured player plant in Woodland too (`src/game/plant_render.rs`)**: `wanted_kit` now activates whenever `PaperLook` is on (both Rainforest and Woodland), while `--classic` / Paper Look Off keeps the drawn leaves.
+- **Slender tall tree proportions (`src/game/paper.rs`)**: `place()` gently nudges horizontal `scale.x` on tall `Form::Tree` neighbours (`stage >= 2`) toward their real simulated `crown_r / height` slenderness (clamped to `0.76..1.12`) so emergent trunks read as tall and graceful instead of squat.
+- **Sculpted botanical wildflowers (`src/game/scene.rs`)**: replaced flat geometric 5-point stars on crossed planes with gently curved 3-sided stems, arching basal leaves, green sepal calyxes, and 6 cupped, shaded botanical petals with domed golden centres.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 156 passed, 0 failed, 1 ignored.
+- Smoke: rainforest `--shots`, woodland `--shots`, and rainforest `--saves` twice (save + Continue): all exited 0. Inspected `Mauritia_flexuosa_leaf.png`, `Mauritia_flexuosa_bark.png`, `rf1_seedling_close.png`, `rf6_wet_season_plot.png`, and woodland `2_plant_summer.png`.
+
 ## 2026-12-12 [Gemini], branch 0.0.29 (version 0.0.29): grounded 3D textured player plant, clean de-papered cutouts, cohesive swaying neighbours, Rainforest first & species picker
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`.
 - **Clean de-papered, de-fringed cutouts (`tools/make_paper.py`, `tools/make_organs.py`)**: removed the destructive `MaxFilter(7)`/`MinFilter(7)` closing that bridged narrow cream-paper gaps between fine twigs, leaflets, and palm pinnae; added bark-safe interior cream-paper pocket removal (`std < 0.025` so pale textured bark like *Hevea* stays solid), distance-transform RGB edge decontamination (eliminating white/cream halos on both paper neighbours and organ leaves), and slimmed `add_cardboard_edge` to a subtle 1 px exterior-only bevel (flood-filled so interior branch gaps stay transparent). Regenerated all 59 paper strips, 13 mature hero/habit strips, and 47 organ leaf kits.

@@ -446,13 +446,23 @@ fn veil_paper(
     }
 }
 
-/// Where the plant stands and how big its quad is: the cut-out's height matches the plant's.
+/// Where the plant stands and how big its quad is: the cut-out's height matches the plant's,
+/// and tall trees gently follow their real simulated slenderness so emergent trunks don't look squat.
 fn place(r: &Rival, ground: f32, card: usize, stage: usize) -> Transform {
-    let fill = CARDS[card].fill[stage].1.max(0.2);
+    let (fw, fh) = CARDS[card].fill[stage];
+    let fill = fh.max(0.2);
     let h = r.height.max(0.05) / fill;
     // A little stable variety, and a tiny lift so the paper base does not fight the ground.
     let s = 0.92 + 0.16 * hash01(r.id, 47);
-    Transform::from_xyz(r.x, ground - 0.01 * h, r.z).with_scale(Vec3::new(h * s * if hash01(r.id, 48) < 0.5 { -1.0 } else { 1.0 }, h * s, 1.0))
+    let slender = if r.form == Form::Tree && stage >= 2 {
+        let card_aspect = (fw / fill).max(0.28);
+        let real_aspect = (r.crown_r * 2.0 / r.height.max(0.1)).clamp(0.28, 1.5);
+        (real_aspect / card_aspect).powf(0.42).clamp(0.76, 1.12)
+    } else {
+        1.0
+    };
+    let flip = if hash01(r.id, 48) < 0.5 { -1.0 } else { 1.0 };
+    Transform::from_xyz(r.x, ground - 0.01 * h, r.z).with_scale(Vec3::new(h * s * slender * flip, h * s, 1.0))
 }
 
 /// Progress (0..1) within the current life stage, driving stop-motion modular block growth.

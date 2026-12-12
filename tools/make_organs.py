@@ -54,6 +54,7 @@ PICKS = {
     "Macaranga_gigantea": dict(bark=(2350, 540, 2490, 1020)),
     "Mangifera_indica": dict(base=(370, 910), tip=(595, 395), hw=70, bark=(2310, 540, 2530, 1060)),
     "Manihot_glaziovii": dict(bark=(2375, 540, 2465, 980)),
+    "Mauritia_flexuosa": dict(card="Mauritia_flexuosa_hero.jpg", base=(1500, 1300), tip=(1500, 820), hw=360, bark=(2320, 860, 2510, 1280)),
     "Nepenthes_ampullaria": dict(base=(1690, 494), tip=(1840, 704), hw=45, bark=None),
     "Oncidium_varicosum": dict(base=(600, 980), tip=(822, 872), hw=30),
     "Spondias_mombin": dict(bark=(2320, 560, 2460, 1000)),
@@ -300,14 +301,18 @@ def main():
         del args[i:i + 2]
         os.makedirs(review, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
-    names = sorted(f[:-len("_macro.jpg")] for f in os.listdir(CARDS) if f.endswith("_macro.jpg"))
+    names = sorted(set(
+        [f[:-len("_macro.jpg")] for f in os.listdir(CARDS) if f.endswith("_macro.jpg")]
+        + [sp for sp, cfg in PICKS.items() if "card" in cfg and os.path.exists(os.path.join(CARDS, cfg["card"]))]
+    ))
     names = [n for n in names if n not in SKIP and (not args or n in args)]
     rows, picks_th, leaves_th = [], [], []
     for sp in names:
-        im = Image.open(os.path.join(CARDS, sp + "_macro.jpg")).convert("RGB")
+        over = PICKS.get(sp, {})
+        card_file = over.get("card", sp + "_macro.jpg")
+        im = Image.open(os.path.join(CARDS, card_file)).convert("RGB")
         a = np.asarray(im, dtype=np.float32) / 255
         plant, green = masks(a)
-        over = PICKS.get(sp, {})
         pick = dict(over) if "base" in over else auto_leaf(a, plant, green)
         bark = over["bark"] if "bark" in over else auto_bark(a, plant, green)
         cut = cut_leaf(a, plant, pick) if pick else None

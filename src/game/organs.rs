@@ -91,9 +91,10 @@ mod tests {
     }
 
     #[test]
-    fn the_species_table_mostly_has_kits() {
-        let have = crate::sim::species::SPECIES.iter().filter(|s| kit(s.binomial).is_some()).count();
-        assert!(have >= 5, "{have} species with a kit");
+    fn every_starter_species_has_a_kit() {
+        for s in crate::sim::species::SPECIES {
+            assert!(kit(s.binomial).is_some(), "{} has no organ kit", s.binomial);
+        }
         assert!(kit("Monstera deliciosa").is_some());
     }
 
