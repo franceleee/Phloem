@@ -82,6 +82,24 @@ fn main() {
             }
             "--autopilot" => autopilot = true,
             "--classic" => phloem::game::paper::start_classic(),
+            "--split-cards" => {
+                // Write every paper card's plain and blooms-only strips, then stop.
+                let Some(dir) = args.get(i + 1) else {
+                    eprintln!("phloem: --split-cards needs a folder");
+                    std::process::exit(2);
+                };
+                let p = phloem::game::bloom_split::SplitParams::default();
+                match phloem::game::bloom_split::export_all(std::path::Path::new(dir), &p) {
+                    Ok(n) => {
+                        println!("Split {n} cards into {dir}");
+                        std::process::exit(0);
+                    }
+                    Err(e) => {
+                        eprintln!("phloem: --split-cards: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             "--seed" => {
                 seed = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(0);
                 i += 1;
@@ -89,6 +107,7 @@ fn main() {
             "--help" | "-h" => {
                 println!("phloem [--seed N] [--biome woodland|rainforest] [--smoke-test [--shots DIR] [--saves DIR]] [--sim-days N [--autopilot]]");
                 println!("  --biome B      with --smoke-test or --sim-days: start in this biome (default woodland)");
+                println!("  --split-cards DIR  write each paper card plain and as blooms only (PNG), then stop");
                 println!("  --smoke-test   run hidden off-screen, simulate ~2 years, print a report, exit 0 if healthy");
                 println!("  --saves DIR    with --smoke-test: save there on exit; if a game is there, continue it first");
                 println!("  --sim-days N   run the simulation only (no window) for N days and print a summary");

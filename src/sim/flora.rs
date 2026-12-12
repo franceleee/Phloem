@@ -80,3 +80,11 @@ pub const FLORA: &[Flora] = &[
     Flora { binomial: "Rafflesia arnoldii", common: "corpse lily", form: FloraForm::Understory },
     Flora { binomial: "Rhizanthes lowii", common: "Rhizanthes", form: FloraForm::Understory },
 ];
+
+/// Species kept in the table (saved games refer to it by position) but no longer given to plants.
+pub const RETIRED: &[&str] = &["Coffea arabica"];
+
+/// Whether a species of the table is retired.
+pub fn retired(i: usize) -> bool {
+    FLORA.get(i).is_some_and(|f| RETIRED.contains(&f.binomial))
+}

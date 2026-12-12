@@ -1,0 +1,13 @@
+Red, pink: 0.35
+Orange, yellow: 0.5
+Orange brightness: 0.6
+Blue, violet: 0.35
+White brightness: 0.76
+White tint: 0.26
+Petal size: 4
+Paper edge: 4
+Outline: 10
+Smallest bloom: 10
+Widen: 2
+Bloom share: 0.35
+From stage: 2

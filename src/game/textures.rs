@@ -42,6 +42,18 @@ pub fn load(images: &mut Assets<Image>, name: &str, bytes: &[u8]) -> Option<Hand
     }
 }
 
+/// A card image made in the game (the plain paper cards): the same sampling and smaller copies as
+/// one loaded with `load`.
+pub fn finish_card(img: &mut Image) {
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        anisotropy_clamp: 8,
+        ..ImageSamplerDescriptor::linear()
+    });
+    add_mips(img);
+}
+
 /// Smaller copies of the image (each half the last, averaged 2 x 2), so distant crowns and trunks
 /// do not shimmer. Only for 4-byte pixels (the PNGs load as RGBA 8-bit); others are left as they are.
 /// For a cut-out (leaf cards) each level's alpha is scaled so as much of it stays above the 0.5

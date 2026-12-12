@@ -79,6 +79,14 @@ pub enum Action {
     GaeaToggle(usize),
     GaeaFill(usize),
     GaeaEvent(usize),
+    /// Gaea: when the paper neighbours show flowers and fruit (Auto, On, Off).
+    GaeaBloomMode,
+    /// Gaea: one of the card-split numbers down (false) or up (true).
+    GaeaBloomParam(usize, bool),
+    /// Gaea: the card-split numbers back to their defaults.
+    GaeaBloomDefaults,
+    /// Gaea: save every card plain and as blooms only.
+    GaeaBloomSave,
     SaveAs,
     ConfirmSaveAs,
     CancelSaveAs,
@@ -130,7 +138,7 @@ impl Action {
             Action::Site(0) => "site_clearing",
             Action::Site(1) => "site_shade",
             Action::Site(_) => "site_rock",
-            Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) => "gaea",
+            Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) | Action::GaeaBloomMode | Action::GaeaBloomParam(..) | Action::GaeaBloomDefaults | Action::GaeaBloomSave => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
         }
     }

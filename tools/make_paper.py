@@ -23,6 +23,10 @@ CELL = 512
 # (binomial, common name, growth form: tree, palm, shrub, herb, understory, life-stage card:
 #  "life" or "life_p2", how many plants stand on it). Understory plants are scenery on the forest
 #  floor, never neighbours of the simulation.
+# Species kept in the table (saved games refer to cards by position) but no longer given to
+# plants. Franz, 2026-12-12: the coffee plant is too garish; understory species will replace it.
+RETIRED = ["Coffea arabica"]
+
 SPECIES = [
     ("Hevea_brasiliensis", "rubber tree", "tree", "life", 4),
     ("Bertholletia_excelsa", "Brazil nut", "tree", "life", 4),
@@ -471,7 +475,11 @@ def main():
             f.write("pub const FLORA: &[Flora] = &[\n")
             for name, common, form, fname, fills, _ in rows:
                 f.write(f'    Flora {{ binomial: "{name.replace("_", " ")}", common: "{common}", form: FloraForm::{form.capitalize()} }},\n')
-            f.write("];\n")
+            f.write("];\n\n")
+            f.write("/// Species kept in the table (saved games refer to it by position) but no longer given to plants.\n")
+            f.write("pub const RETIRED: &[&str] = &[" + ", ".join(f'"{n}"' for n in RETIRED) + "];\n\n")
+            f.write("/// Whether a species of the table is retired.\n")
+            f.write("pub fn retired(i: usize) -> bool {\n    FLORA.get(i).is_some_and(|f| RETIRED.contains(&f.binomial))\n}\n")
         print("wrote", FLORA)
     print("wrote", TABLE)
 

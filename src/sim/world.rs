@@ -427,6 +427,12 @@ impl World {
         if self.biome() != Biome::Rainforest {
             return;
         }
+        // A species wearing a retired card (one taken out of the game) is given another.
+        for s in self.species.iter_mut() {
+            if s.flora.is_some_and(|f| crate::sim::flora::retired(f as usize)) {
+                s.flora = None;
+            }
+        }
         let mut used: Vec<u16> = self.species.iter().filter_map(|s| s.flora).collect();
         for k in 0..self.species.len() {
             if self.species[k].flora.is_some() {
@@ -440,7 +446,7 @@ impl World {
                 Form::Shrub => FloraForm::Shrub,
                 Form::Herb => FloraForm::Herb,
             };
-            let pool: Vec<u16> = FLORA.iter().enumerate().filter(|(_, f)| f.form == want).map(|(i, _)| i as u16).collect();
+            let pool: Vec<u16> = FLORA.iter().enumerate().filter(|(i, f)| f.form == want && !crate::sim::flora::retired(*i)).map(|(i, _)| i as u16).collect();
             let fresh: Vec<u16> = pool.iter().copied().filter(|i| !used.contains(i)).collect();
             let from = if fresh.is_empty() { &pool } else { &fresh };
             if from.is_empty() {

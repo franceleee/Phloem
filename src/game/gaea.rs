@@ -7,13 +7,15 @@ use super::widgets::*;
 use super::{DayTicked, Phase, Sim};
 use crate::sim::biome::Biome;
 use crate::sim::events::HazardKind;
+use super::bloom_split::{BloomMode, SplitJob, SplitParams, PARAMS};
 use bevy::prelude::*;
+use bevy::ui::RelativeCursorPosition;
 
 pub struct GaeaPlugin;
 
 impl Plugin for GaeaPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GaeaView>().add_systems(Update, (gaea_input, follow_biome.after(gaea_input), gaea_rebuild.after(gaea_input), gaea_looks, light_grid));
+        app.init_resource::<GaeaView>().add_systems(Update, (gaea_input, follow_biome.after(gaea_input), gaea_rebuild.after(gaea_input), gaea_looks, light_grid, bloom_progress));
     }
 }
 
@@ -34,6 +36,10 @@ pub struct GaeaView {
 
 #[derive(Component)]
 struct GaeaPanel;
+
+/// The line saying how far the card split has got.
+#[derive(Component)]
+struct BloomProgress;
 
 pub const EVENTS: [(HazardKind, &str); 9] = [
     (HazardKind::DrySpell, "Dry spell"),
@@ -81,7 +87,18 @@ fn follow_biome(sim: Res<Sim>, mut view: ResMut<GaeaView>) {
     }
 }
 
-fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut view: ResMut<GaeaView>, mut sim: ResMut<Sim>, mut paper: ResMut<super::paper::PaperLook>) {
+#[allow(clippy::too_many_arguments)]
+fn gaea_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<Phase>,
+    mut pressed: MessageReader<Pressed>,
+    mut view: ResMut<GaeaView>,
+    mut sim: ResMut<Sim>,
+    mut paper: ResMut<super::paper::PaperLook>,
+    mut split: ResMut<SplitParams>,
+    mut mode: ResMut<BloomMode>,
+    mut job: ResMut<SplitJob>,
+) {
     let mut toggle = *phase == Phase::Playing && keys.just_pressed(KeyCode::F2);
     for Pressed(a) in pressed.read() {
         match *a {
@@ -114,6 +131,21 @@ fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: M
                 _ => sim.0.gaea_fill_nitrogen(),
             },
             Action::GaeaEvent(i) => sim.0.gaea_event(EVENTS[i].0),
+            Action::GaeaBloomMode => {
+                *mode = mode.next();
+                view.dirty = true;
+            }
+            Action::GaeaBloomParam(i, up) => {
+                let step = PARAMS[i].2;
+                let v = split.get(i) + if up { step } else { -step };
+                split.set(i, (v / step).round() * step);
+                view.dirty = true;
+            }
+            Action::GaeaBloomDefaults => {
+                *split = SplitParams::default();
+                view.dirty = true;
+            }
+            Action::GaeaBloomSave => job.save = true,
             _ => {}
         }
     }
@@ -126,7 +158,7 @@ fn gaea_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: M
     }
 }
 
-fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<Entity, With<GaeaPanel>>) {
+fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<Entity, With<GaeaPanel>>, split: Res<SplitParams>, mode: Res<BloomMode>) {
     if !view.dirty {
         return;
     }
@@ -184,7 +216,40 @@ fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<E
                     row.spawn(button(*name, Action::GaeaEvent(i), format!("{name}\nStarts tomorrow, replacing any event that is waiting or running.")));
                 }
             });
+            section(p, "Paper flowers and fruit");
+            p.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                row.spawn(button(
+                    format!("Blooms: {}", mode.name()),
+                    Action::GaeaBloomMode,
+                    "Blooms\nWhen the paper plants show their flowers and fruit. Auto: in their season (neighbours as they flower and set seed, the floor in the wet season). On: always. Off: never, plain cards only. Click to change.",
+                ));
+                row.spawn(button("Defaults", Action::GaeaBloomDefaults, "Defaults\nThe split numbers back to where they started."));
+                row.spawn(button("Save cards", Action::GaeaBloomSave, "Save cards\nWrites every card twice, plain and as its flowers and fruit only (PNG files), with the numbers used, into the card art folder next to the game."));
+                row.spawn((Text::new(""), font(TYPE_BODY), TextColor(MUTED), BloomProgress));
+            });
+            p.spawn(Node { column_gap: px(14), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|grid| {
+                for (i, (name, tip, step, lo, hi)) in PARAMS.iter().enumerate() {
+                    let v = split.get(i);
+                    let shown = if *step < 1.0 { format!("{v:.2}") } else { format!("{v:.0}") };
+                    grid.spawn(Node { width: px(296), column_gap: px(4), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                        r.spawn((Node { width: px(160), ..default() }, Text::new(*name), font(TYPE_BODY), TextColor(TEXT), RelativeCursorPosition::default(), Tip(format!("{name}\n{tip}\nFrom {lo} to {hi}; the cards are cut again at once."))));
+                        r.spawn(button("-", Action::GaeaBloomParam(i, false), format!("{name}: less\n{tip}")));
+                        r.spawn((Node { width: px(44), justify_content: JustifyContent::Center, ..default() }, Text::new(shown), font(TYPE_BODY), TextColor(TEXT)));
+                        r.spawn(button("+", Action::GaeaBloomParam(i, true), format!("{name}: more\n{tip}")));
+                    });
+                }
+            });
         });
+}
+
+/// How far the card split has got, under the flowers and fruit buttons.
+fn bloom_progress(job: Res<SplitJob>, mut q: Query<&mut Text, With<BloomProgress>>) {
+    for mut t in &mut q {
+        let s = if job.total > 0 && job.done < job.total { format!("Cutting cards {}/{}", job.done, job.total) } else { "Cards ready".to_string() };
+        if t.0 != s {
+            t.0 = s;
+        }
+    }
 }
 
 fn gaea_looks(sim: Res<Sim>, view: Res<GaeaView>, paper: Res<super::paper::PaperLook>, mut q: Query<&mut Btn>) {

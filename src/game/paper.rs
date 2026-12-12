@@ -92,8 +92,10 @@ const CARD_SOFTEN: f32 = 0.14;
 struct PaperAssets {
     /// Pre-built curved/V-folded meshes per (card, stage, block_idx), each centred at its pivot.
     block_meshes: Vec<[Vec<Handle<Mesh>>; 4]>,
-    /// Per card, per look.
+    /// Per card, per look: the plain card (no flowers or fruit), worn most of the year.
     mats: Vec<[Handle<StandardMaterial>; LOOKS]>,
+    /// Per card, per look: the card as painted, flowers and fruit included (see bloom_split.rs).
+    bloom_mats: Vec<[Handle<StandardMaterial>; LOOKS]>,
     /// Per plant: its entity and what it shows (card, stage).
     shown: HashMap<u32, (Entity, usize, usize)>,
     /// Per look, today's tint (health and season); the daylight is laid over it every frame.
@@ -234,7 +236,7 @@ fn block_mesh(stage: usize, b: &PaperBlock) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
 }
 
-fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut cards: ResMut<super::bloom_split::CardImages>) {
     let block_meshes: Vec<[Vec<Handle<Mesh>>; 4]> = CARDS
         .iter()
         .map(|c| std::array::from_fn(|s| c.blocks[s].iter().map(|b| meshes.add(block_mesh(s, b))).collect()))
@@ -249,27 +251,34 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         depth_bias: 50.0,
         ..default()
     });
-    let mats = CARDS
-        .iter()
-        .zip(FLORA)
-        .map(|(c, s)| {
-            let tex = super::textures::load(&mut images, s.binomial, c.strip);
-            std::array::from_fn::<_, LOOKS, _>(|k| {
-                materials.add(StandardMaterial {
-                    base_color: Color::WHITE,
-                    base_color_texture: tex.clone(),
-                    alpha_mode: if k == VEIL { AlphaMode::Blend } else { AlphaMode::Mask(0.5) },
-                    // The cards have their light painted in: unlit, tinted by the daylight instead
-                    // (`paper_daylight`), so they keep the cards' colours at noon and dim at night.
-                    unlit: true,
-                    double_sided: true,
-                    cull_mode: None,
-                    ..default()
-                })
+    // Each card twice: as painted (blooms), and plain, which starts as a copy and is replaced by
+    // the split card as soon as the split (bloom_split.rs) has cut it.
+    let mut card_mats = |tex: Option<Handle<Image>>| {
+        std::array::from_fn::<_, LOOKS, _>(|k| {
+            materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                base_color_texture: tex.clone(),
+                alpha_mode: if k == VEIL { AlphaMode::Blend } else { AlphaMode::Mask(0.5) },
+                // The cards have their light painted in: unlit, tinted by the daylight instead
+                // (`paper_daylight`), so they keep the cards' colours at noon and dim at night.
+                unlit: true,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
             })
         })
-        .collect();
-    commands.insert_resource(PaperAssets { block_meshes, mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS], shadow_mesh, shadow_mat, shadows: HashMap::new() });
+    };
+    let mut mats = Vec::new();
+    let mut bloom_mats = Vec::new();
+    cards.plain.clear();
+    for (c, s) in CARDS.iter().zip(FLORA) {
+        let tex = super::textures::load(&mut images, s.binomial, c.strip);
+        let plain = if super::bloom_split::splits(s.binomial) { tex.as_ref().and_then(|t| images.get(t).cloned()).map(|img| images.add(img)) } else { None };
+        cards.plain.push(plain.clone());
+        mats.push(card_mats(plain.or(tex.clone())));
+        bloom_mats.push(card_mats(tex));
+    }
+    commands.insert_resource(PaperAssets { block_meshes, mats, bloom_mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS], shadow_mesh, shadow_mat, shadows: HashMap::new() });
 }
 
 /// Which card a plant wears: its species' real species (see `World::assign_flora`), or for a
@@ -287,7 +296,7 @@ fn card_for(r: &Rival, w: &World) -> usize {
         Form::Shrub => PaperForm::Shrub,
         Form::Herb => PaperForm::Herb,
     };
-    let pool: Vec<usize> = FLORA.iter().enumerate().filter(|(_, f)| f.form == want).map(|(i, _)| i).collect();
+    let pool: Vec<usize> = FLORA.iter().enumerate().filter(|(i, f)| f.form == want && !crate::sim::flora::retired(*i)).map(|(i, _)| i).collect();
     if pool.is_empty() {
         return 0;
     }
@@ -330,6 +339,11 @@ fn look_for(r: &Rival) -> usize {
     }
 }
 
+/// The material a neighbour wears: its card plain, or with its flowers and fruit in season.
+fn card_mat(a: &PaperAssets, card: usize, look: usize, blooms: bool) -> Handle<StandardMaterial> {
+    if blooms { a.bloom_mats[card][look].clone() } else { a.mats[card][look].clone() }
+}
+
 /// The material look a neighbour wears: see-through in front of your plant, violet while your
 /// root toxins weaken it, else by its health.
 fn paper_look(r: &Rival, w: &World, veil: &PaperVeil) -> usize {
@@ -359,6 +373,7 @@ fn veil_paper(
     mut bq: Query<(&mut MeshMaterial3d<StandardMaterial>, &PaperBlockNode)>,
     mut veil: ResMut<PaperVeil>,
     mut spread: Local<(u64, f32)>,
+    mode: Res<super::bloom_split::BloomMode>,
 ) {
     let Some(a) = a else { return };
     let Ok((cam, ct)) = cams.single() else { return };
@@ -407,8 +422,8 @@ fn veil_paper(
     let changed: Vec<u32> = now.symmetric_difference(&veil.0).copied().collect();
     veil.0 = now;
     for id in changed {
-        let (Some(&(e, card, _)), Some(r)) = (a.shown.get(&id), w.rivals.iter().find(|r| r.id == id)) else { continue };
-        let mat = a.mats[card][paper_look(r, w, &veil)].clone();
+        let (Some(&(e, card, stage)), Some(r)) = (a.shown.get(&id), w.rivals.iter().find(|r| r.id == id)) else { continue };
+        let mat = card_mat(&a, card, paper_look(r, w, &veil), super::bloom_split::rival_blooms(r, w, *mode, stage));
         if let Ok(ch) = children_q.get(e) {
             for c in ch.iter() {
                 if let Ok((mut m, node)) = bq.get_mut(c) {
@@ -553,16 +568,17 @@ fn sync_paper(
     children_q: Query<&Children, With<PaperPlant>>,
     mut bq: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut PaperBlockNode), (Without<PaperPlant>, Without<PaperShadow>)>,
     mut sq: Query<&mut PaperShadowBase, (With<PaperShadow>, Without<PaperPlant>, Without<PaperBlockNode>)>,
-    mut drawn: Local<Option<(u32, bool)>>,
+    mut drawn: Local<Option<(u32, bool, super::bloom_split::BloomMode)>>,
     veil: Res<PaperVeil>,
+    mode: Res<super::bloom_split::BloomMode>,
 ) {
     let Some(mut a) = assets else { return };
     let on = look.0 && gaea.rainforest;
     let day = sim.0.climate.day;
-    if *drawn == Some((day, on)) && !ticked.0 {
+    if *drawn == Some((day, on, *mode)) && !ticked.0 {
         return;
     }
-    *drawn = Some((day, on));
+    *drawn = Some((day, on, *mode));
     if !on {
         for (_, (e, _, _)) in a.shown.drain() {
             commands.entity(e).despawn();
@@ -605,7 +621,7 @@ fn sync_paper(
                 a.shadows.insert(r.id, se);
             }
         }
-        let mat = a.mats[card][paper_look(r, w, &veil)].clone();
+        let mat = card_mat(&a, card, paper_look(r, w, &veil), super::bloom_split::rival_blooms(r, w, *mode, stage));
         let prog = stage_progress(r, card);
         let canopy = paper_canopy(r, dry_t);
         let kept = canopy_kept(CARDS[card].blocks[stage], canopy.0);
@@ -690,7 +706,7 @@ fn paper_daylight(
         return;
     }
     *last = Some(key);
-    for per_card in &a.mats {
+    for per_card in a.mats.iter().chain(&a.bloom_mats) {
         for (k, h) in per_card.iter().enumerate() {
             if let Some(mut m) = materials.get_mut(h) {
                 let t = a.tints[k].to_linear();
@@ -902,14 +918,21 @@ fn place_understory(
     gaea: Res<GaeaView>,
     assets: Option<Res<PaperAssets>>,
     old: Query<Entity, With<Understory>>,
-    mut seen: Local<Option<(u64, bool)>>,
+    mut seen: Local<Option<(u64, bool, bool)>>,
+    mode: Res<super::bloom_split::BloomMode>,
 ) {
     let Some(a) = assets else { return };
     let on = look.0 && gaea.rainforest;
-    if *seen == Some((wg.0, on)) {
+    // The floor flowers in the wet season, a third of its plants at a time (Auto), or as Gaea says.
+    let flowering = match *mode {
+        super::bloom_split::BloomMode::On => true,
+        super::bloom_split::BloomMode::Off => false,
+        super::bloom_split::BloomMode::Auto => sim.0.climate.season() == crate::sim::climate::Season::Wet,
+    };
+    if *seen == Some((wg.0, on, flowering)) {
         return;
     }
-    *seen = Some((wg.0, on));
+    *seen = Some((wg.0, on, flowering));
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -949,7 +972,8 @@ fn place_understory(
             let flip = if rng.random::<bool>() { -1.0 } else { 1.0 };
             let lean = PaperLean(rng.random_range(-0.04..0.04), rng.random_range(-0.04..0.04));
             let seed = ((x as u32) << 16) ^ (z as u32) ^ (card as u32 * 97);
-            let mat = a.mats[card][0].clone();
+            let blooms = flowering && (*mode == super::bloom_split::BloomMode::On || hash01(seed, 61) < 0.35);
+            let mat = card_mat(&a, card, 0, blooms);
             let e = commands
                 .spawn((
                     Transform::from_xyz(px, ground - 0.01 * h, pz).with_scale(Vec3::new(h * flip, h, 1.0)),
