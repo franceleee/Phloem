@@ -719,6 +719,9 @@ fn tooltip(
     tips: Query<(Entity, &Tip, &RelativeCursorPosition, Option<&InheritedVisibility>)>,
     mut boxq: Query<(&mut Node, &mut Visibility, &ComputedNode), With<TooltipBox>>,
     mut text: Query<&mut Text, With<TooltipText>>,
+    gaps: Res<super::gaps::Gaps>,
+    layer: Res<super::Layer>,
+    cams: Query<(&Camera, &GlobalTransform), With<super::camera::CameraRig>>,
 ) {
     let w = &sim.0;
     let p = &w.player;
@@ -850,6 +853,27 @@ fn tooltip(
                 s.push_str(&steer_line(w, x, z));
                 s
             })
+        }
+        // Above, over a light gap on the floor: what it is.
+        HoverTarget::None if *layer == super::Layer::Above => {
+            let (cam, gt) = cams.single().ok()?;
+            let ray = cam.viewport_to_world(gt, hover.cursor).ok()?;
+            let (o, d) = (ray.origin, *ray.direction);
+            if d.y > -0.01 {
+                return None;
+            }
+            // Meet the floor: start at height 0, then follow its height twice.
+            let mut hit = o + d * (-o.y / d.y);
+            for _ in 0..2 {
+                let h = super::scene::floor_at(w, hit.x, hit.z);
+                hit = o + d * ((h - o.y) / d.y);
+            }
+            let (light, day) = gaps.at(hit.x, hit.z)?;
+            Some(format!(
+                "Light gap\nA tall neighbour fell here {} days ago.\n{} of full sun reaches the floor.\nThe first plant to grow into it takes the light.",
+                w.climate.day.saturating_sub(day),
+                pct(light)
+            ))
         }
         HoverTarget::None => None,
     });

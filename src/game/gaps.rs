@@ -133,6 +133,11 @@ impl Gaps {
         self.open.iter().find(|g| g.light > GAP_SHUT).map(|g| Vec3::new(g.x, super::scene::floor_at(w, g.x, g.z), g.z))
     }
 
+    /// The lit gap at a spot on the floor, if any: its floor light (0..1) and the day it opened.
+    pub fn at(&self, x: f32, z: f32) -> Option<(f32, u32)> {
+        self.open.iter().find(|g| g.light > GAP_SHUT && (g.x - x).hypot(g.z - z) < g.r * 1.2).map(|g| (g.light, g.day))
+    }
+
     /// How many gaps are open and how many of them let light through.
     pub fn counts(&self) -> (usize, usize) {
         (self.open.len(), self.open.iter().filter(|g| g.light > GAP_SHUT).count())

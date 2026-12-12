@@ -226,7 +226,7 @@ pub const ENTRIES: &[Entry] = &[
         ""),
     e("light_gap", "Light gaps", Topic::World,
         "When a tall neighbour dies, sunlight falls through the hole its crown leaves: a warm shaft leaning toward the sun and a pool of light on the floor.",
-        "The shaft is as bright as the light that really reaches the floor there, so it dims on cloudy days, fades as other crowns grow into the hole and is gone after about a year. A gap is a race: the first plant to grow into it takes the light. Grow toward it, prune the branches that point away, and let shade stretch carry a shoot up into it.",
+        "The shaft is as bright as the light that really reaches the floor there, so it dims on cloudy days, fades as other crowns grow into the hole and is gone after about a year. Hover the sunlit patch for when the tree fell and how much sun reaches the floor there. A gap is a race: the first plant to grow into it takes the light. Grow toward it, prune the branches that point away, and let shade stretch carry a shoot up into it.",
         ""),
     e("day_length", "Day length", Topic::World,
         "How long the days are. Each small bar in the top bar is a fortnight of the year, its height the hours of daylight then; today's bar is gold. The number is today's daylight and whether days are growing longer or shorter.",
