@@ -2,6 +2,25 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.45 (version 0.0.45): Save/Load overhaul + full UI scroll & Escape audit
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.44`.
+- **In-game `Load` (`Ctrl+L`) & Load screen overhaul (`src/game/choose.rs`, `src/game/saves.rs`, `src/game/ui.rs`, `src/game/widgets.rs`)**:
+  - Added a `Load` button right next to `Save as` in the top bar (plus `Ctrl+L`) so you can load any save mid-game (auto-saves and pauses your current plant first; `Back` / `Esc` returns straight to it).
+  - Surfaced all named `Save as` snapshots (`saves::all_manual_saves`) in their own **Named saves (Save as)** section right at the top of `Load` so they are never hidden inside `"Your plant"` subfolders.
+  - Wrapped both `Load game` and `Saves of ...` in `scroll_area` + `scroll_bar` so nothing is ever cut off at the bottom.
+  - Added `#[serde(default)]` `biome` and `species` fields to `SaveHead` + readable timestamps (`saves::stamp`) so every game row clearly shows species, biome, year/season, and timestamp.
+  - Added two-click `Delete` (`saves::delete_game`) on both named saves and regular saved games.
+- **Full UI scroll, Escape & QoL audit (`src/game/ui.rs`, `src/game/settings.rs`, `src/game/gaea.rs`, `src/game/neighbours.rs`, `src/game/manual.rs`)**:
+  - Made the bottom-left Event Log scrollable (`scroll_area` + `scroll_bar`, up to 60 recent events).
+  - Added `Display → Fullscreen / Windowed` (`F11`) and `Game → New seed | Quit` (auto-saving before leaving) in `Settings`.
+  - Wrapped `Gaea mode` (`max_height: 82%`) and `Neighbourhood` ledger (`max_height: 440px`) in scrollable containers and wired `Esc` to close `Gaea`, `Neighbourhood`, `SpeciesCard`, and `Load`.
+  - Added a confirmation toast `"Saved as '<name>'."` on `Save as`.
+- **Guide & version (`Cargo.toml`, `src/game/guide.rs`, `src/game/guide_text.rs`)**: bumped to `0.0.45`, added Guide entries (`new_seed`, `quit_game`, `fullscreen`), updated `load` and `settings`, and added the `0.0.45` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 185 passed, 0 failed, 1 ignored.
+- Smoke: rainforest `--shots` (`exit=0`) and `--saves` twice (save + Continue, `exit=0` each). Visually inspected `7_settings.png`, `8_gaea.png`, `rf10_neighbours.png`, and `rf1_seedling_close.png`.
+
 ## 2026-12-12 [Gemini], branch 0.0.44 (version 0.0.44): 3D flower & fruit part slots + Vine and AirPlant body plans
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.43`.
 - **Dedicated 3D flower & fruit parts (`src/game/flora_mesh.rs`, `src/game/flora_render.rs`)**: added `BloomAnchor`, `build_flowers`, and `build_fruit` generating 3D 5-petal cupped blossoms and plump hanging fruit/pod clusters anchored to each `BodyPlan`'s real branch tips, crownshafts, and flower spikes (oblate-calibrated in normalized space so tall tree height scaling keeps fruit plump). Wired `FloraFlowers` and `FloraFruit` child entities on every neighbour and flowering understory plant, responding live to seasonal flowering/seeding and Gaea's `Blooms: Auto / On / Off` switch, working cleanly unskinned now and ready for future flower/fruit textures.

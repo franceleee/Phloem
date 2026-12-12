@@ -49,6 +49,12 @@ pub struct ChooseState {
     manual: Vec<(u64, String, std::path::PathBuf)>,
     /// A manual save whose Delete was clicked once; the second click deletes it.
     confirm_delete: Option<usize>,
+    /// All named manual saves (`Save as`) across every game, shown right at the top of Load.
+    all_manual: Vec<(u64, String, std::path::PathBuf)>,
+    /// Confirmation index for deleting a top-level named manual save.
+    confirm_delete_top_manual: Option<usize>,
+    /// Confirmation index for deleting a regular saved game.
+    confirm_delete_game: Option<usize>,
     /// The biome the new game starts in.
     pub biome: Biome,
     /// Where the seed sprouts (index into `Site::ALL`).
@@ -57,6 +63,8 @@ pub struct ChooseState {
     pub start: usize,
     /// Optional species filter on the seed screen (`None` = any species).
     pub species: Option<usize>,
+    /// True when the Load list was opened mid-game so Back/Esc returns to the running plant.
+    return_to_playing: bool,
 }
 
 #[derive(Component)]
@@ -88,7 +96,8 @@ fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = offer_seeds(&sim.0, 0, None);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, biome: sim.0.biome(), site: 0, start: 0, species: None });
+    let all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, return_to_playing: false });
 }
 
 impl ChooseState {
@@ -104,7 +113,21 @@ impl ChooseState {
 }
 
 fn game_label(h: &saves::SaveHead) -> String {
-    format!("{}   Year {}, {}   {}", h.name, h.year, h.season, saves::ago(h.saved_at))
+    let mut parts = Vec::new();
+    if h.name == DEFAULT_NAME {
+        parts.push(format!("{} ({})", h.name, saves::stamp(h.saved_at)));
+    } else {
+        parts.push(h.name.clone());
+    }
+    if !h.species.is_empty() {
+        parts.push(h.species.clone());
+    }
+    if !h.biome.is_empty() {
+        parts.push(h.biome.clone());
+    }
+    parts.push(format!("Year {}, {}", h.year, h.season));
+    parts.push(saves::ago(h.saved_at));
+    parts.join("  ·  ")
 }
 
 fn word(t: &crate::sim::dna::Tendency) -> &'static str {
@@ -232,31 +255,37 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
 fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
     if let Some(Listed::Game(h)) = st.history_of.and_then(|i| st.games.get(i)) {
         panel.spawn((Text::new(format!("Saves of {}", h.name)), font(TYPE_FIGURE), TextColor(TEXT)));
-        panel.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), width: px(620), max_height: px(560), overflow: Overflow::clip(), ..default() }).with_children(|list| {
-            if !st.manual.is_empty() {
-                list.spawn((Text::new("Manual saves"), font(TYPE_BODY), TextColor(MUTED)));
-            }
-            for (j, (when, name, _)) in st.manual.iter().enumerate() {
-                let tip = format!("{name}\nYour manual save from {}. Plays on from it as a separate copy; the save itself stays as it is.", saves::ago(*when));
-                let confirming = st.confirm_delete == Some(j);
-                list.spawn(Node { width: percent(100), column_gap: px(8), ..default() }).with_children(|row| {
-                    row.spawn(button(format!("{name}   {}", saves::ago(*when)), Action::LoadManual(j), tip));
-                    row.spawn(Node { flex_grow: 1.0, ..default() });
-                    if confirming {
-                        row.spawn(button("Delete for good", Action::DeleteManual(j), format!("Delete for good\nDeletes the manual save {name}. This cannot be undone.")));
-                    } else {
-                        row.spawn(button("Delete", Action::DeleteManual(j), format!("Delete\nDeletes the manual save {name}. Asks once more first.")));
+        panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(6), width: px(720), height: px(520), ..default() }).with_children(|wrap| {
+            let area = wrap
+                .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(6), min_height: px(0), ..default() }, true))
+                .with_children(|list| {
+                    if !st.manual.is_empty() {
+                        list.spawn((Text::new("Named saves"), font(TYPE_BODY), TextColor(MUTED)));
                     }
-                });
-            }
-            list.spawn((Text::new("Earlier points"), font(TYPE_BODY), TextColor(MUTED)));
-            if st.points.is_empty() {
-                list.spawn((Text::new("No earlier points yet."), font(TYPE_BODY), TextColor(MUTED)));
-            }
-            for (j, (day, _)) in st.points.iter().enumerate() {
-                let tip = format!("{}\nPlays on from this point as a separate copy. The original game and its history stay as they are.", saves::point_label(*day));
-                list.spawn((Node { width: percent(100), ..default() }, children![button(saves::point_label(*day), Action::LoadPoint(j), tip)]));
-            }
+                    for (j, (when, name, _)) in st.manual.iter().enumerate() {
+                        let tip = format!("{name}\nYour manual save from {}. Plays on from it as a separate copy; the save itself stays as it is.", saves::ago(*when));
+                        let confirming = st.confirm_delete == Some(j);
+                        list.spawn(Node { width: percent(100), column_gap: px(8), ..default() }).with_children(|row| {
+                            row.spawn(button(format!("{name}  ·  {}", saves::ago(*when)), Action::LoadManual(j), tip));
+                            row.spawn(Node { flex_grow: 1.0, ..default() });
+                            if confirming {
+                                row.spawn(button("Delete for good", Action::DeleteManual(j), format!("Delete for good\nDeletes the manual save {name}. This cannot be undone.")));
+                            } else {
+                                row.spawn(button("Delete", Action::DeleteManual(j), format!("Delete\nDeletes the manual save {name}. Asks once more first.")));
+                            }
+                        });
+                    }
+                    list.spawn((Text::new("Earlier points"), font(TYPE_BODY), TextColor(MUTED)));
+                    if st.points.is_empty() {
+                        list.spawn((Text::new("No earlier points yet."), font(TYPE_BODY), TextColor(MUTED)));
+                    }
+                    for (j, (day, _)) in st.points.iter().enumerate() {
+                        let tip = format!("{}\nPlays on from this point as a separate copy. The original game and its history stay as they are.", saves::point_label(*day));
+                        list.spawn((Node { width: percent(100), ..default() }, children![button(saves::point_label(*day), Action::LoadPoint(j), tip)]));
+                    }
+                })
+                .id();
+            wrap.spawn(scroll_bar(area));
         });
         if let Some(e) = &st.error {
             panel.spawn((Text::new(e.clone()), font(TYPE_BODY), TextColor(Color::srgb(0.95, 0.55, 0.45))));
@@ -267,39 +296,71 @@ fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
         });
         return;
     }
-    panel.spawn((Text::new("Your games"), font(TYPE_FIGURE), TextColor(TEXT)));
-    panel.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), width: px(620), max_height: px(520), overflow: Overflow::clip(), ..default() }).with_children(|list| {
-        if st.games.is_empty() {
-            list.spawn((Text::new("No saved games yet."), font(TYPE_BODY), TextColor(MUTED)));
-        }
-        for (i, g) in st.games.iter().enumerate() {
-            match g {
-                Listed::Game(h) => {
-                    let tip = format!("{}\nContinues this game where you left it, paused.", h.name);
-                    let pts = saves::points(&h.path).len();
-                    let man = saves::manual_saves(&h.path).len();
-                    let n = pts + man;
-                    list.spawn(Node { width: percent(100), column_gap: px(8), ..default() }).with_children(|row| {
-                        row.spawn(button(game_label(h), Action::LoadGame(i), tip));
-                        if n > 0 {
-                            row.spawn(button(format!("Saves ({n})"), Action::GameHistory(i), format!("Saves\n{man} manual saves and {pts} earlier points of {}. Click to see them and play on from one.", h.name)));
+    panel.spawn((Text::new("Load game"), font(TYPE_FIGURE), TextColor(TEXT)));
+    panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(6), width: px(760), height: px(520), ..default() }).with_children(|wrap| {
+        let area = wrap
+            .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(6), min_height: px(0), ..default() }, true))
+            .with_children(|list| {
+                if !st.all_manual.is_empty() {
+                    list.spawn((Text::new("Named saves (Save as)"), font(TYPE_BODY), TextColor(MUTED)));
+                    for (j, (when, name, _)) in st.all_manual.iter().enumerate() {
+                        let tip = format!("{name}\nYour named save from {} ({}). Plays on from it as a separate copy; the named save stays untouched.", saves::ago(*when), saves::stamp(*when));
+                        let confirming = st.confirm_delete_top_manual == Some(j);
+                        list.spawn(Node { width: percent(100), column_gap: px(8), ..default() }).with_children(|row| {
+                            row.spawn(button(format!("{name}  ·  {}  ·  {}", saves::stamp(*when), saves::ago(*when)), Action::LoadTopManual(j), tip));
+                            row.spawn(Node { flex_grow: 1.0, ..default() });
+                            if confirming {
+                                row.spawn(button("Delete for good", Action::DeleteTopManual(j), format!("Delete for good\nDeletes the named save {name}. This cannot be undone.")));
+                            } else {
+                                row.spawn(button("Delete", Action::DeleteTopManual(j), format!("Delete\nDeletes the named save {name}. Asks once more first.")));
+                            }
+                        });
+                    }
+                    list.spawn(Node { height: px(6), ..default() });
+                }
+                list.spawn((Text::new("All games (newest first)"), font(TYPE_BODY), TextColor(MUTED)));
+                if st.games.is_empty() {
+                    list.spawn((Text::new("No saved games yet."), font(TYPE_BODY), TextColor(MUTED)));
+                }
+                for (i, g) in st.games.iter().enumerate() {
+                    match g {
+                        Listed::Game(h) => {
+                            let tip = format!("{}\nContinues this game where you left it, paused.", game_label(h));
+                            let pts = saves::points(&h.path).len();
+                            let man = saves::manual_saves(&h.path).len();
+                            let n = pts + man;
+                            let confirming = st.confirm_delete_game == Some(i);
+                            list.spawn(Node { width: percent(100), column_gap: px(6), ..default() }).with_children(|row| {
+                                row.spawn(button(game_label(h), Action::LoadGame(i), tip));
+                                row.spawn(Node { flex_grow: 1.0, ..default() });
+                                if n > 0 {
+                                    row.spawn(button(format!("Saves ({n})"), Action::GameHistory(i), format!("Saves\n{man} manual saves and {pts} earlier points of {}. Click to see them and play on from one.", h.name)));
+                                }
+                                if confirming {
+                                    row.spawn(button("Delete for good", Action::DeleteGame(i), format!("Delete for good\nDeletes {} and its history. This cannot be undone.", h.name)));
+                                } else {
+                                    row.spawn(button("Delete", Action::DeleteGame(i), format!("Delete\nDeletes {} and its history. Asks once more first.", h.name)));
+                                }
+                            });
                         }
-                    });
+                        Listed::Unreadable { path, why } => {
+                            let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                            let tip = format!("{file}\nThis file cannot be loaded: {why}. It is left as it is.");
+                            list.spawn((Node { width: percent(100), ..default() }, children![button(file.clone(), Action::LoadGame(i), tip)]));
+                        }
+                    }
                 }
-                Listed::Unreadable { path, why } => {
-                    let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-                    let tip = format!("{file}\nThis file cannot be loaded: {why}. It is left as it is.");
-                    list.spawn((Node { width: percent(100), ..default() }, children![button(file.clone(), Action::LoadGame(i), tip)]));
-                }
-            }
-        }
+            })
+            .id();
+        wrap.spawn(scroll_bar(area));
     });
     if let Some(e) = &st.error {
         panel.spawn((Text::new(e.clone()), font(TYPE_BODY), TextColor(Color::srgb(0.95, 0.55, 0.45))));
     }
     panel.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
         row.spawn(Node { flex_grow: 1.0, ..default() });
-        row.spawn(button("Back", Action::Back, "Back\nBack to choosing a seed."));
+        let back_tip = if st.return_to_playing { "Back\nReturns to your current plant." } else { "Back\nBack to choosing a seed." };
+        row.spawn(button("Back", Action::Back, back_tip));
     });
 }
 
@@ -596,15 +657,59 @@ fn actions(
     mut current: ResMut<CurrentGame>,
     mut world_gen: ResMut<WorldGen>,
     mut toast: ResMut<Toast>,
+    keys: Res<ButtonInput<KeyCode>>,
     overlay: Query<Entity, With<Overlay>>,
 ) {
-    for Pressed(a) in pressed.read() {
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let open_load_key = *phase == Phase::Playing && ctrl && keys.just_pressed(KeyCode::KeyL);
+    let esc_back = *phase == Phase::Choosing && st.loading && keys.just_pressed(KeyCode::Escape);
+    let mut events: Vec<Action> = pressed.read().map(|p| p.0).collect();
+    if open_load_key {
+        events.push(Action::Load);
+    }
+    if esc_back {
+        events.push(Action::Back);
+    }
+    for a in events {
         if *phase != Phase::Choosing {
+            match a {
+                Action::Load => {
+                    saves::save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
+                    clock.paused = true;
+                    st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                    st.all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
+                    st.loading = true;
+                    st.history_of = None;
+                    st.confirm_delete = None;
+                    st.confirm_delete_top_manual = None;
+                    st.confirm_delete_game = None;
+                    st.return_to_playing = true;
+                    st.error = None;
+                    st.dirty = true;
+                    *phase = Phase::Choosing;
+                }
+                Action::NewSeed => {
+                    saves::save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
+                    clock.paused = true;
+                    st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                    st.all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
+                    st.loading = false;
+                    st.history_of = None;
+                    st.confirm_delete = None;
+                    st.confirm_delete_top_manual = None;
+                    st.confirm_delete_game = None;
+                    st.return_to_playing = false;
+                    st.error = None;
+                    st.dirty = true;
+                    *phase = Phase::Choosing;
+                }
+                _ => {}
+            }
             continue;
         }
         let mut load = None;
         let mut from_point = false;
-        match *a {
+        match a {
             Action::Reroll => {
                 st.round += 1;
                 let fresh = offer_seeds(&sim.0, st.round, st.species);
@@ -676,19 +781,72 @@ fn actions(
             }
             Action::Load => {
                 st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                st.all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
+                st.confirm_delete_top_manual = None;
+                st.confirm_delete_game = None;
                 st.loading = true;
                 st.error = None;
+                st.dirty = true;
+            }
+            Action::LoadTopManual(j) => {
+                if let Some((_, _, p)) = st.all_manual.get(j) {
+                    load = Some(p.clone());
+                    from_point = true;
+                }
+            }
+            Action::DeleteTopManual(j) => {
+                if st.confirm_delete_top_manual != Some(j) {
+                    st.confirm_delete_top_manual = Some(j);
+                } else if let Some((_, name, p)) = st.all_manual.get(j).cloned() {
+                    st.confirm_delete_top_manual = None;
+                    match std::fs::remove_file(&p) {
+                        Ok(()) => st.error = None,
+                        Err(e) => {
+                            let msg = format!("Could not delete the named save {name}: {e}");
+                            files::log_line(&files::anonymize(&msg));
+                            st.error = Some(msg);
+                        }
+                    }
+                    st.all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
+                }
+                st.dirty = true;
+            }
+            Action::DeleteGame(i) => {
+                if st.confirm_delete_game != Some(i) {
+                    st.confirm_delete_game = Some(i);
+                } else if let Some(Listed::Game(h)) = st.games.get(i).cloned() {
+                    st.confirm_delete_game = None;
+                    match saves::delete_game(&h.path) {
+                        Ok(()) => st.error = None,
+                        Err(e) => {
+                            files::log_line(&files::anonymize(&e));
+                            st.error = Some(e);
+                        }
+                    }
+                    st.games = dir.0.as_deref().map(saves::list).unwrap_or_default();
+                    st.all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
+                }
                 st.dirty = true;
             }
             Action::Back => {
                 st.confirm_delete = None;
                 if st.history_of.is_some() {
                     st.history_of = None;
+                    st.error = None;
+                    st.dirty = true;
+                } else if st.return_to_playing {
+                    st.return_to_playing = false;
+                    st.loading = false;
+                    st.error = None;
+                    for e in &overlay {
+                        commands.entity(e).despawn();
+                    }
+                    *phase = Phase::Playing;
                 } else {
                     st.loading = false;
+                    st.error = None;
+                    st.dirty = true;
                 }
-                st.error = None;
-                st.dirty = true;
             }
             Action::GameHistory(i) => {
                 if let Some(Listed::Game(h)) = st.games.get(i) {
@@ -749,6 +907,8 @@ fn actions(
                 // A new game: its own save file, written now so it shows in Load straight away.
                 *current = CurrentGame { path: None, created: saves::now() };
                 saves::save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
+                st.return_to_playing = false;
+                st.loading = false;
                 start_playing(&mut commands, &mut phase, &mut sim, &mut crash, &mut home, &overlay);
             }
             _ => {}
@@ -763,6 +923,8 @@ fn actions(
                     if from_point {
                         saves::save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
                     }
+                    st.return_to_playing = false;
+                    st.loading = false;
                     world_gen.0 += 1;
                     start_playing(&mut commands, &mut phase, &mut sim, &mut crash, &mut home, &overlay);
                 }

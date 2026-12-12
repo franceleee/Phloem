@@ -54,12 +54,19 @@ struct Line {
 #[derive(Component)]
 struct LedgerPanel;
 
-fn ledger_input(phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut ledger: ResMut<Ledger>, mut card: ResMut<SelectedSpeciesCard>) {
+fn ledger_input(keys: Res<ButtonInput<KeyCode>>, phase: Res<Phase>, mut pressed: MessageReader<Pressed>, mut ledger: ResMut<Ledger>, mut card: ResMut<SelectedSpeciesCard>) {
     for Pressed(a) in pressed.read() {
         if *a == Action::Neighbours {
             ledger.open = !ledger.open;
         } else if *a == Action::CloseSpeciesCard || matches!(a, Action::PlayOffspring(_)) {
             card.0 = None;
+        }
+    }
+    if *phase == Phase::Playing && keys.just_pressed(KeyCode::Escape) {
+        if card.0.is_some() {
+            card.0 = None;
+        } else if ledger.open {
+            ledger.open = false;
         }
     }
     if *phase != Phase::Playing {
@@ -174,7 +181,8 @@ fn ledger_panel(mut commands: Commands, sim: Res<Sim>, phase: Res<Phase>, mut le
     commands
         .spawn((
             panel_node(Node {
-                width: px(400),
+                width: px(420),
+                max_height: px(440),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(10)),
                 row_gap: px(4),
@@ -183,21 +191,29 @@ fn ledger_panel(mut commands: Commands, sim: Res<Sim>, phase: Res<Phase>, mut le
             Tip(super::guide_text::tip("neighbours")),
             LedgerPanel,
         ))
-        .with_children(|p| {
-            p.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
+        .with_children(|outer| {
+            outer.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|row| {
                 row.spawn((Text::new("Neighbourhood"), font(TYPE_TITLE), TextColor(TEXT)));
                 row.spawn(Node { flex_grow: 1.0, ..default() });
-                row.spawn(button("Close", Action::Neighbours, "Close\nCloses the Neighbourhood ledger."));
+                row.spawn(button("Close", Action::Neighbours, "Close\nCloses the Neighbourhood ledger.\nKey: Esc"));
             });
-            for l in &ledger.lines {
-                if l.head {
-                    p.spawn((Text::new(l.text.clone()), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::top(px(4)), ..default() }));
-                } else if l.tip.is_empty() {
-                    p.spawn((Text::new(l.text.clone()), font(TYPE_BODY), TextColor(TEXT)));
-                } else {
-                    p.spawn((Node::default(), RelativeCursorPosition::default(), Tip(l.tip.clone()), children![(Text::new(l.text.clone()), font(TYPE_BODY), TextColor(TEXT))]));
-                }
-            }
+            outer.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(6), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|wrap| {
+                let area = wrap
+                    .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(4), min_height: px(0), ..default() }, false))
+                    .with_children(|p| {
+                        for l in &ledger.lines {
+                            if l.head {
+                                p.spawn((Text::new(l.text.clone()), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::top(px(4)), ..default() }));
+                            } else if l.tip.is_empty() {
+                                p.spawn((Text::new(l.text.clone()), font(TYPE_BODY), TextColor(TEXT)));
+                            } else {
+                                p.spawn((Node::default(), RelativeCursorPosition::default(), Tip(l.tip.clone()), children![(Text::new(l.text.clone()), font(TYPE_BODY), TextColor(TEXT))]));
+                            }
+                        }
+                    })
+                    .id();
+                wrap.spawn(scroll_bar(area));
+            });
         });
 }
 

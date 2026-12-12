@@ -152,6 +152,9 @@ fn gaea_input(
     if *phase != Phase::Playing && view.open {
         toggle = true; // never left open over the seed screen
     }
+    if view.open && keys.just_pressed(KeyCode::Escape) {
+        toggle = true;
+    }
     if toggle {
         view.open = !view.open;
         view.dirty = true;
@@ -178,7 +181,8 @@ fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<E
                 position_type: PositionType::Absolute,
                 left: px(380),
                 top: px(56),
-                width: px(640),
+                width: px(660),
+                max_height: percent(82),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(14)),
                 row_gap: px(10),
@@ -187,57 +191,65 @@ fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<E
             GlobalZIndex(22),
             GaeaPanel,
         ))
-        .with_children(|p| {
-            p.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
+        .with_children(|outer| {
+            outer.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|row| {
                 row.spawn((Text::new("Gaea mode"), font(TYPE_TITLE), TextColor(TEXT)));
                 row.spawn(Node { flex_grow: 1.0, ..default() });
-                row.spawn(button("Close", Action::Gaea, "Close\nCloses Gaea mode. The switches stay as they are."));
+                row.spawn(button("Close", Action::Gaea, "Close\nCloses Gaea mode. The switches stay as they are.\nKey: Esc"));
             });
-            section(p, "Switches");
-            p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
-                for (i, (name, tip)) in SWITCHES.iter().enumerate() {
-                    row.spawn(button(*name, Action::GaeaToggle(i), format!("{name}\n{tip}\nGreen: on.")));
-                }
-            });
-            section(p, "Your plant");
-            p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
-                row.spawn(button("Fill water", Action::GaeaFill(0), "Fill water\nFills every soil layer with water and tops up your plant's water."));
-                row.spawn(button("Fill sugar", Action::GaeaFill(1), "Fill sugar\nFills your plant's stored sugar: enough for the meter and for the coming winter or dry season."));
-                row.spawn(button("Fill nitrogen", Action::GaeaFill(2), "Fill nitrogen\nGives your plant the nitrogen its leaves need."));
-            });
-            section(p, "Faster speeds");
-            p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
-                row.spawn(button("6", Action::Speed(6), "Speed 6\nA day takes 0.15 seconds. Only in Gaea mode."));
-                row.spawn(button("7", Action::Speed(7), "Speed 7\nA day takes 0.05 seconds, as fast as the computer allows. Only in Gaea mode."));
-            });
-            section(p, "Weather tomorrow");
-            p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
-                for (i, (_, name)) in EVENTS.iter().enumerate() {
-                    row.spawn(button(*name, Action::GaeaEvent(i), format!("{name}\nStarts tomorrow, replacing any event that is waiting or running.")));
-                }
-            });
-            section(p, "Paper flowers and fruit");
-            p.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                row.spawn(button(
-                    format!("Blooms: {}", mode.name()),
-                    Action::GaeaBloomMode,
-                    "Blooms\nWhen the paper plants show their flowers and fruit. Auto: in their season (neighbours as they flower and set seed, the floor in the wet season). On: always. Off: never, plain cards only. Click to change.",
-                ));
-                row.spawn(button("Defaults", Action::GaeaBloomDefaults, "Defaults\nThe split numbers back to where they started."));
-                row.spawn(button("Save cards", Action::GaeaBloomSave, "Save cards\nWrites every card twice, plain and as its flowers and fruit only (PNG files), with the numbers used, into the card art folder next to the game."));
-                row.spawn((Text::new(""), font(TYPE_BODY), TextColor(MUTED), BloomProgress));
-            });
-            p.spawn(Node { column_gap: px(14), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|grid| {
-                for (i, (name, tip, step, lo, hi)) in PARAMS.iter().enumerate() {
-                    let v = split.get(i);
-                    let shown = if *step < 1.0 { format!("{v:.2}") } else { format!("{v:.0}") };
-                    grid.spawn(Node { width: px(296), column_gap: px(4), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                        r.spawn((Node { width: px(160), ..default() }, Text::new(*name), font(TYPE_BODY), TextColor(TEXT), RelativeCursorPosition::default(), Tip(format!("{name}\n{tip}\nFrom {lo} to {hi}; the cards are cut again at once."))));
-                        r.spawn(button("-", Action::GaeaBloomParam(i, false), format!("{name}: less\n{tip}")));
-                        r.spawn((Node { width: px(44), justify_content: JustifyContent::Center, ..default() }, Text::new(shown), font(TYPE_BODY), TextColor(TEXT)));
-                        r.spawn(button("+", Action::GaeaBloomParam(i, true), format!("{name}: more\n{tip}")));
-                    });
-                }
+            outer.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(6), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|wrap| {
+                let area = wrap
+                    .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(10), min_height: px(0), ..default() }, false))
+                    .with_children(|p| {
+                        section(p, "Switches");
+                        p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                            for (i, (name, tip)) in SWITCHES.iter().enumerate() {
+                                row.spawn(button(*name, Action::GaeaToggle(i), format!("{name}\n{tip}\nGreen: on.")));
+                            }
+                        });
+                        section(p, "Your plant");
+                        p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
+                            row.spawn(button("Fill water", Action::GaeaFill(0), "Fill water\nFills every soil layer with water and tops up your plant's water."));
+                            row.spawn(button("Fill sugar", Action::GaeaFill(1), "Fill sugar\nFills your plant's stored sugar: enough for the meter and for the coming winter or dry season."));
+                            row.spawn(button("Fill nitrogen", Action::GaeaFill(2), "Fill nitrogen\nGives your plant the nitrogen its leaves need."));
+                        });
+                        section(p, "Faster speeds");
+                        p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
+                            row.spawn(button("6", Action::Speed(6), "Speed 6\nA day takes 0.15 seconds. Only in Gaea mode."));
+                            row.spawn(button("7", Action::Speed(7), "Speed 7\nA day takes 0.05 seconds, as fast as the computer allows. Only in Gaea mode."));
+                        });
+                        section(p, "Weather tomorrow");
+                        p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                            for (i, (_, name)) in EVENTS.iter().enumerate() {
+                                row.spawn(button(*name, Action::GaeaEvent(i), format!("{name}\nStarts tomorrow, replacing any event that is waiting or running.")));
+                            }
+                        });
+                        section(p, "Paper flowers and fruit");
+                        p.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                            row.spawn(button(
+                                format!("Blooms: {}", mode.name()),
+                                Action::GaeaBloomMode,
+                                "Blooms\nWhen the plants show their flowers and fruit. Auto: in their season (neighbours as they flower and set seed, the floor in the wet season). On: always. Off: never. Click to change.",
+                            ));
+                            row.spawn(button("Defaults", Action::GaeaBloomDefaults, "Defaults\nThe split numbers back to where they started."));
+                            row.spawn(button("Save cards", Action::GaeaBloomSave, "Save cards\nWrites every card twice, plain and as its flowers and fruit only (PNG files), with the numbers used, into the card art folder next to the game."));
+                            row.spawn((Text::new(""), font(TYPE_BODY), TextColor(MUTED), BloomProgress));
+                        });
+                        p.spawn(Node { column_gap: px(14), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|grid| {
+                            for (i, (name, tip, step, lo, hi)) in PARAMS.iter().enumerate() {
+                                let v = split.get(i);
+                                let shown = if *step < 1.0 { format!("{v:.2}") } else { format!("{v:.0}") };
+                                grid.spawn(Node { width: px(290), column_gap: px(4), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                                    r.spawn((Node { width: px(154), ..default() }, Text::new(*name), font(TYPE_BODY), TextColor(TEXT), RelativeCursorPosition::default(), Tip(format!("{name}\n{tip}\nFrom {lo} to {hi}; the cards are cut again at once."))));
+                                    r.spawn(button("-", Action::GaeaBloomParam(i, false), format!("{name}: less\n{tip}")));
+                                    r.spawn((Node { width: px(44), justify_content: JustifyContent::Center, ..default() }, Text::new(shown), font(TYPE_BODY), TextColor(TEXT)));
+                                    r.spawn(button("+", Action::GaeaBloomParam(i, true), format!("{name}: more\n{tip}")));
+                                });
+                            }
+                        });
+                    })
+                    .id();
+                wrap.spawn(scroll_bar(area));
             });
         });
 }

@@ -138,6 +138,8 @@ fn saveas_actions(
                     Ok(_) => {
                         ui.open = false;
                         ui.dirty = true;
+                        toast.text = format!("Saved as '{name}'.");
+                        toast.timer = 4.0;
                     }
                     Err(e) => {
                         files::log_line(&files::anonymize(&format!("Manual save failed: {e}")));

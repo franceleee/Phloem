@@ -31,12 +31,11 @@ impl Plugin for UiPlugin {
 #[derive(Resource, Default)]
 pub struct PointerOverUi(pub bool);
 
-/// The event log's greatest height (px), and the text lines and characters per line that fit.
+/// The event log's height (px).
 const LOG_MAX_H: f32 = 186.0;
-const LOG_LINES: usize = 10;
-const LOG_CHARS: usize = 56;
 
 /// How many lines a text takes when wrapped at word breaks to `width` characters.
+#[cfg(test)]
 fn wrapped_lines(s: &str, width: usize) -> usize {
     let mut lines = 1;
     let mut col = 0;
@@ -223,6 +222,7 @@ fn spawn_ui(mut commands: Commands) {
                 mid.spawn(gbutton("Autopilot", Action::Autopilot));
                 mid.spawn(gbutton("Save", Action::Save));
                 mid.spawn(gbutton("Save as", Action::SaveAs));
+                mid.spawn(gbutton("Load", Action::Load));
             });
             bar.spawn(Node { column_gap: px(6), flex_shrink: 0.0, justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|right| {
                 right.spawn(gbutton("Above", Action::Layer(super::Layer::Above)));
@@ -333,14 +333,31 @@ fn spawn_ui(mut commands: Commands) {
             });
         });
 
-    // Bottom-left: event log.
-    commands.spawn((
-        // Capped in height (the oldest lines are cut off at the bottom) so long lines never push
-        // the log up over the plant panel.
-        panel_node(Node { position_type: PositionType::Absolute, bottom: px(10), left: px(10), width: px(480), max_height: px(LOG_MAX_H), overflow: Overflow::clip(), padding: UiRect::all(px(10)), ..default() }),
-        Hud,
-        children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), LogText)],
-    ));
+    // Bottom-left: scrollable event log (mouse wheel or scrollbar to read back through seasons).
+    commands
+        .spawn((
+            panel_node(Node {
+                position_type: PositionType::Absolute,
+                bottom: px(10),
+                left: px(10),
+                width: px(480),
+                height: px(LOG_MAX_H),
+                flex_direction: FlexDirection::Row,
+                column_gap: px(6),
+                padding: UiRect::all(px(10)),
+                ..default()
+            }),
+            Hud,
+        ))
+        .with_children(|row| {
+            let area = row
+                .spawn(scroll_area(Node { flex_grow: 1.0, min_height: px(0), ..default() }, false))
+                .with_children(|a| {
+                    a.spawn((Text::new(""), font(TYPE_BODY), TextColor(TEXT), LogText));
+                })
+                .id();
+            row.spawn(scroll_bar(area));
+        });
 
     // Right, under the bar: what the map colours mean (only while a map view is on), and under
     // it the weather chip (only while an event runs or is forecast). A hidden one takes no room,
@@ -646,18 +663,7 @@ fn update_texts(
         }
     }
     if let Ok(mut t) = texts.p3().single_mut() {
-        // The latest entries, as many whole ones as fit the log's height (at least one).
-        let mut lines: Vec<String> = Vec::new();
-        let mut used = 0;
-        for e in w.events.iter().rev().take(5) {
-            let s = format!("Day {}: {}", e.day, e.text);
-            let n = wrapped_lines(&s, LOG_CHARS);
-            if !lines.is_empty() && used + n > LOG_LINES {
-                break;
-            }
-            used += n;
-            lines.push(s);
-        }
+        let lines: Vec<String> = w.events.iter().rev().take(60).map(|e| format!("Day {}: {}", e.day, e.text)).collect();
         t.0 = lines.join("\n");
     }
     let below = *layer == super::Layer::Below;

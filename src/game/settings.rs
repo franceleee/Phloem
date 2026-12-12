@@ -2,9 +2,11 @@
 //! buttons on the seed screen and in the top bar. A choice that would delete earlier points
 //! says how many first and waits for Apply.
 
-use super::saves::{all_saves, prune, History, SaveDir};
+use super::saves::{self, all_saves, prune, CurrentGame, History, SaveDir};
 use super::widgets::*;
+use super::{Clock, Phase, Sim, Toast};
 use bevy::prelude::*;
+use bevy::window::{MonitorSelection, WindowMode};
 
 pub struct SettingsPlugin;
 
@@ -31,13 +33,42 @@ fn apply(dir: &SaveDir, mode: History, dry_run: bool) -> usize {
     all_saves(d).iter().map(|s| prune(s, mode, dry_run)).sum()
 }
 
-fn settings_input(keys: Res<ButtonInput<KeyCode>>, mut pressed: MessageReader<Pressed>, mut ui: ResMut<SettingsUi>, mut history: ResMut<History>, dir: Res<SaveDir>) {
+#[allow(clippy::too_many_arguments)]
+fn settings_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut pressed: MessageReader<Pressed>,
+    mut ui: ResMut<SettingsUi>,
+    mut history: ResMut<History>,
+    dir: Res<SaveDir>,
+    phase: Res<Phase>,
+    sim: Res<Sim>,
+    clock: Res<Clock>,
+    mut current: ResMut<CurrentGame>,
+    mut toast: ResMut<Toast>,
+    mut windows: Query<&mut Window>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let mut toggle_fs = keys.just_pressed(KeyCode::F11);
     for Pressed(a) in pressed.read() {
         match *a {
             Action::Settings => {
                 ui.open = !ui.open;
                 ui.pending = None;
                 ui.dirty = true;
+            }
+            Action::ToggleFullscreen => {
+                toggle_fs = true;
+            }
+            Action::NewSeed => {
+                ui.open = false;
+                ui.pending = None;
+                ui.dirty = true;
+            }
+            Action::QuitGame => {
+                if *phase == Phase::Playing {
+                    saves::save_now(&dir, &mut current, &sim.0, &clock, &mut toast);
+                }
+                exit.write(AppExit::Success);
             }
             Action::HistoryOption(i) => {
                 let mode = History::ALL[i];
@@ -64,6 +95,17 @@ fn settings_input(keys: Res<ButtonInput<KeyCode>>, mut pressed: MessageReader<Pr
             _ => {}
         }
     }
+    if toggle_fs {
+        if let Ok(mut w) = windows.single_mut() {
+            w.mode = match w.mode {
+                WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+                _ => WindowMode::Windowed,
+            };
+        }
+        if ui.open {
+            ui.dirty = true;
+        }
+    }
     if ui.open && keys.just_pressed(KeyCode::Escape) {
         ui.open = false;
         ui.pending = None;
@@ -71,7 +113,7 @@ fn settings_input(keys: Res<ButtonInput<KeyCode>>, mut pressed: MessageReader<Pr
     }
 }
 
-fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history: Res<History>, old: Query<Entity, With<SettingsPanel>>) {
+fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history: Res<History>, phase: Res<Phase>, windows: Query<&Window>, old: Query<Entity, With<SettingsPanel>>) {
     if !ui.dirty {
         return;
     }
@@ -82,6 +124,7 @@ fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history:
     if !ui.open {
         return;
     }
+    let is_fs = windows.single().is_ok_and(|w| !matches!(w.mode, WindowMode::Windowed));
     let shown = ui.pending.map(|p| p.0).unwrap_or(*history);
     commands
         .spawn((
@@ -119,6 +162,17 @@ fn settings_rebuild(mut commands: Commands, mut ui: ResMut<SettingsUi>, history:
                     row.spawn(button("Cancel", Action::CancelHistory, "Cancel\nKeeps the current setting and every point."));
                 });
             }
+            p.spawn((Text::new("Display"), font(TYPE_BODY), TextColor(MUTED)));
+            p.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
+                row.spawn(gbutton(if is_fs { "Windowed" } else { "Fullscreen" }, Action::ToggleFullscreen));
+            });
+            p.spawn((Text::new("Game"), font(TYPE_BODY), TextColor(MUTED)));
+            p.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
+                if *phase == Phase::Playing {
+                    row.spawn(gbutton("New seed", Action::NewSeed));
+                }
+                row.spawn(gbutton("Quit", Action::QuitGame));
+            });
         });
 }
 

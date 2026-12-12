@@ -116,6 +116,18 @@ pub enum Action {
     CloseSpeciesCard,
     /// Propagation as a fork: take over this living plant of your lineage (by rival id).
     PlayOffspring(u32),
+    /// Return to the seed choice screen from a running game (saving first).
+    NewSeed,
+    /// Save the current game and exit cleanly.
+    QuitGame,
+    /// Delete a saved game from the Load list (asks twice).
+    DeleteGame(usize),
+    /// Load a named manual save directly from the top of the Load list.
+    LoadTopManual(usize),
+    /// Delete a named manual save from the top of the Load list (asks twice).
+    DeleteTopManual(usize),
+    /// Toggle borderless fullscreen / windowed mode (also F11).
+    ToggleFullscreen,
 }
 
 impl Action {
@@ -134,6 +146,9 @@ impl Action {
             Action::EmergencyShed => "emergency_shed",
             Action::CloseSpeciesCard => "species_card",
             Action::PlayOffspring(_) => "play_offspring",
+            Action::NewSeed => "new_seed",
+            Action::QuitGame => "quit_game",
+            Action::ToggleFullscreen => "fullscreen",
             Action::Map(MapMode::Normal) => "map_normal",
             Action::Map(MapMode::Light) => "map_light",
             Action::Map(MapMode::Moisture) => "map_water",
@@ -143,9 +158,9 @@ impl Action {
             Action::Reroll => "reroll",
             Action::Plant => "plant",
             Action::Save => "save",
-            Action::SaveAs | Action::ConfirmSaveAs | Action::CancelSaveAs | Action::LoadManual(_) | Action::DeleteManual(_) => "save_as",
+            Action::SaveAs | Action::ConfirmSaveAs | Action::CancelSaveAs | Action::LoadManual(_) | Action::DeleteManual(_) | Action::LoadTopManual(_) | Action::DeleteTopManual(_) => "save_as",
             Action::Continue => "continue",
-            Action::Load | Action::LoadGame(_) | Action::Back => "load",
+            Action::Load | Action::LoadGame(_) | Action::DeleteGame(_) | Action::Back => "load",
             Action::Guide | Action::GuideTopic(_) | Action::GuideEntry(_) => "guide",
             Action::Settings => "settings",
             Action::KeepSeed(_) => "keep_seed",

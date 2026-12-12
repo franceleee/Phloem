@@ -176,6 +176,7 @@ mod tests {
             Action::RestPlan, Action::Site(0), Action::Site(1), Action::Site(2), Action::Neighbours,
             Action::Start(0), Action::Start(1), Action::Start(2), Action::Start(3),
             Action::AntPact, Action::Nodules, Action::EmergencyShed, Action::PlayOffspring(0),
+            Action::NewSeed, Action::QuitGame, Action::ToggleFullscreen,
         ];
         for a in all {
             assert!(entry(a.guide_key()).is_some(), "{a:?} has no Guide entry");

@@ -36,6 +36,8 @@ struct SaveOut<'a> {
     format: u32,
     game_version: &'static str,
     name: &'a str,
+    biome: &'a str,
+    species: &'a str,
     year: u32,
     season: &'static str,
     created: u64,
@@ -57,6 +59,10 @@ struct SaveIn {
 #[derive(serde::Deserialize, Clone, Debug)]
 pub struct SaveHead {
     pub name: String,
+    #[serde(default)]
+    pub biome: String,
+    #[serde(default)]
+    pub species: String,
     pub year: u32,
     pub season: String,
     pub saved_at: u64,
@@ -101,6 +107,34 @@ pub fn file_name(name: &str, created: u64) -> String {
     format!("{clean} {y:04}-{m:02}-{d:02} {h:02}-{mi:02}.save")
 }
 
+/// Short readable timestamp like "12-12 13:49" so identically named saves stay distinguishable.
+pub fn stamp(secs: u64) -> String {
+    let (_, m, d, h, mi) = civil(secs);
+    format!("{m:02}-{d:02} {h:02}:{mi:02}")
+}
+
+/// Every named manual save (`Save as`) across all games in `dir`, newest first.
+pub fn all_manual_saves(dir: &Path) -> Vec<(u64, String, PathBuf)> {
+    let mut out = Vec::new();
+    for g in list(dir) {
+        if let Listed::Game(h) = g {
+            out.extend(manual_saves(&h.path));
+        }
+    }
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out
+}
+
+/// Delete a saved game file and its history/manual-saves folder (if any).
+pub fn delete_game(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path).map_err(|e| format!("Could not delete save: {e}"))?;
+    let folder = path.with_extension("");
+    if folder.is_dir() {
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+    Ok(())
+}
+
 /// "just now", "5 minutes ago", "3 days ago".
 pub fn ago(then: u64) -> String {
     let s = now().saturating_sub(then);
@@ -122,6 +156,8 @@ pub fn write_save(path: &Path, world: &World, day_frac: f32, created: u64) -> Re
         format: FORMAT,
         game_version: env!("CARGO_PKG_VERSION"),
         name: &world.player_name,
+        biome: world.biome().name(),
+        species: world.player.kind().common,
         year: world.climate.year(),
         season: world.climate.season().name(),
         created,
