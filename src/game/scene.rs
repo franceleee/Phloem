@@ -288,6 +288,7 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                     Decor(Vec3::new(cx, 0.0, cz)),
                     Mesh3d(a.log_mesh.clone()),
                     MeshMaterial3d(a.log_mat.clone()), // furrowed bark over the log's vertex colours
+                    super::props::Edged,
                     Transform::from_xyz(cx, w.soil.height[i] + r * 0.8, cz)
                         .with_scale(Vec3::new(len, r, r))
                         .with_rotation(Quat::from_rotation_y(lrng.random_range(0.0..std::f32::consts::PI))),
@@ -374,6 +375,7 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                 Decor(Vec3::new(cx, 0.0, cz) + jitter),
                 Mesh3d(rock_mesh.clone()),
                 MeshMaterial3d(rock_mat.clone()),
+                super::props::Edged,
                 Transform::from_translation(Vec3::new(cx, w.soil.height[i] + s * 0.25, cz) + jitter)
                     .with_scale(Vec3::new(s * rng.random_range(0.9..1.5), s * 0.6, s))
                     .with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))),

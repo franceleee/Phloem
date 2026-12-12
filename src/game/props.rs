@@ -19,7 +19,7 @@ pub struct PropsPlugin;
 impl Plugin for PropsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup_props)
-            .add_systems(Update, (place_props.after(super::scene::regen_scene), showcase.after(place_props), show_props.after(showcase)));
+            .add_systems(Update, (place_props.after(super::scene::regen_scene), showcase.after(place_props), show_props.after(showcase), paper_edges.after(show_props)));
     }
 }
 
@@ -38,6 +38,8 @@ const PITCHER_FORMS: usize = 4;
 #[derive(Resource)]
 struct PropAssets {
     mat: Handle<StandardMaterial>,
+    /// The cream die-cut edge round stone and wood props in the paper look.
+    edge_mat: Handle<StandardMaterial>,
     stone_mat: Handle<StandardMaterial>,
     bark_mat: Handle<StandardMaterial>,
     stump: Handle<Mesh>,
@@ -66,6 +68,8 @@ fn setup_props(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
     let stone_tex = super::textures::load(&mut images, "lichen", super::textures::LICHEN);
     let bark_tex = super::textures::load(&mut images, "bark", super::textures::BARK);
     let a = PropAssets {
+        // Drawn inside out (front faces culled), a little larger than the prop: only its rim shows.
+        edge_mat: materials.add(StandardMaterial { base_color: pal::PAPER_EDGE, unlit: true, cull_mode: Some(bevy::render::render_resource::Face::Front), ..default() }),
         // Leaves on props wear the veined leaf from the atlas; stone/earth props wear lichen grain
         // and woody props wear furrowed bark so they blend with the paper trees.
         mat: materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: super::textures::load(&mut images, "leaves", super::textures::LEAVES), perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }),
@@ -1041,6 +1045,57 @@ fn show_props(
         };
         if t.scale != s {
             t.scale = s;
+        }
+    }
+}
+
+/// Marks the die-cut edge drawn round a stone or wood prop.
+#[derive(Component)]
+struct PaperEdge;
+
+/// A stone or wood piece of the ground (a scene rock or log) that wears a paper edge too.
+#[derive(Component)]
+pub struct Edged;
+
+/// The edge's width (m), the same at any prop size.
+const EDGE_WIDTH: f32 = 0.03;
+
+/// In the paper look, stone and wood props (boulders, pebbles, termite mounds, stumps, fallen
+/// branches, root ridges) get a cream die-cut edge like the paper cards, so they sit with them.
+fn paper_edges(
+    mut commands: Commands,
+    gaea: Res<GaeaView>,
+    paper: Res<super::paper::PaperLook>,
+    assets: Option<Res<PropAssets>>,
+    added: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, Option<&Prop>, &Transform, Has<Edged>), Or<(Added<Prop>, Added<Edged>)>>,
+    mut edges: Query<&mut Visibility, With<PaperEdge>>,
+    mut last: Local<Option<bool>>,
+) {
+    let Some(a) = assets else { return };
+    let on = paper.0 && gaea.rainforest;
+    for (e, mesh, mat, p, tf, edged) in &added {
+        if !edged && mat.0.id() != a.stone_mat.id() && mat.0.id() != a.bark_mat.id() {
+            continue;
+        }
+        let scale = p.map_or(tf.scale, |p| p.scale);
+        let size = scale.x.min(scale.z).max(0.05);
+        let grow = 1.0 + EDGE_WIDTH / size;
+        commands.entity(e).with_children(|c| {
+            c.spawn((
+                Mesh3d(mesh.0.clone()),
+                MeshMaterial3d(a.edge_mat.clone()),
+                Transform::from_scale(Vec3::new(grow, 1.0 + EDGE_WIDTH * 0.5 / scale.y.max(0.05), grow)),
+                if on { Visibility::Inherited } else { Visibility::Hidden },
+                PaperEdge,
+                bevy::light::NotShadowCaster,
+                bevy::light::NotShadowReceiver,
+            ));
+        });
+    }
+    if *last != Some(on) {
+        *last = Some(on);
+        for mut v in &mut edges {
+            *v = if on { Visibility::Inherited } else { Visibility::Hidden };
         }
     }
 }

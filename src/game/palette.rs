@@ -207,6 +207,8 @@ pub const BARK_LICHEN: Color = Color::srgb(0.52, 0.54, 0.46);
 pub const LEAF_STARVED: Color = Color::srgb(0.70, 0.76, 0.46);
 
 // Interface signals (HUD numbers and edges)
+/// The cream die-cut edge of paper props (stones, mounds, wood), like the cards' edges.
+pub const PAPER_EDGE: Color = Color::srgb(0.95, 0.92, 0.84);
 /// Sunlight falling through a gap in the canopy (beam and floor pool).
 pub const GAP_SUN: Color = Color::srgb(1.0, 0.88, 0.58);
 /// A number in the plant's favour.
