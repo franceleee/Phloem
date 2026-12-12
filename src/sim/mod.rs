@@ -17,6 +17,7 @@ pub mod flora;
 pub mod fungus;
 pub mod light;
 pub mod moniker;
+pub mod offspring;
 pub mod physiology;
 pub mod plant;
 pub mod preview;

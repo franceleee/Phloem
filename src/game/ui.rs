@@ -832,6 +832,16 @@ fn tooltip(
                 r.leaf_area,
                 d
             );
+            if let Some(l) = &r.lineage {
+                let from = match (l.runner, l.mother) {
+                    (true, 0) => "rooted from a runner of your plant".to_string(),
+                    (true, _) => "rooted from a runner of a plant of your line".to_string(),
+                    (false, 0) => "grown from your plant's seed".to_string(),
+                    (false, _) => "grown from the seed of a plant of your line".to_string(),
+                };
+                let age = w.climate.day.saturating_sub(l.born);
+                s = format!("Your line, generation {}: {from}, {age} days ago\n{s}", l.generation);
+            }
             if let Some(&(_, shade)) = w.shade_rivals.iter().find(|(id, _)| *id == r.id) {
                 s.push_str(&format!("\nShading you: about {} of your light", pct(shade)));
             }

@@ -84,8 +84,10 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
   - [x] Phase 2: shader-driven travelling breeze sway and cursor-hover rustle
   - [x] Phase 3: shape-guided block cutting and stop-motion modular growth on invisible branch anchors
   - [x] Phase 4: botanical species database (literature max heights/habits per species) and clickable field-guide info cards on neighbours
-- [ ] DNA as values that each have a payoff and a cost, acclimation in one life and inheritance across a lineage (draft: DNA_DESIGN.md, for Franz to mark up)
-- [ ] Seeds become your offspring in the plot (lineage), and runners; how seeds travel comes from the species (animals, drop, wind, exploding pods, water)
+- [x] DNA as values that each have a payoff and a cost, acclimation in one life and inheritance across a lineage (DNA_DESIGN.md steps 1 to 4, 0.0.27): gene table read by name, Foraging reach and Reserve margin, acclimation of three values, species table with ways of living
+- [x] Seeds become your offspring in the plot (lineage), and runners; how seeds travel comes from the species (animals, drop, wind, exploding pods, water) (0.0.27, watch only)
+- [ ] DNA step 5: the remaining values one at a time, each with its two tests (flowering eagerness, hardening speed, ready defence, toxin strength, fungus terms)
+- [ ] Play on as one of your seedlings (a player choice, later)
 - [ ] Later dilemmas: ant pact, seedling start split, emergency leaf drop
 
 ## 0.0.19: Early game

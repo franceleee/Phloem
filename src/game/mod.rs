@@ -393,7 +393,7 @@ fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
     let mut w = World::new_in(seed, biome);
     w.autopilot = autopilot;
     let start = std::time::Instant::now();
-    println!("seed {seed}, biome {}, player dna {}, autopilot {}", biome.name(), w.player.dna.code, if autopilot { "on" } else { "off" });
+    println!("seed {seed}, biome {}, player dna {} ({}), autopilot {}", biome.name(), w.player.dna.code, w.player.kind().binomial, if autopilot { "on" } else { "off" });
     let mut died_on = None;
     for d in 1..=days {
         w.step_day();
@@ -423,6 +423,11 @@ fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
             let shrubs = w.rivals.iter().filter(|r| r.alive && r.form == crate::sim::rival::Form::Shrub).count();
             let tallest = w.rivals.iter().filter(|r| r.alive).map(|r| r.height).fold(0.0, f32::max);
             println!("          rivals: trees {trees}, shrubs {shrubs}, herbs {}, tallest {tallest:.1} m", w.alive_rivals() - trees - shrubs);
+            let (seeded, runners, tall, top) = w.lineage_alive();
+            let b = &w.lineage;
+            if b.shed + b.runners > 0 {
+                println!("          lineage ({}): growing {seeded} from seed, {runners} from runners, tallest {tall:.1} m, generation {top}; in soil {}, shed {}, sprouted {}, lost {}, died {}", w.player.kind().binomial, w.seed_bank.len(), b.shed, b.sprouted, b.lost, b.died);
+            }
         }
     }
     let ms = start.elapsed().as_secs_f64() * 1000.0 / days.max(1) as f64;

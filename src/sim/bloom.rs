@@ -10,6 +10,7 @@ use super::species::Pollination;
 use super::physiology::LEAF_N_PER_M2;
 use super::plant::Plant;
 use super::world::World;
+use bevy::math::Vec3;
 use rand::Rng;
 
 /// Flower buds form between these days of a growing season (days since the last rest ended).
@@ -155,6 +156,8 @@ struct Day {
     /// Of those, dropped for want of nitrogen.
     dropped_n: u32,
     done: bool,
+    /// Ripe fruit that fell today: where, and its seeds.
+    fallen: Vec<(Vec3, u32)>,
 }
 
 /// Once its flower or fruit is gone, the shoot grows on from its tip again.
@@ -179,6 +182,7 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
     let n_floor = p.n_floor();
     let spf = p.seeds_per_fruit();
     let pollination = p.kind().pollination;
+    let dry_only = p.kind().travel.row().dry_only;
     let mut keep = Vec::with_capacity(p.flowers.len());
     let flowers = std::mem::take(&mut p.flowers);
     for mut f in flowers {
@@ -252,9 +256,12 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
             }
             Stage::Ripe => {
                 f.days += 1.0;
-                if f.days >= RIPE_DAYS {
-                    // The fruit falls; its flesh feeds the soil.
+                // Pods that burst and seeds that fly wait for a dry day (a few weeks at most).
+                let hold = dry_only && rain > 1.0 && f.days < RIPE_DAYS + 20.0;
+                if f.days >= RIPE_DAYS && !hold {
+                    // The fruit falls (or bursts); its seeds travel, its flesh feeds the soil.
                     p.litter += FRUIT_COST * 0.5;
+                    day.fallen.push((p.phytomers[f.node].top(), spf));
                     regrow(p, f.node);
                     continue;
                 }
@@ -290,6 +297,7 @@ impl World {
             p.growing_days += 1;
         }
         let mut notes: Vec<String> = Vec::new();
+        let mut spore_spare = 0.0;
 
         // Time to decide this season's flowers (its species' flowering season).
         let window = p.kind().season.window();
@@ -307,6 +315,7 @@ impl World {
                     p.bloom.spore_note = true;
                     notes.push(format!("{name} is old enough to reproduce. Like every {}, it makes no flowers: it spreads by spores on the wind and by runners.", p.kind().common));
                 }
+                spore_spare = (p.root_sugar - p.store_floor()) * p.flowering;
             } else if p.flowering < 0.01 {
                 notes.push(format!("{name} is old enough to flower, but Flowers is at 0%: it keeps growing instead this year."));
             } else if spare < per * 2.0 {
@@ -340,8 +349,12 @@ impl World {
             }
         }
 
+        if spore_spare > 1.0 {
+            self.shed_spores(spore_spare);
+        }
         // What is on the plant.
         let d = develop(&mut self.player, rain, temp, &mut self.rng);
+        self.shed_player_seeds(&d.fallen);
         let p = &mut self.player;
         p.bloom.set += d.set;
         p.bloom.dropped += d.dropped;
@@ -359,7 +372,7 @@ impl World {
         if d.seeds > 0 && p.bloom.first_seed.is_none() {
             p.bloom.first_seed = Some(today);
             let s = d.seeds;
-            notes.push(format!("Your first seeds are ripe: {s} seed{} fall around your stem. {name} has made the next generation.", if s == 1 { "" } else { "s" }));
+            notes.push(format!("Your first seeds are ripe: {s} seed{}. {name} has made the next generation; when the fruit falls, the seeds travel the way its species' seeds do.", if s == 1 { "" } else { "s" }));
         } else if d.done {
             let b = &p.bloom;
             let short = |b: &Bloom| if b.dropped_n == b.dropped { "nitrogen" } else if b.dropped_n == 0 { "sugar" } else { "sugar or nitrogen" };

@@ -1,6 +1,6 @@
 # Phloem: DNA design
 
-Status: design (2026-12-11, [Claude]); Franz's answers are in section 11. Nothing here is built yet. Offspring (seeds and runners) will be built on top of it.
+Status: steps 1 to 4 of section 10 built in 0.0.27 (2026-12-12, [Claude]); step 5 (the remaining values) is next. Franz's answers are in section 11. Notes from building are in section 12.
 
 ## 1. The idea in one paragraph
 
@@ -136,3 +136,11 @@ Hidden (Franz): no bars, no numbers. As in the real world, the player comes to f
 3. **Acclimation shows over years,** not within a season.
 4. **Hidden:** no bars or numbers; the player feels the values over time from how the plant behaves (section 9).
 5. Open: **VISION.md section 11** still says your plant has no species name, which contradicts species-bound play (decided 2026-12-10).
+
+## 12. Notes from building (0.0.27)
+
+- **Pollen from beyond the plot.** Section 7 says a plant with no partner sets no seed unless it takes its own pollen. On a small plot your plant usually has no partner of its species, so the father is the nearest grown plant of your line within about 15 m, else a wild plant of the species from beyond the plot (its typical values, give or take). Own-pollen species are their own father.
+- **Your plant's species.** It is the species its DNA is closest to when it sprouts (Franz, 2026-12-11), saved with the plant. Older saves have none: they keep the full ranges and use the closest species for their ways of living.
+- **The player's plant is still the procedural placeholder**, so a plant closest to the moriche palm or the Boston fern is drawn branching. A fern makes no flowers: it sheds spores (weak seeds) and makes runners.
+- **Offspring are neighbours** simulated in summary, marked as your line; they do not acclimate. The carried acclimation (a quarter from the mother, all of it for a runner) is ready in `Acclim::carried` for when you can play on as one of them.
+- **Foraging reach's cost** shows as upkeep of wide, thin roots and spending further into the stores; extra root mass was tried first but made the stores larger (more roots, a bigger sink), so it was dropped.

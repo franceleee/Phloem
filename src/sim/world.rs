@@ -144,6 +144,12 @@ pub struct World {
     /// The fungal network that meets the player's roots in the first year, and the trade with it.
     #[serde(default)]
     pub fungus: super::fungus::Fungus,
+    /// Seeds and spores of your line lying in the soil.
+    #[serde(default)]
+    pub seed_bank: Vec<super::offspring::SoilSeed>,
+    /// Your lineage so far.
+    #[serde(default)]
+    pub lineage: super::offspring::LineageBook,
 }
 
 /// How hard one neighbour has pressed on your plant lately: running averages of the shade it
@@ -305,6 +311,8 @@ impl World {
             season_stats: SeasonStats::default(),
             pressure: Vec::new(),
             fungus: Default::default(),
+            seed_bank: Vec::new(),
+            lineage: Default::default(),
         };
         w.populate();
         w.player.season_rest = biome.params().climate.rest;
@@ -590,6 +598,8 @@ impl World {
         self.fungus_step(rest);
         self.bloom_step(rest, c.rain, c.temp);
         self.acclim_step(rest, c.temp, steered_out, found);
+        self.seed_bank_step(rest, c.temp);
+        self.runner_step(rest);
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }
@@ -615,7 +625,14 @@ impl World {
             r.last_update = day;
             let (x, z, lit, dead) = (r.x, r.z, r.litter, !r.alive);
             self.return_litter(x, z, lit);
-            if dead {
+            if dead && self.rivals[i].lineage.is_some() {
+                self.lineage.died += 1;
+                let r = &self.rivals[i];
+                if r.height > 1.0 {
+                    let msg = format!("A plant of your line has died ({:.1} m tall, {:.0} m away).", r.height, ((x - p.x).powi(2) + (z - p.z).powi(2)).sqrt());
+                    self.log(msg);
+                }
+            } else if dead {
                 let name = &self.species[self.rivals[i].species as usize].name;
                 let form = self.rivals[i].form_name();
                 let d = ((x - p.x).powi(2) + (z - p.z).powi(2)).sqrt();
@@ -1070,15 +1087,27 @@ impl World {
         }
         let year = self.climate.year();
         let mut babies = Vec::new();
+        let mut line = Vec::new();
         for r in self.rivals.iter_mut() {
             if !r.alive || r.seeded_year == year || r.age < 200.0 || r.health < 0.7 || r.reserve < 0.5 {
                 continue;
             }
             r.seeded_year = year;
             let n = (r.traits.fecundity * (1.0 + r.leaf_area * 0.5)).min(4.0) as usize + 1;
+            if let Some(l) = &r.lineage {
+                // Your line seeds once grown (a seedling makes no seed), and its seeds travel its species' way and lie in the soil like yours.
+                if r.age > 730.0 && r.height >= r.form.params().establish_height * 0.3 {
+                    line.push((l.species as usize, r.dna.clone(), r.id, l.generation, Vec3::new(r.x, r.height, r.z), r.crown_r, n as u32 * 3));
+                }
+                continue;
+            }
             for _ in 0..n {
                 babies.push((r.x, r.z, r.species, r.dna.clone(), r.crown_r));
             }
+        }
+        for (k, dna, id, generation, at, crown, n) in line {
+            let spores = super::species::SPECIES[k].pollination == super::species::Pollination::Spores;
+            self.shed_seeds(k, &dna, id, generation, at, crown, n, spores);
         }
         let h = self.half_extent() - 0.2;
         let mut made = 0;

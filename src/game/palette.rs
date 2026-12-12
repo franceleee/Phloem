@@ -191,6 +191,8 @@ pub const ROOT_TARGET: Color = Color::srgb(0.96, 0.80, 0.46);
 /// Your plant: the halo on the ground under it and the dark ink outline round its leaves.
 pub const PLAYER_HALO: Color = Color::srgb(0.88, 1.0, 0.62);
 pub const PLAYER_RIM: Color = Color::srgb(0.10, 0.17, 0.08);
+/// The plants of your line: a fainter, warmer halo under each.
+pub const LINEAGE_HALO: Color = Color::srgb(0.98, 0.90, 0.58);
 /// Inner view: a shoot with aphids, marked so it is found at once.
 pub const APHID_MARK: Color = Color::srgb(0.98, 0.36, 0.22);
 /// Young neighbours: the marker over a new shoot.

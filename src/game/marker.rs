@@ -1,6 +1,7 @@
 //! Where is my plant? A soft glowing halo on the ground under it, as wide as its leaves spread,
 //! and its name above it. The halo stays at every zoom (never smaller than a few pixels' worth);
-//! the name fades out once you are zoomed in close.
+//! the name fades out once you are zoomed in close. The plants of your line (its offspring) wear
+//! a smaller, fainter halo each.
 
 use super::camera::CameraRig;
 use super::palette as pal;
@@ -14,7 +15,7 @@ pub struct MarkerPlugin;
 
 impl Plugin for MarkerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn).add_systems(Update, place);
+        app.add_systems(Startup, spawn).add_systems(Update, (place, place_kin));
     }
 }
 
@@ -25,6 +26,13 @@ struct Label;
 
 #[derive(Resource)]
 struct HaloMat(Handle<StandardMaterial>);
+
+/// A small halo under one plant of your line (offspring from seed or runners).
+#[derive(Component)]
+struct KinHalo(usize);
+
+/// Halos for the plants of your line, nearest first.
+const KIN_MAX: usize = 48;
 
 /// The halo is never narrower than this share of the view's height, so it shows when zoomed out.
 const HALO_MIN_VIEW: f32 = 0.035;
@@ -68,7 +76,7 @@ fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let tex = images.add(halo_image());
     let mat = materials.add(StandardMaterial {
         base_color: pal::PLAYER_HALO,
-        base_color_texture: Some(tex),
+        base_color_texture: Some(tex.clone()),
         alpha_mode: AlphaMode::Blend,
         unlit: true,
         depth_bias: 60.0,
@@ -78,6 +86,20 @@ fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     });
     commands.spawn((Mesh3d(meshes.add(ground_quad())), MeshMaterial3d(mat.clone()), Transform::default(), Visibility::Hidden, Halo, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
     commands.insert_resource(HaloMat(mat));
+    let kin = materials.add(StandardMaterial {
+        base_color: pal::LINEAGE_HALO.with_alpha(0.55),
+        base_color_texture: Some(tex),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        depth_bias: 50.0,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    let quad = meshes.add(ground_quad());
+    for k in 0..KIN_MAX {
+        commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(kin.clone()), Transform::default(), Visibility::Hidden, KinHalo(k), bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
+    }
     commands.spawn((
         Node { position_type: PositionType::Absolute, ..default() },
         Text::new(""),
@@ -160,6 +182,33 @@ fn place(
                 *v = Visibility::Inherited;
             }
             _ => *v = Visibility::Hidden,
+        }
+    }
+}
+
+/// The plants of your line wear a small, fainter halo, so you can find them among the neighbours.
+fn place_kin(sim: Res<Sim>, phase: Res<Phase>, cams: Query<&CameraRig>, mut halos: Query<(&KinHalo, &mut Transform, &mut Visibility)>) {
+    let w = &sim.0;
+    let view = cams.single().map_or(1.0, |r| r.view_height);
+    let p = w.player.origin;
+    let mut kin: Vec<&crate::sim::rival::Rival> = if *phase == Phase::Playing { w.rivals.iter().filter(|r| r.alive && r.lineage.is_some()).collect() } else { Vec::new() };
+    kin.sort_by(|a, b| (a.x - p.x).hypot(a.z - p.z).total_cmp(&(b.x - p.x).hypot(b.z - p.z)));
+    for (k, mut tf, mut v) in &mut halos {
+        match kin.get(k.0) {
+            Some(r) => {
+                let ground = super::scene::floor_at(w, r.x, r.z);
+                let size = (r.crown_r * 0.9).max(0.12).max(view * HALO_MIN_VIEW * 0.5);
+                tf.translation = Vec3::new(r.x, ground + 0.011, r.z);
+                tf.scale = Vec3::new(size, 1.0, size);
+                if *v == Visibility::Hidden {
+                    *v = Visibility::Inherited;
+                }
+            }
+            None => {
+                if *v != Visibility::Hidden {
+                    *v = Visibility::Hidden;
+                }
+            }
         }
     }
 }

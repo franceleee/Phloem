@@ -92,6 +92,9 @@ pub struct Rival {
     pub litter: f32,
     /// Set when the rival produced seed this year.
     pub seeded_year: u32,
+    /// Its place in your lineage, when it is one of your plant's offspring (or theirs).
+    #[serde(default)]
+    pub lineage: Option<super::offspring::Lineage>,
 }
 
 impl Rival {
@@ -129,6 +132,7 @@ impl Rival {
             n_demand: 0.0,
             litter: 0.0,
             seeded_year: 0,
+            lineage: None,
         };
         if age_years > 0.0 {
             // An established plant: size from a simple allometry of its age and form.

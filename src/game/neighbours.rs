@@ -93,6 +93,29 @@ fn lines(w: &World) -> Vec<Line> {
         }
     }
     out.extend(fungus_lines(w));
+    out.extend(lineage_lines(w));
+    out
+}
+
+/// The lineage section: the plants of your line growing now and the seeds in the soil.
+fn lineage_lines(w: &World) -> Vec<Line> {
+    let tip = super::guide_text::tip("offspring");
+    let mut out = vec![Line { text: "Your lineage".to_string(), head: true, tip: String::new() }];
+    let b = &w.lineage;
+    let (seeded, runners, tallest, top) = w.lineage_alive();
+    let in_soil = w.seed_bank.len();
+    if b.shed == 0 && b.runners == 0 && in_soil == 0 && seeded + runners == 0 {
+        out.push(Line { text: "No seeds or runners yet: your plant reproduces once it is old and strong enough.".to_string(), head: false, tip });
+        return out;
+    }
+    let growing = if seeded + runners == 0 {
+        "None of your line is growing now.".to_string()
+    } else {
+        let from_runners = if runners > 0 { format!(", {runners} from runners") } else { String::new() };
+        format!("Growing: {seeded} from seed{from_runners}\ntallest {tallest:.1} m, up to generation {top}")
+    };
+    out.push(Line { text: growing, head: false, tip: tip.clone() });
+    out.push(Line { text: format!("In the soil: {in_soil} seeds\nshed {}, sprouted {}, lost {}, died {}", b.shed, b.sprouted, b.lost, b.died), head: false, tip });
     out
 }
 
