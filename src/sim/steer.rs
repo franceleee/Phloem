@@ -14,6 +14,8 @@ pub const STEER_REACH_BASE: f32 = 0.3;
 pub const STEER_REACH_PER_RADIUS: f32 = 2.5;
 /// How fast the far end of the roots grows toward the target, m a day.
 pub const STEER_RATE: f32 = 0.02;
+/// Foraging reach (-0.5..0.5): how much further and faster the roots push out.
+pub const STEER_REACH_K: f32 = 0.6;
 /// Sugar for growing the roots out, g C per metre per gram of root.
 pub const STEER_COST: f32 = 0.2;
 /// Upkeep of roots stretched out from the stem, g C a day per gram of root per metre of reach
@@ -32,7 +34,7 @@ const NOTE_AT_REACH: u8 = 4;
 impl Plant {
     /// The furthest the far end of the roots can be from the stem today, m.
     pub fn max_root_shift(&self) -> f32 {
-        STEER_REACH_BASE + STEER_REACH_PER_RADIUS * self.root_radius()
+        (STEER_REACH_BASE + STEER_REACH_PER_RADIUS * self.root_radius()) * (1.0 + STEER_REACH_K * self.reach_k())
     }
 
     /// The far end of the roots (x, z): the stem, or where the roots have grown out to.
@@ -136,7 +138,7 @@ pub fn steer_roots(p: &mut Plant, soil: &super::soil::Soil, growing: bool) -> St
         }
         return SteerNews::None;
     }
-    let step = gap.min(STEER_RATE);
+    let step = gap.min(STEER_RATE * (1.0 + STEER_REACH_K * p.reach_k()));
     let next = [cur[0] + dx / gap * step, cur[1] + dz / gap * step];
     // Growing toward a target (outward or sideways) is growth; drawing back with no target is free.
     let out = p.root_target.is_some() && next[0].hypot(next[1]) > 1e-4;

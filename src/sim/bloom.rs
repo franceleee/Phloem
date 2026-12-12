@@ -172,8 +172,8 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
     let phytomers = &p.phytomers;
     p.flowers.retain(|f| phytomers.get(f.node).is_some_and(|ph| !ph.dead));
     let had = !p.flowers.is_empty();
-    // Fruit never draws the stores below what the coming rest needs.
-    let rest_floor = p.rest_need();
+    // Fruit never draws the stores below what the coming rest needs (and the plant's margin).
+    let rest_floor = p.store_floor();
     // Nor the nitrogen below what the leaves need.
     let n_floor = p.n_floor();
     let spf = p.seeds_per_fruit();
@@ -291,7 +291,7 @@ impl World {
         // Not while last season's fruit still hangs.
         if in_window && p.bloom.decided != p.bloom.season && p.flowers.is_empty() && p.can_flower() {
             p.bloom.decided = p.bloom.season;
-            let spare = p.root_sugar - p.rest_need();
+            let spare = p.root_sugar - p.store_floor();
             let per = FLOWER_COST + FRUIT_COST;
             let spare_n = p.n_pool - p.n_floor();
             let per_n = FLOWER_N + FRUIT_N;

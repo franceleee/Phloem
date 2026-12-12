@@ -3,6 +3,7 @@
 //! One tick = one in-game day. All plants (the detailed player plant and the summarized rivals)
 //! share the same climate, light field and soil grid, and follow the same economic rules.
 
+pub mod acclim;
 pub mod autopilot;
 pub mod biome;
 pub mod bloom;

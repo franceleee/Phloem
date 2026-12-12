@@ -21,6 +21,7 @@ pub struct Entry {
 pub enum Topic {
     Start,
     Plant,
+    Lineage,
     Controls,
     View,
     World,
@@ -28,11 +29,12 @@ pub enum Topic {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 6] = [Topic::Start, Topic::Plant, Topic::Controls, Topic::View, Topic::World, Topic::Game];
+    pub const ALL: [Topic; 7] = [Topic::Start, Topic::Plant, Topic::Lineage, Topic::Controls, Topic::View, Topic::World, Topic::Game];
     pub fn name(self) -> &'static str {
         match self {
             Topic::Start => "Start",
             Topic::Plant => "Your plant",
+            Topic::Lineage => "Lineage",
             Topic::Controls => "Caring for it",
             Topic::View => "Looking around",
             Topic::World => "The world",
@@ -86,6 +88,10 @@ pub const ENTRIES: &[Entry] = &[
     e("leaves", "Leaves", Topic::Plant, "How many leaves your plant carries.", "", ""),
     e("leaf_area", "Leaf area", Topic::Plant, "The total surface of all leaves. More area catches more light.", "", ""),
     e("sugar_today", "Sugar today", Topic::Plant, "Sugar the leaves made today from light, in grams of carbon.", "", ""),
+    e("acclimation", "Hardening over the years", Topic::Lineage,
+        "Your plant slowly adapts to what it lives through. Its DNA stays the same, but how it comes out shifts a little over the years, and drifts back when the conditions change.",
+        "Dry spells make it close its stomata a little earlier as the soil dries; long wet seasons make it bolder again. Steering the roots out, and finding good soil out there, makes its roots push further and faster; starting a rest short of sugar makes them hold back. A rest that ran short makes it keep a little more in its stores than the Reserve setting asks; rests that ended with plenty left make it spend a little more. Every one of these pays off in some years and costs in others. The shifts are small and slow: a full shift takes years of the same conditions, and about half of it fades in two years once they stop. There are no bars or numbers for this: you see it in how the plant behaves, and the log says so when a change has built up.",
+        ""),
     e("upkeep", "Upkeep", Topic::Plant,
         "Sugar burned today to keep leaves, stems and roots alive.",
         "Upkeep grows with the plant. Old woody stems breathe little; leaves and fine roots cost the most. Cold days cost less, hot days more. A resting plant breathes slower, but in the warm dry season it still burns much more than in winter.",
@@ -293,7 +299,7 @@ pub const ENTRIES: &[Entry] = &[
         ""),
     e("whats_new", "What's new", Topic::Game,
         "What changed in each version.",
-        "0.0.27: the DNA has two new values, Reach and Stores, shown on the seed screen.\n0.0.26: thirteen species have new mature cards: a plain plant, and the same plant flowering and fruiting in its season.\n0.0.25: paper neighbours wear plain cards and show flowers and fruit only in season; Gaea tunes and saves the split; the coffee plant is retired.\n0.0.24: right-click copies any panel or hover text, Ctrl+V pastes into name boxes; sunflecks in canopy gaps; milestones in the log; paper edges on rocks and logs; a clean Below cut; storm-broken branches lie on the ground; no dark grass blots.\n0.0.23: 0 to 100 on meters and sliders; halo and outlined leaves; Below shows reach, path, rock and good soil; Inner view; fungal threads; toxin signs; day-length strip; dry-season trees drop their canopy; softer mist.\n0.0.22: new neighbours begin as two-leaf seedlings for their first six months; in the paper look they wear their species' seedling card, then grow through its later life stages.\n0.0.21: flowers, fruit and seeds; nitrogen washout; 59 real rainforest species as paper cards; steer your roots; a fungal network to trade with; neighbour monikers and the Neighbourhood ledger.\n0.0.20: curved trunks with roots; cut-out ferns, grass and needles; soft shadows; veined leaves; cut-paper sprays; painted bark, moss and lichen; damp soil walls; fruit; late frost browns crowns; Toxin ring.\n0.0.19: choose sprout site; snails eat low leaves; Water and Nitrogen maps show explored soil.\n0.0.18: Defence, Reserve and Toxin sliders; autopilot uses them.\n0.0.17: Net today; Rest plan (R); weather chip; storm risk; frost hardiness; competing neighbours named, roots rose in Below; season summaries.\n0.0.16: dipterocarps; fast-rotting snags; fallen storm logs.\n0.0.15: the rainforest (Place): warm all year, wet and dry seasons; thin soil, evergreen neighbours, late and early rains; thin-store warning.\n0.0.14: deciduous trees stand bare in winter.\n0.0.13: forked limbs; aphids, frost, storms, litter, puddles, logs, mist, birds.\n0.0.11: wildflowers, rain, snow, mushrooms, butterflies, fireflies.\n0.0.10: Save as; deciduous leaf drop; better autopilot.\n0.0.8: soft palette, species leaves, ageing bark, fallen leaves, moss, pollen, dew.\n0.0.7: neighbour roots in Below, autumn colours, no own-click log lines.\n0.0.3: saving (autosave, Save, Continue, Load) and this Guide.\n0.0.2: seed previews, paused start, plant marker, Home, Autopilot, Below, tooltips, no console.\n0.0.1: the first playable plant.",
+        "0.0.27: the DNA has two new values, Reach and Stores, shown on the seed screen; your plant hardens to what it lives through over the years.\n0.0.26: thirteen species have new mature cards: a plain plant, and the same plant flowering and fruiting in its season.\n0.0.25: paper neighbours wear plain cards and show flowers and fruit only in season; Gaea tunes and saves the split; the coffee plant is retired.\n0.0.24: right-click copies any panel or hover text, Ctrl+V pastes into name boxes; sunflecks in canopy gaps; milestones in the log; paper edges on rocks and logs; a clean Below cut; storm-broken branches lie on the ground; no dark grass blots.\n0.0.23: 0 to 100 on meters and sliders; halo and outlined leaves; Below shows reach, path, rock and good soil; Inner view; fungal threads; toxin signs; day-length strip; dry-season trees drop their canopy; softer mist.\n0.0.22: new neighbours begin as two-leaf seedlings for their first six months; in the paper look they wear their species' seedling card, then grow through its later life stages.\n0.0.21: flowers, fruit and seeds; nitrogen washout; 59 real rainforest species as paper cards; steer your roots; a fungal network to trade with; neighbour monikers and the Neighbourhood ledger.\n0.0.20: curved trunks with roots; cut-out ferns, grass and needles; soft shadows; veined leaves; cut-paper sprays; painted bark, moss and lichen; damp soil walls; fruit; late frost browns crowns; Toxin ring.\n0.0.19: choose sprout site; snails eat low leaves; Water and Nitrogen maps show explored soil.\n0.0.18: Defence, Reserve and Toxin sliders; autopilot uses them.\n0.0.17: Net today; Rest plan (R); weather chip; storm risk; frost hardiness; competing neighbours named, roots rose in Below; season summaries.\n0.0.16: dipterocarps; fast-rotting snags; fallen storm logs.\n0.0.15: the rainforest (Place): warm all year, wet and dry seasons; thin soil, evergreen neighbours, late and early rains; thin-store warning.\n0.0.14: deciduous trees stand bare in winter.\n0.0.13: forked limbs; aphids, frost, storms, litter, puddles, logs, mist, birds.\n0.0.11: wildflowers, rain, snow, mushrooms, butterflies, fireflies.\n0.0.10: Save as; deciduous leaf drop; better autopilot.\n0.0.8: soft palette, species leaves, ageing bark, fallen leaves, moss, pollen, dew.\n0.0.7: neighbour roots in Below, autumn colours, no own-click log lines.\n0.0.3: saving (autosave, Save, Continue, Load) and this Guide.\n0.0.2: seed previews, paused start, plant marker, Home, Autopilot, Below, tooltips, no console.\n0.0.1: the first playable plant.",
         ""),
 ];
 

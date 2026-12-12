@@ -579,10 +579,15 @@ impl World {
         let before = self.player.living().count();
         self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
         self.allelopathy_step(rest);
+        let reach_before = self.player.root_shift[0].hypot(self.player.root_shift[1]);
         self.steer_step(rest, c.temp);
+        let steered_out = self.player.root_target.is_some() && self.player.root_shift[0].hypot(self.player.root_shift[1]) > reach_before + 1e-5;
+        let notes_before = self.explore_note_days;
         self.explore_step();
+        let found = self.player.root_shift != [0.0, 0.0] && (0..2).any(|k| self.explore_note_days[k] != notes_before[k]);
         self.fungus_step(rest);
         self.bloom_step(rest, c.rain, c.temp);
+        self.acclim_step(rest, c.temp, steered_out, found);
         if self.player.living().count() != before || self.player.report.new_phytomers > 0 {
             self.version += 1;
         }

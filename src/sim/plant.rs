@@ -8,7 +8,9 @@
 
 use super::biome::{Rest, SeasonRest};
 use super::bloom::{Bloom, Flower};
+use super::acclim::Acclim;
 use super::dna::{Dna, Traits};
+use super::genes::Gene;
 use super::light::LightField;
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
@@ -159,6 +161,19 @@ fn default_flowering() -> f32 {
     0.5
 }
 
+/// Foraging reach (-0.5..0.5 around today's behaviour): root radius, root mass and how far
+/// below the usual floors it spends to get them.
+const REACH_RADIUS: f32 = 0.3;
+/// Roots spread wide and thin cost more to keep per gram.
+const REACH_UPKEEP: f32 = 0.5;
+const REACH_SPEND: f32 = 0.8;
+const REACH_FLOOR: f32 = 0.4;
+/// Reserve margin: how much harder the roots pull sugar down as a store, how much later
+/// thrift sets in, and how much more flowers and fruit leave in the stores.
+const MARGIN_SINK: f32 = 0.8;
+const MARGIN_HOLD: f32 = 0.8;
+const MARGIN_FLOOR: f32 = 0.6;
+
 /// Extra leaf upkeep at full defence (the plant makes bitter, tough leaves).
 const DEFENCE_UPKEEP: f32 = 0.5;
 /// How much of the aphids' feeding and breeding full defence stops.
@@ -250,6 +265,9 @@ pub struct Plant {
     /// Days of growth since the last rest ended (0 while resting).
     #[serde(default)]
     pub growing_days: u32,
+    /// How its values have shifted in this life (none for older saves).
+    #[serde(default)]
+    pub acclim: Acclim,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -319,6 +337,7 @@ impl Plant {
             flowers: Vec::new(),
             bloom: Bloom::default(),
             growing_days: 0,
+            acclim: Acclim::default(),
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -367,7 +386,47 @@ impl Plant {
     }
 
     pub fn root_radius(&self) -> f32 {
-        0.08 + 0.16 * self.root_mass.sqrt()
+        (0.08 + 0.16 * self.root_mass.sqrt()) * (1.0 + REACH_RADIUS * self.reach_k())
+    }
+
+    /// The range a value may take in this plant: the full range (a plant of no species), always
+    /// including its own DNA value.
+    pub fn range(&self, g: Gene) -> (f32, f32) {
+        let own = self.dna.value(g);
+        let (lo, hi) = (0.0f32, 1.0f32);
+        (lo.min(own), hi.max(own))
+    }
+
+    /// What a value comes out as today: the DNA value plus this life's acclimation, inside the
+    /// plant's range (0..1).
+    pub fn value(&self, g: Gene) -> f32 {
+        let (lo, hi) = self.range(g);
+        (self.dna.value(g) + self.acclim.get(g)).clamp(lo, hi)
+    }
+
+    /// Recompute the traits from today's values (after the acclimation moved).
+    pub fn refresh_traits(&mut self) {
+        self.traits = Traits::from_values(|g| self.value(g));
+    }
+
+    /// Foraging reach and reserve margin as -0.5..0.5 around today's behaviour.
+    pub fn reach_k(&self) -> f32 {
+        self.traits.foraging_reach - 0.5
+    }
+    pub fn margin_k(&self) -> f32 {
+        self.traits.reserve_margin - 0.5
+    }
+
+    /// Below this much stored sugar new shoots come slowly (thrift): half of what the coming
+    /// rest needs, lower for a plant that spends ahead to forage, higher for one that keeps a margin.
+    pub fn thrift_line(&self) -> f32 {
+        self.rest_need() * 0.5 * (1.0 - REACH_SPEND * self.reach_k()) * (1.0 + MARGIN_HOLD * self.margin_k())
+    }
+
+    /// What flowers and fruit leave in the stores: what the coming rest needs, plus the plant's
+    /// margin, less what a far-foraging plant spends ahead.
+    pub fn store_floor(&self) -> f32 {
+        self.rest_need() * (1.0 + MARGIN_FLOOR * self.margin_k()) * (1.0 - REACH_FLOOR * self.reach_k())
     }
 
     pub fn root_depth(&self) -> f32 {
@@ -649,7 +708,7 @@ impl Plant {
             ph.sugar -= r;
             rep.respiration += r;
         }
-        let rr = respiration(self.root_mass, temp, 0.012) * dormancy;
+        let rr = respiration(self.root_mass, temp, 0.012) * dormancy * (1.0 + REACH_UPKEEP * self.reach_k());
         self.root_sugar -= rr;
         rep.respiration += rr;
 
@@ -665,8 +724,9 @@ impl Plant {
         let root_drive = (self.traits.root_share * 2.0 * self.root_priority).clamp(0.05, 1.5);
         // Functional balance: roots grow toward a size set by the leaf area they must supply,
         // the DNA's root share and the player's priority. A small floor stays as the winter store.
+        // A far-foraging plant grows its roots further down into its stores.
         let target_root = 0.3 + self.leaf_area() * LEAF_COST_PER_M2 * root_drive * 0.8;
-        let floor = 0.05 + self.leaf_area() * 0.3;
+        let floor = (0.05 + self.leaf_area() * 0.3) * (1.0 - REACH_SPEND * self.reach_k());
         if tf > 0.05 && self.root_sugar > floor && !short_days && self.root_mass < target_root {
             let spend = ((self.root_sugar - floor) * 0.25 * tf).min((target_root - self.root_mass) * ROOT_COST * 0.1).max(0.0);
             if spend > 0.0 {
@@ -732,7 +792,7 @@ impl Plant {
             .collect();
         // Root node at index n. In autumn and in the dry season the roots become a strong sink:
         // sugar is stored for the rest.
-        let store = (if self.rest != Rest::None { 5.0 } else { 1.0 }) * (0.4 + 1.2 * self.reserve);
+        let store = (if self.rest != Rest::None { 5.0 } else { 1.0 }) * (0.4 + 1.2 * self.reserve) * (1.0 + MARGIN_SINK * self.margin_k());
         size.push((0.1 + self.root_mass * 0.8) * store);
         let mut sugar: Vec<f32> = self.phytomers.iter().map(|p| p.sugar.max(0.0)).collect();
         sugar.push(self.root_sugar.max(0.0));
@@ -770,7 +830,7 @@ impl Plant {
         let shoot_drive = (2.0 - 2.0 * self.root_priority).clamp(0.2, 2.0);
         let n_now = self.phytomers.len();
         // Thrift: when the stored sugar is below half of what the coming rest needs, new shoots come slowly.
-        let thrift = if self.root_sugar < self.rest_need() * 0.5 { 0.35 } else { 1.0 };
+        let thrift = if self.root_sugar < self.thrift_line() { 0.35 } else { 1.0 };
 
         // Leaf expansion and internode elongation.
         for i in 0..n_now {
