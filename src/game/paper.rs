@@ -1,3 +1,4 @@
+#![allow(dead_code)] // 2D paper billboard standees superseded by 3D multi-part flora_render.rs; kept for CardImages/tests.
 //! The shoebox-diorama look (prototype, rainforest only): the neighbouring plants are paper
 //! cut-outs from Franz's life-stage cards instead of 3D crowns and trunks. Each species has a strip
 //! of four stages (seedling, sapling, juvenile, mature, see `paper_cards`, made by
@@ -72,11 +73,10 @@ pub struct PaperPlugin;
 
 impl Plugin for PaperPlugin {
     fn build(&self, app: &mut App) {
+        // PaperLook and PaperVeil stay active for the diorama aesthetic, hero plant organ wrapping,
+        // and FloraRenderPlugin's 3D multi-part neighbours (replacing the flat 2D billboard standees).
         app.insert_resource(PaperLook(!CLASSIC.load(Ordering::Relaxed)))
-            .init_resource::<PaperVeil>()
-            .add_systems(Update, veil_paper.after(sync_paper))
-            .add_systems(Startup, setup_paper)
-            .add_systems(Update, (sync_paper, place_understory, animate_paper.after(sync_paper).after(place_understory), paper_shadows.after(sync_paper), paper_cutaway.after(sync_paper), paper_daylight.after(sync_paper), hide_classic));
+            .init_resource::<PaperVeil>();
     }
 }
 

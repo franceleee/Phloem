@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.43 (version 0.0.43): 3D multi-part botanical framework + optional organ-skin wrapping for all non-player plants
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched cleanly from `origin/0.0.42` (adhering to Franz's Master roadmap graphics timeline).
+- **Standalone 3D botanical frameworks (`src/game/flora_mesh.rs`)**: built 7 multi-part `BodyPlan` skeletons (`Seedling`, `BroadleafTree`, `Conifer`, `Palm`, `Shrub`, `Herb`, `Fern`, 4 structural variants each) with grounded 5-lobe 3D root flares, tapered branching trunks/boughs/petioles, and 3D cupped leaf/frond sprays using the hero plant's baked hemisphere/sun/AO shading (`bake_shade`). Works completely **unskinned** with sculpted 3D leaf blades (`build_unskinned`) and also generates matching UV-mapped `foliage_card` meshes (`build_card_foliage`) on the exact same skeleton.
+- **Optional organ-skin wrapping & instanced renderer (`src/game/flora_render.rs`, `src/game/mod.rs`, `src/game/paper.rs`, `src/game/rival_render.rs`)**: replaced flat 2D billboard neighbour/understory standees with `FloraRenderPlugin` across all biomes whenever `PaperLook` is on (`--classic` keeps `rival_render.rs`). Species with an `OrganCard` automatically wrap their leaf cutout and bark strip onto their 3D skeleton via `organs::tint()`; species without textures yet render cleanly unskinned on the same 3D frame. Includes lazy per-species GPU caching, bare deciduous branches, seasonal autumn colours, health/thirst/nitrogen/toxin tinting, `PaperVeil` translucency in front of your plant, breeze sway, contact shadows, Below cutaway, and 3D rainforest understory flora.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.43` and added the `0.0.43` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 185 passed, 0 failed, 1 ignored (including `game::flora_mesh::tests::every_body_plan_builds_valid_unskinned_and_wrapped_3d_meshes`).
+- Smoke: rainforest `--shots` (`exit=0`), woodland `--shots` (`exit=0`), and `--saves` twice (save + Continue, `exit=0` each). Visually inspected `rf1_seedling_close.png`, `rf6_wet_season_plot.png`, `rf10_neighbours.png`, `2_plant_summer.png`, and `14_neighbours.png`.
+
 ## 2026-12-12 [Gemini], branch 0.0.42 (version 0.0.42): Alpine biome + distinct ground/soil palettes for all 5 biomes
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.41`.
 - **Alpine biome (`src/sim/biome.rs`, `src/sim/preview.rs`, `src/sim/world.rs`)**: added `Biome::Alpine` (46°N high ridge, cool 8.5°C mean ± 11.5°C, short summer, 175-day cold winter rest, rocky scree soil, compact cold-hardy rivals, frequent late frosts and ridge storms) — completing all 5 planned biomes (`Rainforest`, `Woodland`, `Desert`, `Wetland`, `Alpine`).

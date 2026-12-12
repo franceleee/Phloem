@@ -13,8 +13,8 @@ pub struct RivalRenderPlugin;
 
 impl Plugin for RivalRenderPlugin {
     fn build(&self, app: &mut App) {
-        // Paused while the paper look draws the neighbours instead (see paper.rs).
-        let classic = || not(super::paper::paper_active);
+        // Paused while the 3D multi-part flora renderer draws the neighbours instead (see flora_render.rs).
+        let classic = || not(super::flora_render::flora_active);
         app.add_systems(Startup, setup_rival_assets).add_systems(Update, (regen_rivals, sync_rivals.after(regen_rivals).run_if(classic()), cutaway.after(sync_rivals).run_if(classic()), sway_crowns.run_if(classic())));
     }
 }

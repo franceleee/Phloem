@@ -8,6 +8,8 @@ mod choose;
 mod copy;
 mod gaea;
 mod fallen;
+mod flora_mesh;
+mod flora_render;
 mod gaps;
 mod guide;
 pub mod guide_text;
@@ -210,7 +212,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         ))
         .add_plugins(signals::SignalsPlugin)
         .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin, fallen::FallenPlugin, bloom_split::BloomSplitPlugin))
-        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, neighbours::NeighboursPlugin))
+        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, neighbours::NeighboursPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
         app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).add_plugins(smoke::SmokePlugin);
