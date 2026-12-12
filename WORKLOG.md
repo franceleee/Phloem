@@ -14,6 +14,7 @@ Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in th
 - Below: the cut-away half of the box had no floor, so the roots drawn in front of the cut (yours and the neighbours') hung over the backdrop; the cross-section now carries a plain deep-soil floor at the slab's bottom out to the plot's edge (laterite in the rainforest, bare soil in the woodland, no map colours or fog).
 - The halo glows softer at night (its unlit glow was the brightest thing in a dark plot). The event log is capped at 186 px high and shows only as many whole entries as fit (a word-wrap estimate, 56 characters by 10 lines), so long lines no longer push it up over the plant panel or end cut in half.
 - Smoke: a shot's zoom and time are set 8 frames ahead but never before the previous shot is taken; 3c_fruit_a's setup had turned 11_summer_night into a noon shot.
+- Smoke: the woodland 17_fungus_trading shot moved from frame 240 (winter, nothing traded) to 326, with trading switched on for it.
 - Smoke: the inner view now turns off at frame 148, so 2_plant_summer no longer shows it.
 - Smoke: new shot rf16_light_gap (rainforest, frame 322, centred on the nearest lit gap) and a "SMOKE light gaps open= lit=" line.
 ### Checked

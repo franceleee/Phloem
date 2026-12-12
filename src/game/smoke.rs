@@ -189,6 +189,18 @@ fn smoke_drive(
     if st.frames == 260 {
         sim.0.player.trade = 0.0;
     }
+    // In the woodland frame 240 falls in winter, when nothing is traded: its trading shot is
+    // taken the next summer instead.
+    if !rainforest && st.frames == 318 {
+        let w = &mut sim.0;
+        if !w.fungus.met() {
+            w.fungus.met_day = Some(w.climate.day);
+        }
+        w.player.trade = 0.8;
+    }
+    if !rainforest && st.frames == 328 {
+        sim.0.player.trade = 0.0;
+    }
     // The Neighbourhood ledger once.
     if st.frames == 244 || st.frames == 256 {
         press.write(Pressed(Action::Neighbours));
@@ -303,7 +315,7 @@ fn smoke_drive(
     if let Some(dir) = &shots.0 {
         let woodland: [(u32, f32, MapMode, &str, f32); 21] = [
             (147, 1.2, MapMode::Normal, "16_inner_view", 0.54),
-            (240, 8.0, MapMode::Normal, "17_fungus_trading", 0.54),
+            (326, 8.0, MapMode::Normal, "17_fungus_trading", 0.54),
             (176, 7.0, MapMode::Normal, "3c_fruit_a", 0.54),
             (184, 7.0, MapMode::Normal, "3c_fruit_b", 0.54),
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
