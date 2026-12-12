@@ -584,7 +584,7 @@ mod tests {
         for i in 0..w.soil.water.len() {
             w.soil.water[i] = w.soil.capacity[i];
         }
-        for _ in 0..200 {
+        for _ in 0..400 {
             w.seed_bank_step(Rest::None, 26.0);
         }
         let line: Vec<&Rival> = w.rivals.iter().filter(|r| r.lineage.is_some()).collect();

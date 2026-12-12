@@ -30,6 +30,12 @@ pub const FRUIT_N: f32 = 0.05;
 const N_FLOOR: f32 = 0.8;
 /// Share of the spare stored sugar the flowers and fruit may claim at full Flowers.
 const SPEND_SHARE: f32 = 0.3;
+/// Flowering eagerness (-0.5..0.5): how much younger it flowers, how many more flowers, how
+/// much more of the spare sugar they may claim, and how far below the floor fruit may draw.
+const EAGER_AGE: f32 = 0.6;
+const EAGER_FLOWERS: f32 = 1.2;
+const EAGER_SPEND: f32 = 1.0;
+const EAGER_FLOOR: f32 = 0.4;
 /// Days a bud takes to open, a flower stays open, a fruit grows, and a ripe fruit hangs.
 pub const BUD_DAYS: f32 = 10.0;
 pub const OPEN_DAYS: f32 = 10.0;
@@ -94,7 +100,7 @@ impl Plant {
     /// dense wood and few seeds late.
     pub fn flowering_age(&self) -> f32 {
         let slow = (self.dna.value(Gene::WoodDensity) + 1.0 - self.dna.value(Gene::SeedNumber)) * 0.5;
-        AGE_FAST + (AGE_SLOW - AGE_FAST) * slow
+        (AGE_FAST + (AGE_SLOW - AGE_FAST) * slow) * (1.0 - EAGER_AGE * self.eager_k())
     }
 
     /// Days since it germinated.
@@ -105,6 +111,11 @@ impl Plant {
     /// Old and big enough to flower.
     pub fn can_flower(&self) -> bool {
         self.age_days() >= self.flowering_age() && self.living().count() >= MIN_NODES
+    }
+
+    /// Flowering eagerness as -0.5..0.5 around the behaviour from before it existed.
+    pub fn eager_k(&self) -> f32 {
+        self.traits.flowering_eagerness - super::genes::MIDDLE
     }
 
     /// Seeds in one ripe fruit, 1 to 8, from the DNA.
@@ -176,8 +187,9 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
     let phytomers = &p.phytomers;
     p.flowers.retain(|f| phytomers.get(f.node).is_some_and(|ph| !ph.dead));
     let had = !p.flowers.is_empty();
-    // Fruit never draws the stores below what the coming rest needs (and the plant's margin).
-    let rest_floor = p.store_floor();
+    // Fruit never draws the stores below what the coming rest needs (and the plant's margin);
+    // an eager plant lets its fruit draw a little further.
+    let rest_floor = p.store_floor() * (1.0 - EAGER_FLOOR * p.eager_k());
     // Nor the nitrogen below what the leaves need.
     let n_floor = p.n_floor();
     let spf = p.seeds_per_fruit();
@@ -323,9 +335,11 @@ impl World {
             } else if spare_n < per_n * 2.0 {
                 notes.push(format!("{name} is old enough to flower and has the sugar, but is short of nitrogen this year: seeds need it, and the leaves come first. More nitrogen from richer soil (steer the roots) or the fungus (Fungus) lets it flower."));
             } else {
-                let most = (4.0 + 36.0 * p.traits.fecundity) * p.flowering;
-                let afford = spare * SPEND_SHARE * p.flowering / per;
-                let afford_n = spare_n * SPEND_SHARE * p.flowering / per_n;
+                let eager = p.eager_k();
+                let share = SPEND_SHARE * (1.0 + EAGER_SPEND * eager);
+                let most = (4.0 + 36.0 * p.traits.fecundity) * p.flowering * (1.0 + EAGER_FLOWERS * eager);
+                let afford = spare * share * p.flowering / per;
+                let afford_n = spare_n * share * p.flowering / per_n;
                 let n = most.min(afford).min(afford_n).max(1.0) as usize;
                 let n_bound = afford_n < most.min(afford);
                 let made = p.start_flowers(n);
@@ -374,6 +388,13 @@ impl World {
             let s = d.seeds;
             notes.push(format!("Your first seeds are ripe: {s} seed{}. {name} has made the next generation; when the fruit falls, the seeds travel the way its species' seeds do.", if s == 1 { "" } else { "s" }));
         } else if d.done {
+            // How the season went moves the eagerness: all fruit ripened, or some dropped.
+            let b = &p.bloom;
+            if b.dropped * 2 > b.set {
+                p.acclim.nudge(Gene::FloweringEagerness, -crate::sim::acclim::FRUIT_DROPPED);
+            } else if b.dropped == 0 && b.season_seeds > 0 {
+                p.acclim.nudge(Gene::FloweringEagerness, crate::sim::acclim::FRUIT_RIPENED);
+            }
             let b = &p.bloom;
             let short = |b: &Bloom| if b.dropped_n == b.dropped { "nitrogen" } else if b.dropped_n == 0 { "sugar" } else { "sugar or nitrogen" };
             let dropped = if b.dropped > 0 { format!("; {} young fruit dropped when {} ran short", b.dropped, short(b)) } else { String::new() };
@@ -570,6 +591,45 @@ mod tests {
         let q: Plant = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(q.flowers, p.flowers);
         assert_eq!(q.bloom, p.bloom);
+    }
+
+
+    /// A world whose plant is grown and about to decide its flowers, with this eagerness.
+    fn deciding(eagerness: f32) -> World {
+        let mut w = World::new(5);
+        w.player = grown();
+        w.player.traits.flowering_eagerness = eagerness;
+        w.player.growing_days = WINDOW.0 - 1;
+        w.player.bloom.season = 2;
+        w
+    }
+
+    #[test]
+    fn eager_plants_flower_younger_and_more() {
+        let (mut late, mut eager) = (deciding(0.0), deciding(1.0));
+        assert!(eager.player.flowering_age() < late.player.flowering_age() * 0.6);
+        late.bloom_step(Rest::None, 0.0, 20.0);
+        eager.bloom_step(Rest::None, 0.0, 20.0);
+        let (a, b) = (late.player.flowers.len(), eager.player.flowers.len());
+        assert!(b > a * 2, "flowers: eager {b} against late {a}");
+        let seeds = |w: &mut World| {
+            for _ in 0..120 {
+                w.bloom_step(Rest::None, 0.0, 20.0);
+            }
+            w.player.bloom.seeds
+        };
+        let (sa, sb) = (seeds(&mut late), seeds(&mut eager));
+        assert!(sb > sa, "seeds: eager {sb} against late {sa}");
+    }
+
+    #[test]
+    fn eager_plants_come_out_of_the_season_with_thinner_stores() {
+        let (mut late, mut eager) = (deciding(0.0), deciding(1.0));
+        for _ in 0..120 {
+            late.bloom_step(Rest::None, 0.0, 20.0);
+            eager.bloom_step(Rest::None, 0.0, 20.0);
+        }
+        assert!(eager.player.root_sugar < late.player.root_sugar - 1.0, "stores: eager {} against late {}", eager.player.root_sugar, late.player.root_sugar);
     }
 
     use rand::SeedableRng;

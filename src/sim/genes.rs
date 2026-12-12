@@ -28,6 +28,9 @@ pub enum Gene {
     SeedNumber,
     ForagingReach,
     ReserveMargin,
+    FloweringEagerness,
+    FungusTerms,
+    ToxinStrength,
 }
 
 /// Where a value belongs (DNA_DESIGN.md section 4).
@@ -80,10 +83,17 @@ pub const TABLE: &[GeneInfo] = &[
     GeneInfo { gene: Gene::SeedNumber, id: "seed_number", name: "Seed number", group: Group::Seeds, slot: 13, low: "few big seeds", high: "many small seeds", payoff: "Open ground and far travel: many chances.", cost: "Each small seed starts weaker and fails more often.", acclimates: "" },
     GeneInfo { gene: Gene::ForagingReach, id: "foraging_reach", name: "Foraging reach", group: Group::RootsAndWater, slot: 14, low: "stays close", high: "ranges far", payoff: "Patchy soil and rich finds: the roots reach further and faster.", cost: "It spends ahead of its stores, so a rest finds them lower than the Reserve setting asked for.", acclimates: "Steering the roots out and finds that paid off raise it; a rest begun short lowers it." },
     GeneInfo { gene: Gene::ReserveMargin, id: "reserve_margin", name: "Reserve margin", group: Group::StoresAndTiming, slot: 15, low: "spends", high: "keeps back", payoff: "Long droughts and hard winters.", cost: "Good years: it grows slower than neighbours that spend it all.", acclimates: "A rest that ran short raises it; rests ended with plenty left lower it." },
+    GeneInfo { gene: Gene::FloweringEagerness, id: "flowering_eagerness", name: "Flowering eagerness", group: Group::StoresAndTiming, slot: 16, low: "late, sparing", high: "early, lavish", payoff: "Short lives and open ground: more seeds, sooner.", cost: "A bad year: fruit dropped and stores thin before the rest.", acclimates: "A season whose fruit all ripened raises it a little; dropped fruit lowers it." },
+    GeneInfo { gene: Gene::FungusTerms, id: "fungus_terms", name: "Fungus terms", group: Group::RootsAndWater, slot: 17, low: "thrifty", high: "generous", payoff: "Poor soil and a rival courting the same fungus: the better payer gets the bigger share.", cost: "Rich soil, or a fungus with no more to give: paying for nitrogen it does not get.", acclimates: "Nitrogen shortage raises it; plenty lowers it." },
+    GeneInfo { gene: Gene::ToxinStrength, id: "toxin_strength", name: "Toxin strength", group: Group::RootsAndWater, slot: 18, low: "mild, cheap", high: "strong, costly", payoff: "Crowded soil and small neighbours: more harm a day.", cost: "More sugar, and strong toxins leak into its own soil and slow its own fungus.", acclimates: "Using the Toxin setting raises it." },
 ];
 
+/// What a value reads when its slot is missing (the neutral codon, 32 of 0..63): the value's
+/// "middle", where it behaves as before the value existed.
+pub const MIDDLE: f32 = 32.0 / 63.0;
+
 /// How many codon slots the DNA has today.
-pub const SLOTS: usize = 16;
+pub const SLOTS: usize = 19;
 
 impl Gene {
     pub const ALL: [Gene; SLOTS] = [
@@ -103,6 +113,9 @@ impl Gene {
         Gene::SeedNumber,
         Gene::ForagingReach,
         Gene::ReserveMargin,
+        Gene::FloweringEagerness,
+        Gene::FungusTerms,
+        Gene::ToxinStrength,
     ];
 
     /// Its row in the table.
@@ -116,7 +129,7 @@ impl Gene {
     }
 
     /// The values that shift in one life (acclimation), DNA_DESIGN.md section 6.
-    pub const ACCLIMATING: [Gene; 3] = [Gene::WaterCaution, Gene::ForagingReach, Gene::ReserveMargin];
+    pub const ACCLIMATING: [Gene; 6] = [Gene::WaterCaution, Gene::ForagingReach, Gene::ReserveMargin, Gene::FloweringEagerness, Gene::FungusTerms, Gene::ToxinStrength];
 }
 
 #[cfg(test)]

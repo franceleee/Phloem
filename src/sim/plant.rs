@@ -10,7 +10,7 @@ use super::biome::{Rest, SeasonRest};
 use super::bloom::{Bloom, Flower};
 use super::acclim::Acclim;
 use super::dna::{Dna, Traits};
-use super::genes::Gene;
+use super::genes::{Gene, MIDDLE};
 use super::species::{closest, SpeciesRow, SPECIES};
 use super::light::LightField;
 use super::physiology::*;
@@ -434,12 +434,13 @@ impl Plant {
         self.traits = Traits::from_values(|g| self.value(g));
     }
 
-    /// Foraging reach and reserve margin as -0.5..0.5 around today's behaviour.
+    /// Foraging reach and reserve margin as about -0.5..0.5 around today's behaviour (the middle
+    /// a DNA string without them reads).
     pub fn reach_k(&self) -> f32 {
-        self.traits.foraging_reach - 0.5
+        self.traits.foraging_reach - MIDDLE
     }
     pub fn margin_k(&self) -> f32 {
-        self.traits.reserve_margin - 0.5
+        self.traits.reserve_margin - MIDDLE
     }
 
     /// Below this much stored sugar new shoots come slowly (thrift): half of what the coming

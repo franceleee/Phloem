@@ -246,6 +246,9 @@ impl SeasonStats {
 const TOXIN_COST_PER_ROOT: f32 = 0.02;
 /// Daily health a small neighbour at your roots loses at full Toxin.
 const TOXIN_HARM: f32 = 0.08;
+/// Toxin strength (-0.5..0.5 around today's): how much more each day's toxins cost and harm.
+const TOXIN_STRENGTH_COST: f32 = 0.8;
+const TOXIN_STRENGTH_HARM: f32 = 1.0;
 /// Snails reach leaves up to this high above the ground, m.
 pub const GRAZE_REACH: f32 = 0.4;
 const SHADE_NOTE: f32 = 0.02;
@@ -872,7 +875,9 @@ impl World {
         if !p.alive || want < 0.01 || rest != Rest::None {
             return;
         }
-        let cost = want * p.root_mass * TOXIN_COST_PER_ROOT;
+        // Strong toxins cost more per day, mild ones less (toxin strength, middle as before).
+        let strength = p.traits.toxin_strength - super::genes::MIDDLE;
+        let cost = want * p.root_mass * TOXIN_COST_PER_ROOT * (1.0 + TOXIN_STRENGTH_COST * strength);
         let afford = if cost > 1e-9 { (p.root_sugar.max(0.0) * 0.5 / cost).min(1.0) } else { 0.0 };
         let power = want * afford;
         p.root_sugar -= cost * afford;
@@ -881,6 +886,7 @@ impl World {
             return;
         }
         let (reach, height) = (p.root_radius(), p.height());
+        let power = power * (1.0 + TOXIN_STRENGTH_HARM * strength);
         let p = &self.player;
         let dists: Vec<f32> = self.rivals.iter().map(|r| p.root_distance(r.x, r.z)).collect();
         for (r, &d) in self.rivals.iter_mut().zip(&dists).filter(|(r, _)| r.alive) {
@@ -1598,6 +1604,60 @@ mod tests {
         w.player.root_sugar = 0.0;
         w.allelopathy_step(rest);
         assert_eq!(w.rivals[small].health, h);
+    }
+
+    /// A world after 120 days with a small neighbour right at your roots and Toxin at full.
+    fn toxin_world(strength: f32) -> (World, usize) {
+        let mut w = World::new(31);
+        for _ in 0..120 {
+            w.step_day();
+        }
+        let o = w.player.origin;
+        let small = w.rivals.iter().position(|r| r.alive && r.form != super::super::rival::Form::Tree).expect("a small plant");
+        let r = &mut w.rivals[small];
+        r.x = o.x + 0.1;
+        r.z = o.z + 0.1;
+        r.height = 0.3;
+        r.health = 1.0;
+        w.player.toxin = 1.0;
+        w.player.root_sugar = 5.0;
+        w.player.traits.toxin_strength = strength;
+        (w, small)
+    }
+
+    #[test]
+    fn strong_toxins_harm_more_a_day() {
+        let ((mut mild, a), (mut strong, b)) = (toxin_world(0.0), toxin_world(1.0));
+        mild.allelopathy_step(Rest::None);
+        strong.allelopathy_step(Rest::None);
+        let (hm, hs) = (1.0 - mild.rivals[a].health, 1.0 - strong.rivals[b].health);
+        assert!(hs > hm * 2.0, "harm: strong {hs} against mild {hm}");
+    }
+
+    #[test]
+    fn strong_toxins_cost_more_sugar_and_slow_your_own_fungus() {
+        let ((mut mild, _), (mut strong, _)) = (toxin_world(0.0), toxin_world(1.0));
+        mild.allelopathy_step(Rest::None);
+        strong.allelopathy_step(Rest::None);
+        let (cm, cs) = (5.0 - mild.player.root_sugar, 5.0 - strong.player.root_sugar);
+        assert!(cs > cm * 1.5, "sugar: strong {cs} against mild {cm}");
+        // The fungus gives less nitrogen to a plant whose strong toxins leak into its soil.
+        let got = |strength: f32| {
+            let mut w = World::new(21);
+            while !w.fungus.met() {
+                w.step_day();
+            }
+            w.fungus.suitor = None;
+            w.player.root_sugar = 50.0;
+            w.player.root_mass = 1.0;
+            w.player.trade = 1.0;
+            w.player.toxin = 1.0;
+            w.player.traits.toxin_strength = strength;
+            w.fungus_step(Rest::None);
+            w.fungus.today.got
+        };
+        let (middle, strongest) = (got(0.5), got(1.0));
+        assert!(strongest < middle * 0.6, "nitrogen from the fungus: {strongest} against {middle}");
     }
 
     #[test]

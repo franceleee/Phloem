@@ -29,6 +29,14 @@ pub const RAN_SHORT: f32 = 0.03;
 pub const SHORT_SHARE: f32 = 0.15;
 /// ...and one that ended with more still stored than the whole rest needed.
 pub const PLENTY_LEFT: f32 = 0.015;
+/// Flowering eagerness: a season whose fruit all ripened, and one that dropped most of it.
+pub const FRUIT_RIPENED: f32 = 0.01;
+pub const FRUIT_DROPPED: f32 = 0.015;
+/// Fungus terms: a growing day short of nitrogen, and one with plenty.
+pub const N_SHORT_DAY: f32 = 0.0003;
+pub const N_PLENTY_DAY: f32 = 0.0001;
+/// Toxin strength: a growing day spent making root toxins.
+pub const TOXIN_DAY: f32 = 0.0003;
 /// A shift is told in the log when it first passes this, and can be told again once it has
 /// faded below the other.
 const NOTE_AT: f32 = 0.05;
@@ -113,6 +121,7 @@ impl World {
             return;
         }
         let need = p.rest_need();
+        let n_floor = p.n_floor();
         let a = &mut p.acclim;
         a.fade();
         let resting = rest != Rest::None;
@@ -122,6 +131,18 @@ impl World {
                 a.nudge(Gene::WaterCaution, DRY_DAY);
             } else if p.water_status > WET_STATUS {
                 a.nudge(Gene::WaterCaution, -WET_DAY);
+            }
+        }
+        // Fungus terms: short of nitrogen it offers its fungus more; with plenty, less.
+        // Toxin strength: the more it makes toxins, the stronger they get.
+        if !resting && temp > 5.0 {
+            if p.n_pool < n_floor {
+                a.nudge(Gene::FungusTerms, N_SHORT_DAY);
+            } else if p.n_pool > n_floor * 3.0 {
+                a.nudge(Gene::FungusTerms, -N_PLENTY_DAY);
+            }
+            if p.toxin > 0.2 {
+                a.nudge(Gene::ToxinStrength, TOXIN_DAY);
             }
         }
         // Foraging reach: reaching out, and what was found out there.
@@ -168,6 +189,12 @@ pub fn note(g: Gene, raised: bool, name: &str) -> String {
         (Gene::ForagingReach, false) => format!("After a rest begun short, {name}'s roots push out a little less and spend less ahead of the stores."),
         (Gene::ReserveMargin, true) => format!("After a rest that ran short, {name} holds a little more back in its stores than the Reserve setting asks."),
         (Gene::ReserveMargin, false) => format!("After rests that ended with plenty left, {name} keeps a little less back and grows a little more."),
+        (Gene::FloweringEagerness, true) => format!("After seasons whose fruit all ripened, {name} flowers a little more readily and lavishly."),
+        (Gene::FloweringEagerness, false) => format!("After dropping its fruit, {name} flowers a little more sparingly."),
+        (Gene::FungusTerms, true) => format!("Short of nitrogen for long, {name} offers its fungus a little more sugar than it did."),
+        (Gene::FungusTerms, false) => format!("With nitrogen to spare, {name} offers its fungus a little less sugar than it did."),
+        (Gene::ToxinStrength, true) => format!("{name}'s root toxins have grown a little stronger with use, and cost a little more."),
+        (Gene::ToxinStrength, false) => format!("{name}'s root toxins have grown a little milder."),
         _ => String::new(),
     }
 }
@@ -284,8 +311,8 @@ mod tests {
         low.traits.foraging_reach = 0.0;
         high.traits.foraging_reach = 1.0;
         for _ in 0..60 {
-            day_n(&mut low, &soil, &mut r1, |d| d, 35.0, |n| n.min(0.004));
-            day_n(&mut high, &soil, &mut r2, |d| d, 35.0, |n| n.min(0.004));
+            day_n(&mut low, &soil, &mut r1, |d| d, 35.0, |_| 0.003);
+            day_n(&mut high, &soil, &mut r2, |d| d, 35.0, |_| 0.003);
         }
         assert!(low.root_sugar > high.root_sugar, "stored: staying close {} against ranging far {}", low.root_sugar, high.root_sugar);
         assert!(high.thrift_line() < low.thrift_line() && high.store_floor() < low.store_floor(), "it spends further into its stores");

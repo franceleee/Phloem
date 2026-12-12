@@ -19,6 +19,11 @@ const DISTANCE: f32 = 3.0;
 const SPREAD: f32 = 1.0;
 /// Sugar per day, per gram of fine root, at full Fungus (a small plant's limit).
 pub const TRADE_COST_PER_ROOT: f32 = 0.05;
+/// Fungus terms (-0.5..0.5 around today's): how much more or less sugar is offered.
+pub const TERMS_K: f32 = 1.2;
+/// Strong root toxins leak into the plant's own soil: at full Toxin and the strongest toxins,
+/// the fungus gives this share less nitrogen.
+pub const TOXIN_LEAK: f32 = 0.6;
 /// Nitrogen the fungus gives for each gram of sugar while it has enough, g N per g C.
 pub const N_PER_SUGAR: f32 = 0.3;
 /// The most nitrogen the network gathers in a day: a base and more per metre of its radius.
@@ -135,7 +140,8 @@ impl World {
         let want = p.trade.clamp(0.0, 1.0);
         // At full, the roots offer what buys all the network gathers, or less for a small plant.
         let offer = (self.fungus.capacity() / N_PER_SUGAR).min(p.root_mass * TRADE_COST_PER_ROOT);
-        let cost = want * offer;
+        // Generous terms offer more for the same setting, thrifty ones less.
+        let cost = want * offer * (1.0 + TERMS_K * (p.traits.fungus_terms - super::genes::MIDDLE));
         let afford = if cost > 1e-9 { (p.root_sugar.max(0.0) * 0.5 / cost).min(1.0) } else { 0.0 };
         let paid = cost * afford;
         let suitor = self.fungus.suitor.and_then(|id| self.rivals.iter().position(|r| r.id == id && r.alive));
@@ -167,7 +173,10 @@ impl World {
         let (want_p, want_s) = (paid * N_PER_SUGAR, suitor_paid * N_PER_SUGAR);
         // Short of nitrogen, it shares by payment: the better payer gets the bigger share.
         let scale = if want_p + want_s > have { have / (want_p + want_s) } else { 1.0 };
-        let (got, suitor_got) = (want_p * scale, want_s * scale);
+        let (mut got, suitor_got) = (want_p * scale, want_s * scale);
+        // Strong toxins (stronger than the middle) slow the plant's own fungus.
+        let p = &self.player;
+        got *= 1.0 - TOXIN_LEAK * p.toxin.clamp(0.0, 1.0) * ((p.traits.toxin_strength - super::genes::MIDDLE) * 2.0).max(0.0);
         let taken = got + suitor_got;
         if held > 0.0 {
             let frac = (taken / (held * area)).min(1.0);
@@ -382,5 +391,45 @@ mod tests {
         assert_eq!((back.x, back.z, back.met_day), (w.fungus.x, w.fungus.z, w.fungus.met_day));
         let old: Fungus = serde_json::from_str("{}").unwrap();
         assert!(!old.placed);
+    }
+
+    /// A world whose network has met the roots, with a suitor paying well and Fungus at full.
+    fn courted(terms: f32, suitor: bool) -> World {
+        let mut w = World::new(21);
+        while !w.fungus.met() {
+            w.step_day();
+        }
+        w.fungus.suitor = None;
+        if suitor {
+            let k = w.rivals.iter().position(|r| r.alive).unwrap();
+            w.rivals[k].reserve = 100.0;
+            w.fungus.suitor = Some(w.rivals[k].id);
+        }
+        w.fungus.radius = 1.0;
+        w.player.root_sugar = 50.0;
+        w.player.root_mass = if suitor { 0.5 } else { 10.0 };
+        w.player.trade = 1.0;
+        w.player.traits.fungus_terms = terms;
+        w
+    }
+
+    #[test]
+    fn generous_terms_win_a_bigger_share_against_a_suitor() {
+        let (mut thrifty, mut generous) = (courted(0.0, true), courted(1.0, true));
+        thrifty.fungus_step(Rest::None);
+        generous.fungus_step(Rest::None);
+        let (a, b) = (thrifty.fungus.today, generous.fungus.today);
+        assert!(b.got > a.got * 1.5, "nitrogen: generous {} against thrifty {}", b.got, a.got);
+        assert!(b.got / (b.got + b.suitor_got) > a.got / (a.got + a.suitor_got), "a bigger share");
+    }
+
+    #[test]
+    fn generous_terms_pay_for_nitrogen_the_fungus_does_not_have() {
+        let (mut thrifty, mut generous) = (courted(0.0, false), courted(1.0, false));
+        thrifty.fungus_step(Rest::None);
+        generous.fungus_step(Rest::None);
+        let (a, b) = (thrifty.fungus.today, generous.fungus.today);
+        assert!(b.paid > a.paid * 2.0, "paid: {} against {}", b.paid, a.paid);
+        assert!(b.got / b.paid < a.got / a.paid * 0.8, "nitrogen per sugar: generous {} against thrifty {}", b.got / b.paid, a.got / a.paid);
     }
 }

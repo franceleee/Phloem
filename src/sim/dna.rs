@@ -63,10 +63,19 @@ pub struct Traits {
     /// 0.5 is the behaviour from before the value existed.
     #[serde(default = "half")]
     pub reserve_margin: f32,
+    /// Flowering eagerness 0..1: how young and how lavishly it flowers (0.5 as before).
+    #[serde(default = "half")]
+    pub flowering_eagerness: f32,
+    /// Fungus terms 0..1: how much sugar it offers its fungus for the same setting (0.5 as before).
+    #[serde(default = "half")]
+    pub fungus_terms: f32,
+    /// Toxin strength 0..1: how strong and costly its root toxins are (0.5 as before).
+    #[serde(default = "half")]
+    pub toxin_strength: f32,
 }
 
 fn half() -> f32 {
-    0.5
+    super::genes::MIDDLE
 }
 
 impl Traits {
@@ -90,6 +99,9 @@ impl Traits {
             fecundity: lerp(0.2, 1.0, v(Gene::SeedNumber)),
             foraging_reach: v(Gene::ForagingReach),
             reserve_margin: v(Gene::ReserveMargin),
+            flowering_eagerness: v(Gene::FloweringEagerness),
+            fungus_terms: v(Gene::FungusTerms),
+            toxin_strength: v(Gene::ToxinStrength),
         }
     }
 }
@@ -214,6 +226,9 @@ impl Dna {
             t("Leaf power", "modest", "strong", g(Gene::LeafPower)),
             t("Reach", "stays close", "ranges far", g(Gene::ForagingReach)),
             t("Stores", "spends", "keeps back", g(Gene::ReserveMargin)),
+            t("Flowering", "late", "early", g(Gene::FloweringEagerness)),
+            t("Fungus", "thrifty", "generous", g(Gene::FungusTerms)),
+            t("Toxins", "mild", "strong", g(Gene::ToxinStrength)),
         ]
     }
 
@@ -235,6 +250,9 @@ impl Dna {
                     ("In shade", _) => (if high { "stretches in shade" } else { "stays put in shade" }).to_string(),
                     ("Reach", _) => (if high { "roots range far" } else { "roots stay close" }).to_string(),
                     ("Stores", _) => (if high { "keeps stores back" } else { "spends its stores" }).to_string(),
+                    ("Flowering", _) => (if high { "flowers early" } else { "flowers late" }).to_string(),
+                    ("Fungus", _) => (if high { "generous to its fungus" } else { "thrifty with its fungus" }).to_string(),
+                    ("Toxins", _) => (if high { "strong toxins" } else { "mild toxins" }).to_string(),
                     _ => (if high { "strong leaves" } else { "modest leaves" }).to_string(),
                 }
             })
@@ -299,7 +317,7 @@ mod tests {
         let mut v = serde_json::to_value(old.traits()).unwrap();
         v.as_object_mut().unwrap().remove("foraging_reach");
         let back: Traits = serde_json::from_value(v).unwrap();
-        assert_eq!(back.foraging_reach, 0.5);
+        assert_eq!(back.foraging_reach, super::super::genes::MIDDLE);
     }
 
     #[test]
