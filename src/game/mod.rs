@@ -4,7 +4,9 @@ pub mod ambience;
 mod below;
 mod camera;
 mod choose;
+mod copy;
 mod gaea;
+mod gaps;
 mod guide;
 pub mod guide_text;
 mod interact;
@@ -202,6 +204,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             gaea::GaeaPlugin,
         ))
         .add_plugins(signals::SignalsPlugin)
+        .add_plugins((copy::CopyPlugin, gaps::GapsPlugin))
         .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, neighbours::NeighboursPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {

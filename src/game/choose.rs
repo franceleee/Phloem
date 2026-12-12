@@ -280,6 +280,7 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
         RelativeCursorPosition::default(),
         Tip(card_tip),
         SeedCard(i),
+        super::copy::Copyable,
     ))
     .with_children(|card| {
         // Preview: one season alone in good weather; ground line, shoot above, roots below.

@@ -95,7 +95,7 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [ ] First-season milestones: short log lines for firsts (true leaf, first branch, first rain survived, out-shading a neighbour)
 - [ ] Spend the seed's reserves: at sprouting, split the seed sugar between a leaf-first and a root-first start
 - [x] Early fungus encounter: done as the early fungus contract (see 0.0.21)
-- [ ] Draw a cue for poisoned neighbours (Toxin)
+- [x] Draw a cue for poisoned neighbours (Toxin): a violet ring, wisps and crosses (0.0.23)
 
 ## 0.0.18: Defence and Reserve
 - [x] Defence slider (aphids settle less, feed and breed less; costs leaf upkeep) and Reserve slider (growth now against stores for the rest); the autopilot uses both

@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Claude], branch 0.0.24 (version 0.0.24): copy text, light gaps
+Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home), in the worktree workspace\claude-wt (another AI still has uncommitted sim edits in the clone). Franz: "continue on the other stuff", working through the open items until he says stop.
+- Right-click copies text (src/game/copy.rs, his standing rule against uncopyable text): over any panel (log, Neighbourhood ledger, Guide, Settings, Gaea) the whole panel's text, laid out as on screen; over a seed card its text; elsewhere what the hover box shows (leaf, node, neighbour, soil). A right-drag still turns the camera (only a click that moves under 6 px copies). Uses Bevy's own clipboard (bevy_clipboard, already in the build). A toast says what was copied. Guide entry "Copying text".
+- Light gaps (src/game/gaps.rs): when a neighbour at least 3 m tall dies on the plot, a warm sunfleck lies on the floor where its crown was and a soft shaft leans toward the sun. Brightness comes from the light field at the floor there, so it dims on cloudy days, fades as other crowns close the hole and goes after about 400 days; up to 8, nearest first; Above only, daytime only. Guide entry "Light gaps". Note for later: a textured material rewritten every frame was never drawn, so alphas change only in visible steps.
+- Smoke: new shot rf16_light_gap (rainforest, frame 322, centred on the nearest lit gap) and a "SMOKE light gaps open= lit=" line.
+### Checked
+- `cargo build`: 0 warnings. `cargo test --lib`: 113 passed, 0 failed, 1 ignored.
+- Smoke: rainforest seed 7 with --shots and woodland with --shots both SMOKE OK (7 and 8 lit gaps). Looked at rf16_light_gap, rf6_wet_season_plot and 4_whole_plot: the sunfleck reads as a warm patch, shafts are faint, nothing stands outside the plot.
+- Not tried with a real mouse: right-click copy (the clipboard needs a real desktop session).
+
 ## 2026-12-11 [Claude], branch 0.0.23 (version 0.0.23): graphics from Franz's play feedback
 Shell: Git Bash through Claude Code on Franz's desktop PC (E: cargo home). Another AI was editing src/sim in the clone E:\dev\ai_clones\Phloem at the same time, so this work was done in a git worktree inside it (workspace\claude-wt, git-ignored, same target folder) and only game files were touched. Franz: eight graphics points plus the fog.
 - Merge: Gemini's cardboard diorama (origin/0.0.21, never merged to main) merged into main's 0.0.22. paper.rs keeps the seedling card for six months, then species-scaled stages; What's new shortened under the word limit; two rival tests given an age past the seedling look.

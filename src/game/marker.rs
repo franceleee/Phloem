@@ -32,7 +32,7 @@ const HALO_MIN_VIEW: f32 = 0.035;
 const HALO_MIN: f32 = 0.22;
 
 /// A flat square of side 2 on the ground, centred on the origin.
-fn ground_quad() -> Mesh {
+pub fn ground_quad() -> Mesh {
     let pos = vec![[-1.0, 0.0, -1.0], [1.0, 0.0, 1.0], [1.0, 0.0, -1.0], [-1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0]];
     let uv = vec![[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())

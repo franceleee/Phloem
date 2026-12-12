@@ -51,7 +51,7 @@ struct PausedBanner;
 #[derive(Component)]
 struct ToastText;
 #[derive(Component)]
-struct TooltipBox;
+pub(crate) struct TooltipBox;
 #[derive(Component)]
 struct TooltipText;
 #[derive(Component)]

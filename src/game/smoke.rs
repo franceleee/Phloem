@@ -53,7 +53,7 @@ fn smoke_drive(
     save_as: Res<super::manual::SaveAsUi>,
     mut rig: Query<&mut CameraRig>,
     mut exit: MessageWriter<AppExit>,
-    biome: Res<SmokeBiome>,
+    (biome, gaps): (Res<SmokeBiome>, Res<super::gaps::Gaps>),
 ) {
     let rainforest = biome.0 == Biome::Rainforest;
     if st.started.is_none() {
@@ -275,6 +275,21 @@ fn smoke_drive(
             r.homing = false;
         }
     }
+    // Rainforest: look at the nearest canopy gap that lets light through (the storm at frame 274
+    // fells trees).
+    if rainforest && st.frames == 312 {
+        if let (Some(at), Ok(mut r)) = (gaps.nearest_lit(&sim.0), rig.single_mut()) {
+            r.focus = at;
+            r.follow = false;
+            r.homing = false;
+        }
+    }
+    if rainforest && st.frames == 324 {
+        if let Ok(mut r) = rig.single_mut() {
+            r.homing = true;
+            r.follow = true;
+        }
+    }
     // A storm, so its gusts and blown leaves get a shot.
     if st.frames == 274 {
         let day = sim.0.climate.day;
@@ -311,7 +326,8 @@ fn smoke_drive(
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 17] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 18] = [
+            (322, 9.0, MapMode::Normal, "rf16_light_gap", 0.5),
             (182, 10.0, MapMode::Normal, "rf15_late_dry_close", 0.54),
             (147, 1.2, MapMode::Normal, "rf12_inner_view", 0.54),
             (240, 8.0, MapMode::Normal, "rf13_fungus_trading", 0.54),
@@ -373,6 +389,8 @@ fn smoke_drive(
         p.root_sugar
     );
     println!("SMOKE rivals alive={} events={}", w.alive_rivals(), w.events.len());
+    let (open, lit) = gaps.counts();
+    println!("SMOKE light gaps open={open} lit={lit}");
     let b = &p.bloom;
     println!(
         "SMOKE flowering age={:.0} from={:.0} can={} on_plant={} first_bud={:?} first_seed={:?} seeds={}",
