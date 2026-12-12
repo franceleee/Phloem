@@ -527,7 +527,13 @@ fn cell_colour(sim: &Sim, mode: MapMode, i: usize, grass: Color) -> Color {
         MapMode::Normal => {
             let moist = s.moisture(i);
             let shade = 1.0 - w.ground_light[i];
-            let mut c = mix(grass, pal::BARE_SOIL, shade * 0.6);
+            let (floor_base, soil_base) = match w.biome() {
+                crate::sim::biome::Biome::Desert => (pal::DESERT_FLOOR, pal::DESERT_SOIL),
+                crate::sim::biome::Biome::Wetland => (pal::WETLAND_FLOOR, pal::WETLAND_SOIL),
+                crate::sim::biome::Biome::Alpine => (pal::ALPINE_FLOOR, pal::ALPINE_SOIL),
+                _ => (grass, pal::BARE_SOIL),
+            };
+            let mut c = mix(floor_base, soil_base, shade * 0.6);
             // Moss in damp shade.
             c = mix(c, pal::MOSS, ((moist - 0.5) * 2.0).clamp(0.0, 1.0) * ((shade - 0.3) * 2.0).clamp(0.0, 1.0) * 0.6);
             c = mix(c, pal::WET_SOIL, (moist - 0.6).max(0.0) * 0.4);

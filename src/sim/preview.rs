@@ -26,6 +26,7 @@ pub fn grow_preview(dna: &Dna, days: u32, biome: Biome) -> Plant {
         Biome::Rainforest => (32.0, 26.0, 0.8),
         Biome::Desert => (42.0, 27.0, 1.8),
         Biome::Wetland => (30.0, 18.0, 0.5),
+        Biome::Alpine => (38.0, 15.0, 0.8),
     };
     for _ in 0..days {
         if !p.alive {

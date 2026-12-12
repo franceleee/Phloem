@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.42 (version 0.0.42): Alpine biome + distinct ground/soil palettes for all 5 biomes
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.41`.
+- **Alpine biome (`src/sim/biome.rs`, `src/sim/preview.rs`, `src/sim/world.rs`)**: added `Biome::Alpine` (46°N high ridge, cool 8.5°C mean ± 11.5°C, short summer, 175-day cold winter rest, rocky scree soil, compact cold-hardy rivals, frequent late frosts and ridge storms) — completing all 5 planned biomes (`Rainforest`, `Woodland`, `Desert`, `Wetland`, `Alpine`).
+- **Biome diorama palettes (`src/game/palette.rs`, `src/game/scene.rs`, `src/game/below.rs`)**: added named floor and deep-soil constants (`DESERT_FLOOR`/`DESERT_SOIL`, `WETLAND_FLOOR`/`WETLAND_SOIL`, `ALPINE_FLOOR`/`ALPINE_SOIL`) so each biome renders with its own unmistakable ground and Below cross-section colour.
+- **Guide & version (`src/game/widgets.rs`, `src/game/guide.rs`, `src/game/guide_text.rs`, `Cargo.toml`)**: added the `alpine` Guide entry, bumped to `0.0.42`, and updated `What's new`.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 184 passed, 0 failed, 1 ignored (all 5 biomes pass `rest_plan_decides_leaf_fall_in_both_biomes`).
+- Smoke: `--smoke-test --shots` and `--smoke-test --saves` twice (save + Continue): all exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.41 (version 0.0.41): Two new data-driven biomes — Desert & Wetland
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.40`.
 - **New biomes (`src/sim/biome.rs`, `src/sim/preview.rs`, `src/sim/world.rs`)**: added `Biome::Desert` (arid warm edge, 28°N, wide day/night swings, 130-day dry-summer aestivation, sandy/rocky soil over deep aquifer, cautious/deep-rooted rivals, no frost) and `Biome::Wetland` (temperate bog, 42°N, abundant rain, rich peat/muck soil with almost no rock, fast broad-leaved rivals, cold winter rest).

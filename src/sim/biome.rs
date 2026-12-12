@@ -15,10 +15,12 @@ pub enum Biome {
     Desert,
     /// Mild humid wetland: abundant rain, rich peat soil, lush competition, cool winter rest.
     Wetland,
+    /// High alpine ridge: short cool summer, long freezing winter, rocky scree, frequent late frosts.
+    Alpine,
 }
 
 impl Biome {
-    pub const ALL: [Biome; 4] = [Biome::Rainforest, Biome::Woodland, Biome::Desert, Biome::Wetland];
+    pub const ALL: [Biome; 5] = [Biome::Rainforest, Biome::Woodland, Biome::Desert, Biome::Wetland, Biome::Alpine];
 
     pub fn params(self) -> &'static BiomeParams {
         match self {
@@ -26,6 +28,7 @@ impl Biome {
             Biome::Rainforest => &RAINFOREST,
             Biome::Desert => &DESERT,
             Biome::Wetland => &WETLAND,
+            Biome::Alpine => &ALPINE,
         }
     }
 
@@ -352,6 +355,49 @@ pub static WETLAND: BiomeParams = BiomeParams {
     ],
 };
 
+pub static ALPINE: BiomeParams = BiomeParams {
+    name: "Alpine",
+    climate: ClimateParams {
+        latitude: 46.0,
+        temp_mean: 8.5,
+        temp_amp: 11.5,
+        temp_phase_doy: 120.0,
+        wobble: 2.8,
+        night_drop: (7.0, 12.0),
+        rain_chance: 0.36,
+        rain_amp: 0.08,
+        rain_peak_doy: 165.0,
+        rain_mm: (2.0, 20.0),
+        humidity_base: 0.52,
+        dry_season: None,
+        rest: SeasonRest { kind: Rest::Cold, days: 175.0 },
+        warn_doys: [215, 235, 250],
+    },
+    soil: SoilParams {
+        names: ["Alpine turf", "Stony loam", "Scree", "Bedrock"],
+        water_per_m: [(75.0, 65.0), (60.0, 50.0), (70.0, 0.0), (50.0, 0.0)],
+        nitrogen: [(3.0, 5.0), (1.4, 2.0), (0.6, 0.0), (0.2, 0.0)],
+        organic: (120.0, 160.0),
+        rock_above: 0.32,
+        mineralization: 0.65,
+        leaching: 1.2,
+    },
+    rivals: RivalPool {
+        evergreen_share: Some(0.55),
+        evergreen_leaf_gene: (0.72, 1.0),
+        deciduous_leaf_gene: (0.05, 0.55),
+        genes: &[(super::genes::Gene::HardeningSpeed, 0.55, 1.0), (super::genes::Gene::InternodeLength, 0.0, 0.45), (super::genes::Gene::WoodDensity, 0.45, 0.95)],
+        seed_doys: (205, 225),
+    },
+    events: &[
+        rule(HazardKind::LateFrost, 90, 155),
+        rule(HazardKind::Storm, 70, 340),
+        rule(HazardKind::SoakingRain, 110, 260),
+        rule(HazardKind::DrySpell, 160, 220),
+        rule(HazardKind::Grazers, 120, 220),
+    ],
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,5 +416,6 @@ mod tests {
         assert!(Biome::Desert.params().events.iter().all(|e| e.kind != HazardKind::LateFrost));
         assert_eq!(Biome::Desert.params().climate.rest.kind, Rest::Dry);
         assert_eq!(Biome::Wetland.params().climate.rest.kind, Rest::Cold);
+        assert_eq!(Biome::Alpine.params().climate.rest.kind, Rest::Cold);
     }
 }

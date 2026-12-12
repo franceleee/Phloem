@@ -217,7 +217,13 @@ fn section_mesh(sim: &Sim, mode: MapMode, point: Vec3, toward: Vec3) -> Mesh {
             lx.min(lz).max(0.0)
         };
         // Plain deep soil (not a cell of the map, so no map colour or fog).
-        let deep = if sim.0.biome() == crate::sim::biome::Biome::Rainforest { pal::LATERITE } else { pal::BARE_SOIL };
+        let deep = match sim.0.biome() {
+            crate::sim::biome::Biome::Rainforest => pal::LATERITE,
+            crate::sim::biome::Biome::Desert => pal::DESERT_SOIL,
+            crate::sim::biome::Biome::Wetland => pal::WETLAND_SOIL,
+            crate::sim::biome::Biome::Alpine => pal::ALPINE_SOIL,
+            crate::sim::biome::Biome::Woodland => pal::BARE_SOIL,
+        };
         let fc = lin(pal::shade(deep, 0.5));
         let (ab, bb) = (Vec3::new(a.x, ta, a.z), Vec3::new(b.x, tb, b.z));
         let (af, bf) = (ab + toward * reach_out(a), bb + toward * reach_out(b));

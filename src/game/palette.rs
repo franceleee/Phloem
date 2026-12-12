@@ -61,6 +61,14 @@ pub const RF_DRY_CROWN: Color = Color::srgb(0.70, 0.56, 0.26);
 /// The fresh, pale-bronze flush of new leaves when the rains return.
 pub const RF_FLUSH: Color = Color::srgb(0.70, 0.74, 0.36);
 
+// Other biomes (Desert, Wetland, Alpine)
+pub const DESERT_FLOOR: Color = Color::srgb(0.76, 0.65, 0.45);
+pub const DESERT_SOIL: Color = Color::srgb(0.68, 0.54, 0.36);
+pub const WETLAND_FLOOR: Color = Color::srgb(0.26, 0.40, 0.25);
+pub const WETLAND_SOIL: Color = Color::srgb(0.24, 0.20, 0.16);
+pub const ALPINE_FLOOR: Color = Color::srgb(0.46, 0.56, 0.38);
+pub const ALPINE_SOIL: Color = Color::srgb(0.50, 0.50, 0.52);
+
 // Sky and light
 pub const SKY_DAY: Color = Color::srgb(0.64, 0.79, 0.88);
 pub const SKY_DUSK: Color = Color::srgb(0.95, 0.68, 0.48);
