@@ -6,12 +6,66 @@
 
 use super::{Clock, Layer, Phase, Sim};
 use crate::sim::biome::Biome;
-use bevy::audio::{AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, PlaybackSettings, Volume};
+use bevy::audio::{
+    AddAudioSource, AudioPlayer, AudioSink, AudioSinkPlayback, ChannelCount, Decodable,
+    PlaybackSettings, Sample, SampleRate, Source, Volume,
+};
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 use std::sync::Arc;
+use std::time::Duration;
 
 const SAMPLE_RATE: u32 = 22_050;
+
+/// Raw mono f32 PCM audio bed implementing Bevy's `Decodable` directly — never depends on
+/// optional WAV/MP3/FLAC codec features, so it can never panic with `UnrecognizedFormat`.
+#[derive(Asset, TypePath, Clone)]
+pub struct PcmBed {
+    samples: Arc<[f32]>,
+    sample_rate: u32,
+}
+
+pub struct PcmDecoder {
+    samples: Arc<[f32]>,
+    sample_rate: u32,
+    idx: usize,
+}
+
+impl Iterator for PcmDecoder {
+    type Item = Sample;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let s = *self.samples.get(self.idx)?;
+        self.idx += 1;
+        Some(s)
+    }
+}
+
+impl Source for PcmDecoder {
+    fn current_span_len(&self) -> Option<usize> {
+        Some(self.samples.len().saturating_sub(self.idx))
+    }
+
+    fn channels(&self) -> ChannelCount {
+        std::num::NonZero::new(1).unwrap()
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        std::num::NonZero::new(self.sample_rate).unwrap()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        Some(Duration::from_secs_f64(self.samples.len() as f64 / self.sample_rate as f64))
+    }
+}
+
+impl Decodable for PcmBed {
+    type Decoder = PcmDecoder;
+
+    fn decoder(&self) -> Self::Decoder {
+        PcmDecoder { samples: self.samples.clone(), sample_rate: self.sample_rate, idx: 0 }
+    }
+}
 
 /// Whether audio playback is enabled for this run (false in `--smoke-test` so tests stay silent).
 #[derive(Resource, Clone, Copy)]
@@ -53,7 +107,8 @@ pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_soundscape)
+        app.add_audio_source::<PcmBed>()
+            .add_systems(Startup, spawn_soundscape)
             .add_systems(Update, (sound_shortcut, update_soundscape));
     }
 }
@@ -61,7 +116,7 @@ impl Plugin for SoundPlugin {
 fn spawn_soundscape(
     mut commands: Commands,
     enabled: Option<Res<SoundEnabled>>,
-    mut sources: ResMut<Assets<AudioSource>>,
+    mut sources: ResMut<Assets<PcmBed>>,
 ) {
     if !enabled.is_some_and(|e| e.0) {
         return;
@@ -74,10 +129,9 @@ fn spawn_soundscape(
         (BedKind::Night, gen_night(10.0)),
     ];
     for (kind, pcm) in beds {
-        let wav = encode_wav(&pcm, SAMPLE_RATE);
-        let handle = sources.add(AudioSource { bytes: Arc::from(wav) });
+        let handle = sources.add(PcmBed { samples: Arc::from(pcm), sample_rate: SAMPLE_RATE });
         commands.spawn((
-            AudioPlayer::new(handle),
+            AudioPlayer(handle),
             PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
             kind,
             BedVol(0.0),
@@ -391,36 +445,12 @@ fn gen_night(secs: f32) -> Vec<f32> {
     out
 }
 
-/// Encode mono f32 PCM samples (-1..1) as a standard 16-bit PCM WAV byte buffer.
-fn encode_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
-    let data_bytes = (samples.len() * 2) as u32;
-    let mut buf = Vec::with_capacity(44 + data_bytes as usize);
-    buf.extend_from_slice(b"RIFF");
-    buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-    buf.extend_from_slice(b"WAVE");
-    buf.extend_from_slice(b"fmt ");
-    buf.extend_from_slice(&16u32.to_le_bytes()); // PCM header size
-    buf.extend_from_slice(&1u16.to_le_bytes()); // PCM format
-    buf.extend_from_slice(&1u16.to_le_bytes()); // mono
-    buf.extend_from_slice(&sample_rate.to_le_bytes());
-    buf.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte rate
-    buf.extend_from_slice(&2u16.to_le_bytes()); // block align
-    buf.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
-    buf.extend_from_slice(b"data");
-    buf.extend_from_slice(&data_bytes.to_le_bytes());
-    for &s in samples {
-        let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
-        buf.extend_from_slice(&v.to_le_bytes());
-    }
-    buf
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn procedural_beds_are_finite_bounded_and_valid_wav() {
+    fn procedural_beds_decode_cleanly_and_stay_bounded() {
         for (name, pcm) in [
             ("wind", gen_wind(1.0)),
             ("rain", gen_rain(1.0)),
@@ -429,11 +459,17 @@ mod tests {
             ("night", gen_night(2.0)),
         ] {
             assert!(!pcm.is_empty(), "{name} empty");
-            assert!(pcm.iter().all(|s| s.is_finite() && s.abs() <= 1.0), "{name} out of bounds");
-            let wav = encode_wav(&pcm, SAMPLE_RATE);
-            assert_eq!(&wav[0..4], b"RIFF", "{name} RIFF header");
-            assert_eq!(&wav[8..12], b"WAVE", "{name} WAVE header");
-            assert_eq!(wav.len(), 44 + pcm.len() * 2, "{name} WAV length");
+            let len = pcm.len();
+            let bed = PcmBed { samples: Arc::from(pcm), sample_rate: SAMPLE_RATE };
+            let mut dec = bed.decoder();
+            assert_eq!(dec.channels().get(), 1, "{name} mono");
+            assert_eq!(dec.sample_rate().get(), SAMPLE_RATE, "{name} sample rate");
+            let mut count = 0usize;
+            for s in &mut dec {
+                assert!(s.is_finite() && s.abs() <= 1.0, "{name} sample out of bounds: {s}");
+                count += 1;
+            }
+            assert_eq!(count, len, "{name} decoded length");
         }
     }
 

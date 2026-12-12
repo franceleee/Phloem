@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.48 (version 0.0.48): Fix 0.0.47 startup audio crash (`UnrecognizedFormat`) via native `Decodable` PCM
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.47`.
+- **Root cause (`phloem.log`)**: Bevy's default audio features enable `.ogg` (`vorbis`) but not `wav`, so `AudioSource` panicked on startup with `UnrecognizedFormat` when `SoundEnabled(true)` ran in real play.
+- **Fix (`src/game/sound.rs`)**: replaced WAV encoding + `AudioSource` with a native `PcmBed` asset implementing `bevy::audio::Decodable` + `Source` directly (`app.add_audio_source::<PcmBed>()`), streaming raw `f32` PCM samples with zero codec dependency and zero risk of `UnrecognizedFormat`. Updated `procedural_beds_decode_cleanly_and_stay_bounded` to exercise `PcmBed::decoder()` directly.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.48` and added the `0.0.48` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 187 passed, 0 failed, 1 ignored.
+- Live launch check with audio ON: ran cleanly for 4s and closed cleanly (`LIVE_OK`).
+- Smoke: `--smoke-test --saves` twice (save + Continue): both exited 0.
+
 ## 2026-12-12 [Gemini], branch 0.0.47 (version 0.0.47): Dynamic ambient soundscape (breeze, rain, birds, cicadas, night crickets & frogs)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.46`.
 - **Procedural 5-layer ambient soundscape (`src/game/sound.rs`)**: synthesized seamless loopable 16-bit PCM WAV beds in memory (`wind`, `rain`, `birds`, `cicadas`, `night`) played via Bevy's native `bevy_audio` (`AudioPlayer` + `AudioSink`, zero new crates). Mixes smoothly from time of day (dawn chorus, daytime birds/cicadas, night crickets & frogs), weather (rain & storms), biome (Rainforest, Woodland, Desert, Wetland, Alpine), and Above/Below (muffled earthen hush underground). Silent in `--smoke-test` / headless runs (`SoundEnabled(false)`). Ready to swap any bed to AI-generated or recorded WAV/OGG files later, plus a clean Music slot for Franz's own theme.
