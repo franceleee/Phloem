@@ -348,7 +348,10 @@ fn smoke_drive(
         ];
         let plan: &[(u32, f32, MapMode, &str, f32)] = if rainforest { &rain } else { &woodland };
         for &(frame, zoom, m, name, at) in plan {
-            if st.frames == frame - 8 {
+            // Set up 8 frames ahead, but never before the shot just before this one is taken,
+            // or that shot would get this one's zoom and time of day.
+            let prev = plan.iter().map(|p| p.0).filter(|f| *f < frame).max().unwrap_or(0);
+            if st.frames == (frame - 8).max(prev + 1) {
                 if let Ok(mut r) = rig.single_mut() {
                     r.view_height = zoom;
                     r.homing = false;

@@ -107,6 +107,7 @@ fn place(
     mut halo: Query<(&mut Transform, &mut Visibility), (With<Halo>, Without<Label>)>,
     mut label: Query<(&mut Node, &mut Text, &mut TextColor, &mut Visibility, &ComputedNode), (With<Label>, Without<Halo>)>,
     mut spread: Local<(u64, f32)>,
+    clock: Res<super::Clock>,
 ) {
     let Ok((cam, ct, rig)) = cams.single() else { return };
     let w = &sim.0;
@@ -132,7 +133,9 @@ fn place(
         }
     }
     if let Some(m) = mat {
-        let a = pulse * 0.9;
+        // Softer at night: an unlit glow would otherwise be the brightest thing in a dark plot.
+        let sun = w.climate.sun_dir(clock.hour()).map_or(0.0, |d| (d[1] / 0.3).clamp(0.0, 1.0));
+        let a = pulse * 0.9 * (0.35 + 0.65 * sun);
         if materials.get(&m.0).is_some_and(|mm| (mm.base_color.alpha() - a).abs() > 0.01) {
             if let Some(mut mm) = materials.get_mut(&m.0) {
                 mm.base_color = pal::PLAYER_HALO.with_alpha(a);

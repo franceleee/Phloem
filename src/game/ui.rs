@@ -31,6 +31,9 @@ impl Plugin for UiPlugin {
 #[derive(Resource, Default)]
 pub struct PointerOverUi(pub bool);
 
+/// The event log's greatest height (px).
+const LOG_MAX_H: f32 = 186.0;
+
 /// Every HUD root: hidden while the seed is being chosen.
 #[derive(Component)]
 struct Hud;
@@ -309,7 +312,9 @@ fn spawn_ui(mut commands: Commands) {
 
     // Bottom-left: event log.
     commands.spawn((
-        panel_node(Node { position_type: PositionType::Absolute, bottom: px(10), left: px(10), width: px(480), padding: UiRect::all(px(10)), ..default() }),
+        // Capped in height (the oldest lines are cut off at the bottom) so long lines never push
+        // the log up over the plant panel.
+        panel_node(Node { position_type: PositionType::Absolute, bottom: px(10), left: px(10), width: px(480), max_height: px(LOG_MAX_H), overflow: Overflow::clip(), padding: UiRect::all(px(10)), ..default() }),
         Hud,
         children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), LogText)],
     ));

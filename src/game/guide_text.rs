@@ -200,7 +200,7 @@ pub const ENTRIES: &[Entry] = &[
         "Q E, W A S D, F, wheel"),
     e("marker", "Plant marker", Topic::View,
         "A soft green halo on the ground under your plant, as wide as its leaves spread, and its name show where it is. Its leaves have a dark outline so it stands out from the neighbours.",
-        "The halo stays at every zoom; the name fades when you zoom in close. In Below the halo sits round the stem only. In the paper look the cut-outs are drawn a little softer than your plant, and any that stand in front of it turn see-through.", ""),
+        "The halo stays at every zoom and glows softer at night; the name fades when you zoom in close. In Below the halo sits round the stem only. In the paper look the cut-outs are drawn a little softer than your plant, and any that stand in front of it turn see-through.", ""),
     e("inner_view", "Inner view", Topic::View,
         "Fades your leaves so the branches inside show, and marks every shoot with aphids in red with a pin over it. Also on while Ctrl is held for pruning.",
         "Use it to find aphid colonies hiding inside the crown and to see which branch a prune would take. The leaves come back as soon as you switch it off or let go of Ctrl. It changes only what you see.",
@@ -259,7 +259,7 @@ pub const ENTRIES: &[Entry] = &[
         "Fast Pioneer: soft wood, quick leaves and plenty of seed; first into a gap, rarely there for long. Deep Drinker: roots first and bold with water; hard on the water around it. Shade Lurker: long-lived, large leaves and no stretching; it waits in shade for years. Sky Racer: stretches for the light on one tall leader. Slow Fortress: dense wood and long-lived leaves; slow, but hard to shift. Careful Saver: closes its stomata at the first dry day; seldom wilts, seldom hurries. Wide Sprawler: branches early and wide and claims the light beside it. Root Miser: roots first, careful with water and compact; slow above ground, sure below. Steady Generalist: nothing stands out. A moniker reads the plant's growth rules, not its species or its size: it is only given when none of the traits it names leans the other way, and it never changes during the plant's life.",
         ""),
     e("log", "Event log", Topic::World, "The latest things that happened, newest first: weather, forecasts, the autopilot's choices, and your plant's milestones.",
-        "Milestones: a young plant's first true leaves, its first branch, the first time it comes through each kind of weather in its first year, every height mark (50 cm, 1, 2, 5, 10 and 20 m) and each neighbour it grows past that was shading it. Right-click the log to copy it.", ""),
+        "Milestones: a young plant's first true leaves, its first branch, the first time it comes through each kind of weather in its first year, every height mark (50 cm, 1, 2, 5, 10 and 20 m) and each neighbour it grows past that was shading it. The log keeps to the bottom corner; lines that do not fit are cut off, but right-click copies them all.", ""),
     // Game
     e("save", "Save", Topic::Game,
         "Saves this game now. It also saves by itself when you close the game and at the start of each season.",
