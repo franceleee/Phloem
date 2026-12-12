@@ -327,7 +327,9 @@ fn keyboard_controls(
             set_speed(&mut clock, i + 1);
         }
     }
-    if keys.just_pressed(KeyCode::Home) {
+    // Ctrl+Home is "to the top" in a scrolled page (the Guide), not the camera's Home.
+    let ctrl_held = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if keys.just_pressed(KeyCode::Home) && !ctrl_held {
         home.0 = true;
     }
     if keys.just_pressed(KeyCode::KeyP) {

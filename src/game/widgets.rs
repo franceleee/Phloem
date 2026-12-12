@@ -205,7 +205,173 @@ pub struct WidgetsPlugin;
 
 impl Plugin for WidgetsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Pressed>().init_resource::<TipState>().add_systems(Update, (button_looks, button_clicks));
+        app.add_message::<Pressed>()
+            .init_resource::<TipState>()
+            .init_resource::<ScrollDrag>()
+            .add_systems(Update, (button_looks, button_clicks, (scroll_input, scroll_bars).chain()));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scrolling: a panel area whose content is taller than the area scrolls with the mouse wheel
+// over it, Page Up and Page Down, Ctrl+Home and Ctrl+End, and a scroll bar beside it (drag the
+// thumb, or click the track to move a page), as in any Windows list or document.
+
+/// A scroll area: its content moves up and down inside it.
+#[derive(Component)]
+pub struct Scrolls {
+    /// Page Up / Page Down / Ctrl+Home / Ctrl+End act on it even when the mouse is elsewhere
+    /// (the main text of an open panel, such as the Guide's page).
+    pub keys: bool,
+}
+
+/// The track of a scroll bar, for the scroll area it belongs to.
+#[derive(Component)]
+pub struct ScrollTrack(pub Entity);
+
+/// The thumb inside a scroll bar's track.
+#[derive(Component)]
+pub struct ScrollThumb;
+
+/// The thumb being dragged: the track, and where on the thumb it was grabbed (0..1 of the track).
+#[derive(Resource, Default)]
+struct ScrollDrag(Option<(Entity, f32)>);
+
+/// Scroll bar width, px.
+pub const SCROLLBAR_W: f32 = 10.0;
+/// Pixels one notch of the mouse wheel scrolls.
+const WHEEL_STEP: f32 = 48.0;
+
+/// A scroll area: lays its children out in a column and scrolls them vertically.
+pub fn scroll_area(node: Node, keys: bool) -> impl Bundle {
+    (
+        Node { overflow: Overflow::scroll_y(), flex_direction: FlexDirection::Column, ..node },
+        ScrollPosition::default(),
+        RelativeCursorPosition::default(),
+        Scrolls { keys },
+    )
+}
+
+/// A scroll bar for `area`: put it beside the area, in the same row. Hidden while everything fits.
+pub fn scroll_bar(area: Entity) -> impl Bundle {
+    (
+        Node { width: px(SCROLLBAR_W), flex_shrink: 0.0, border: UiRect::all(px(1)), ..default() },
+        BackgroundColor(FIELD_FILL),
+        BorderColor::all(BUTTON_EDGE),
+        RelativeCursorPosition::default(),
+        ScrollTrack(area),
+        Tip("Scroll bar\nDrag it, click above or below it to move a page, or use the mouse wheel, Page Up and Page Down.".to_string()),
+        children![(Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: percent(0), height: percent(100), ..default() }, BackgroundColor(BUTTON_HOVER), ScrollThumb)],
+    )
+}
+
+/// Total content height and visible height (physical px), and the largest scroll (logical px).
+fn scroll_extent(c: &ComputedNode) -> (f32, f32, f32) {
+    let total = (c.content_size.y + c.padding.max_inset.y).max(c.size.y);
+    let visible = c.size.y;
+    (total, visible, ((total - visible) * c.inverse_scale_factor).max(0.0))
+}
+
+fn scroll_input(
+    wheel: Res<bevy::input::mouse::AccumulatedMouseScroll>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut areas: Query<(&Scrolls, &RelativeCursorPosition, &ComputedNode, &mut ScrollPosition, Option<&InheritedVisibility>)>,
+) {
+    use bevy::input::mouse::MouseScrollUnit;
+    let lines = match wheel.unit {
+        MouseScrollUnit::Line => wheel.delta.y * WHEEL_STEP,
+        MouseScrollUnit::Pixel => wheel.delta.y,
+    };
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    for (s, rel, c, mut pos, vis) in &mut areas {
+        if !visible(vis) {
+            continue;
+        }
+        let (_, visible_h, max) = scroll_extent(c);
+        let page = (visible_h * c.inverse_scale_factor * 0.9).max(WHEEL_STEP);
+        let mut y = pos.y;
+        if rel.cursor_over() && lines != 0.0 {
+            y -= lines;
+        }
+        if rel.cursor_over() || s.keys {
+            if keys.just_pressed(KeyCode::PageDown) {
+                y += page;
+            }
+            if keys.just_pressed(KeyCode::PageUp) {
+                y -= page;
+            }
+            if ctrl && keys.just_pressed(KeyCode::Home) {
+                y = 0.0;
+            }
+            if ctrl && keys.just_pressed(KeyCode::End) {
+                y = max;
+            }
+        }
+        let y = y.clamp(0.0, max);
+        if (y - pos.y).abs() > 0.01 {
+            pos.y = y;
+        }
+    }
+}
+
+/// Size and place each thumb, hide bars with nothing to scroll, and drag or page with the mouse.
+fn scroll_bars(
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut drag: ResMut<ScrollDrag>,
+    mut tracks: Query<(Entity, &ScrollTrack, &RelativeCursorPosition, &Children, &mut Node), Without<ScrollThumb>>,
+    mut thumbs: Query<&mut Node, With<ScrollThumb>>,
+    mut areas: Query<(&ComputedNode, &mut ScrollPosition), With<Scrolls>>,
+) {
+    if !buttons.pressed(MouseButton::Left) {
+        drag.0 = None;
+    }
+    for (track, t, rel, children, mut tnode) in &mut tracks {
+        let Ok((c, mut pos)) = areas.get_mut(t.0) else { continue };
+        let (total, visible_h, max) = scroll_extent(c);
+        let show = max > 0.5;
+        let want = if show { Display::Flex } else { Display::None };
+        if tnode.display != want {
+            tnode.display = want;
+        }
+        if !show {
+            continue;
+        }
+        let h = (visible_h / total).clamp(0.05, 1.0);
+        let top = |y: f32| (y / max).clamp(0.0, 1.0) * (1.0 - h);
+        // The mouse: grab the thumb, or click the track to move a page.
+        if let Some(n) = rel.normalized.map(|n| n.y + 0.5) {
+            if buttons.just_pressed(MouseButton::Left) && rel.cursor_over() {
+                let at = top(pos.y);
+                if (at..=at + h).contains(&n) {
+                    drag.0 = Some((track, n - at));
+                } else {
+                    let page = visible_h * c.inverse_scale_factor * 0.9;
+                    pos.y = (pos.y + if n < at { -page } else { page }).clamp(0.0, max);
+                }
+            }
+            if let Some((e, grab)) = drag.0 {
+                if e == track && buttons.pressed(MouseButton::Left) && h < 1.0 {
+                    let y = ((n - grab) / (1.0 - h)).clamp(0.0, 1.0) * max;
+                    if (y - pos.y).abs() > 0.01 {
+                        pos.y = y;
+                    }
+                }
+            }
+        }
+        // Keep the stored position inside what the content allows.
+        if pos.y > max {
+            pos.y = max;
+        }
+        let (at, h) = (top(pos.y), h);
+        for child in children.iter() {
+            if let Ok(mut th) = thumbs.get_mut(child) {
+                let (tp, hp) = (percent(at * 100.0), percent(h * 100.0));
+                if th.top != tp || th.height != hp {
+                    th.top = tp;
+                    th.height = hp;
+                }
+            }
+        }
     }
 }
 

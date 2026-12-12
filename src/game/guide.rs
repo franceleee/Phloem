@@ -47,6 +47,10 @@ fn guide_input(keys: Res<ButtonInput<KeyCode>>, mut pressed: MessageReader<Press
             }
             Action::GuideEntry(i) => {
                 st.entry = i;
+                // Show the entry's own topic in the list beside it.
+                if let Some(t) = ENTRIES.get(i).and_then(|e| Topic::ALL.iter().position(|t| *t == e.topic)) {
+                    st.topic = t;
+                }
                 st.dirty = true;
             }
             _ => {}
@@ -78,7 +82,7 @@ fn guide_rebuild(mut commands: Commands, mut st: ResMut<GuideState>, old: Query<
                 left: px(380),
                 top: px(56),
                 width: px(840),
-                height: px(560),
+                height: Val::Vh(82.0),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(14)),
                 row_gap: px(10),
@@ -98,20 +102,28 @@ fn guide_rebuild(mut commands: Commands, mut st: ResMut<GuideState>, old: Query<
                 row.spawn(button("Close", Action::Guide, "Close\nCloses the Guide."));
             });
             p.spawn(Node { column_gap: px(14), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|row| {
-                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), width: px(200), flex_shrink: 0.0, ..default() }).with_children(|list| {
-                    for (i, e) in ENTRIES.iter().enumerate().filter(|(_, e)| e.topic == topic) {
-                        list.spawn((
-                            Node { width: percent(100), ..default() },
-                            children![button(e.name, Action::GuideEntry(i), format!("{}\n{}", e.name, e.tip))],
-                        ));
-                    }
-                });
-                row.spawn((
-                    Node { flex_direction: FlexDirection::Column, row_gap: px(10), flex_grow: 1.0, padding: UiRect::all(px(12)), border: UiRect::all(px(1)), overflow: Overflow::clip(), ..default() },
-                    BackgroundColor(OVERLAY_FILL),
-                    BorderColor::all(OVERLAY_EDGE),
-                ))
-                .with_children(|page| {
+                // The list of entries scrolls when a topic has more than fit.
+                let list = row
+                    .spawn(scroll_area(Node { row_gap: px(4), width: px(200), flex_shrink: 0.0, min_height: px(0), ..default() }, false))
+                    .with_children(|list| {
+                        for (i, e) in ENTRIES.iter().enumerate().filter(|(_, e)| e.topic == topic) {
+                            list.spawn((
+                                Node { width: percent(100), flex_shrink: 0.0, ..default() },
+                                children![button(e.name, Action::GuideEntry(i), format!("{}\n{}", e.name, e.tip))],
+                            ));
+                        }
+                    })
+                    .id();
+                row.spawn(scroll_bar(list));
+                // The page scrolls with the wheel, Page Up and Page Down, Ctrl+Home and Ctrl+End,
+                // and its scroll bar.
+                let page = row
+                    .spawn((
+                        scroll_area(Node { row_gap: px(10), flex_grow: 1.0, min_height: px(0), padding: UiRect::all(px(12)), border: UiRect::all(px(1)), ..default() }, true),
+                        BackgroundColor(OVERLAY_FILL),
+                        BorderColor::all(OVERLAY_EDGE),
+                    ))
+                    .with_children(|page| {
                     page.spawn((Text::new(entry.name), font(TYPE_TITLE), TextColor(TEXT)));
                     page.spawn((Text::new(entry.tip), font(TYPE_BODY), TextColor(TEXT)));
                     if !entry.body.is_empty() {
@@ -120,7 +132,9 @@ fn guide_rebuild(mut commands: Commands, mut st: ResMut<GuideState>, old: Query<
                     if !entry.keys.is_empty() {
                         page.spawn((Text::new(format!("Key: {}", entry.keys)), font(TYPE_BODY), TextColor(MUTED)));
                     }
-                });
+                })
+                .id();
+                row.spawn(scroll_bar(page));
             });
         });
 }
@@ -178,10 +192,8 @@ mod tests {
         for (i, e) in ENTRIES.iter().enumerate() {
             assert!(ENTRIES.iter().skip(i + 1).all(|o| o.key != e.key), "{} twice", e.key);
             assert!(words(e.tip) <= 60, "{}: tip has {} words", e.key, words(e.tip));
-            assert!(words(e.body) <= 400, "{}: body has {} words", e.key, words(e.body));
-        }
-        for t in Topic::ALL {
-            assert!(ENTRIES.iter().filter(|e| e.topic == t).count() <= 14, "{} has too many entries for the list", t.name());
+            // The page and the list scroll, so bodies can be as long as they need to be.
+            assert!(words(e.body) <= 3000, "{}: body has {} words", e.key, words(e.body));
         }
     }
 

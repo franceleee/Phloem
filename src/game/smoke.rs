@@ -53,7 +53,7 @@ fn smoke_drive(
     save_as: Res<super::manual::SaveAsUi>,
     mut rig: Query<&mut CameraRig>,
     mut exit: MessageWriter<AppExit>,
-    (biome, gaps, fallen, mut blooms): (Res<SmokeBiome>, Res<super::gaps::Gaps>, Res<super::fallen::Fallen>, ResMut<super::bloom_split::BloomMode>),
+    (biome, gaps, fallen, mut blooms, mut scrolls): (Res<SmokeBiome>, Res<super::gaps::Gaps>, Res<super::fallen::Fallen>, ResMut<super::bloom_split::BloomMode>, Query<(&mut ScrollPosition, &super::widgets::Scrolls)>),
 ) {
     let rainforest = biome.0 == Biome::Rainforest;
     if st.started.is_none() {
@@ -149,8 +149,26 @@ fn smoke_drive(
     if st.frames == 360 || st.frames == 376 {
         press.write(Pressed(Action::Guide));
     }
-    if st.frames == 372 {
+    // A long entry, at its top and then scrolled to its end.
+    if st.frames == 362 {
+        if let Some(i) = super::guide_text::ENTRIES.iter().position(|e| e.key == "steer_roots") {
+            press.write(Pressed(Action::GuideEntry(i)));
+        }
+    }
+    if st.frames == 366 {
         shot(&mut commands, "6_guide");
+    }
+    if st.frames == 368 {
+        for (mut pos, s) in &mut scrolls {
+            if s.keys {
+                pos.y = 10_000.0;
+            }
+        }
+    }
+    if st.frames == 372 {
+        let y: Vec<f32> = scrolls.iter().filter(|(_, s)| s.keys).map(|(p, _)| p.y).collect();
+        println!("SMOKE guide page scrolled to {y:?}");
+        shot(&mut commands, "6b_guide_scrolled");
     }
     // Gaea mode once, with the light grid.
     if st.frames == 344 {
