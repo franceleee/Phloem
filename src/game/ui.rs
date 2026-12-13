@@ -317,10 +317,12 @@ fn spawn_ui(mut commands: Commands) {
                     });
                 });
             }
-            // The plan for the coming rest: a real button whose label shows the plan.
+            // The plan for the coming rest and the fungal contract focus.
             p.spawn(row()).with_children(|r| {
                 r.spawn((Text::new("Rest"), font(TYPE_BODY), TextColor(MUTED), RelativeCursorPosition::default(), Tip(super::guide_text::tip("rest_plan"))));
                 r.spawn(gbutton("Auto", Action::RestPlan));
+                r.spawn((Text::new("Deal"), font(TYPE_BODY), TextColor(MUTED), RelativeCursorPosition::default(), Tip(super::guide_text::tip("fungus_deal"))));
+                r.spawn(gbutton("Nitrogen", Action::FungusDeal));
             });
             p.spawn(row()).with_children(|r| {
                 r.spawn((Text::new("Branches"), font(TYPE_BODY), TextColor(MUTED), RelativeCursorPosition::default(), Tip(super::guide_text::tip("inner_view"))));
@@ -554,6 +556,22 @@ fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: R
                 if let Ok(mut l) = labels.get_mut(c) {
                     if l.0 != plan {
                         l.0 = plan.to_string();
+                    }
+                }
+            }
+            continue;
+        }
+        if b.action == Action::FungusDeal {
+            let deal = sim.0.fungus.deal;
+            let on = deal != crate::sim::fungus::FungusDeal::Nitrogen;
+            if b.on != on {
+                b.on = on;
+            }
+            let name = deal.name();
+            for c in children.iter() {
+                if let Ok(mut l) = labels.get_mut(c) {
+                    if l.0 != name {
+                        l.0 = name.to_string();
                     }
                 }
             }

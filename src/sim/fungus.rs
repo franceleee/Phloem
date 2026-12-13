@@ -37,6 +37,40 @@ const SUITOR_PAY_ROOTS: f32 = 0.02;
 /// Days between two summaries of the trade in the log.
 const SUMMARY_DAYS: u32 = 30;
 
+/// What you ask the fungal network to deliver in return for your sugar.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FungusDeal {
+    /// Full nitrogen delivery (the default contract).
+    #[default]
+    Nitrogen,
+    /// Siphons moisture from the network's cells to buffer drought, for less nitrogen.
+    Water,
+    /// Routes nitrogen and sugar through the hyphae to nearby seedlings and runners of your lineage.
+    Kin,
+    /// Extends soil scouting 45% wider and reports the rival suitor's reserves and health.
+    Intel,
+}
+
+impl FungusDeal {
+    pub fn next(self) -> Self {
+        match self {
+            FungusDeal::Nitrogen => FungusDeal::Water,
+            FungusDeal::Water => FungusDeal::Kin,
+            FungusDeal::Kin => FungusDeal::Intel,
+            FungusDeal::Intel => FungusDeal::Nitrogen,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            FungusDeal::Nitrogen => "Nitrogen",
+            FungusDeal::Water => "Water",
+            FungusDeal::Kin => "Kin",
+            FungusDeal::Intel => "Intel",
+        }
+    }
+}
+
 /// The fungal network near the player's plant and the deal with it.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 #[serde(default)]
@@ -53,6 +87,9 @@ pub struct Fungus {
     pub suitor: Option<u32>,
     /// The network has shown the player soil beyond the roots (noted once).
     pub sensed_noted: bool,
+    /// Negotiated contract focus (Nitrogen, Water, Kin, or Intel).
+    #[serde(default)]
+    pub deal: FungusDeal,
     /// Running totals since the last summary in the log.
     pub tally: Trade,
     /// Today's trade (not saved; set every day).
@@ -160,6 +197,7 @@ impl World {
         let mut cells = Vec::new();
         let mut held = 0.0;
         let mut tox_sum = 0.0;
+        let mut moist_sum = 0.0;
         for cz in 0..soil.nz {
             for cx in 0..soil.nx {
                 let (x, z) = soil.cell_centre(cx, cz);
@@ -168,15 +206,25 @@ impl World {
                     cells.push(i);
                     held += soil.nitrogen[i][0] + soil.nitrogen[i][1];
                     tox_sum += soil.toxin_at(i);
+                    moist_sum += soil.moisture(i);
                 }
             }
         }
         let avg_tox = if cells.is_empty() { 0.0 } else { tox_sum / cells.len() as f32 };
+        let avg_moist = if cells.is_empty() { 0.0 } else { moist_sum / cells.len() as f32 };
         let have = self.fungus.capacity().min(held * area * SOIL_TAKE) * (1.0 - 0.5 * avg_tox).max(0.25);
         let (want_p, want_s) = (paid * N_PER_SUGAR, suitor_paid * N_PER_SUGAR);
         // Short of nitrogen, it shares by payment: the better payer gets the bigger share.
         let scale = if want_p + want_s > have { have / (want_p + want_s) } else { 1.0 };
         let (mut got, suitor_got) = (want_p * scale, want_s * scale);
+        let deal = self.fungus.deal;
+        let deal_n_mult = match deal {
+            FungusDeal::Nitrogen => 1.0,
+            FungusDeal::Water => 0.65,
+            FungusDeal::Kin => 0.70,
+            FungusDeal::Intel => 0.75,
+        };
+        got *= deal_n_mult;
         // Strong toxins (stronger than the middle) slow the plant's own fungus.
         let p = &self.player;
         got *= 1.0 - TOXIN_LEAK * p.toxin.clamp(0.0, 1.0) * ((p.traits.toxin_strength - super::genes::MIDDLE) * 2.0).max(0.0);
@@ -194,6 +242,30 @@ impl World {
         p.root_sugar -= paid;
         p.report.respiration += paid;
         p.n_pool += got;
+        // Water deal: hyphae siphon network moisture to buffer drought.
+        if deal == FungusDeal::Water && paid > 0.0 && offer > 1e-9 {
+            let share = (paid / offer).clamp(0.0, 1.0);
+            p.water_status = (p.water_status + 0.16 * avg_moist * share).min(1.0);
+        }
+        // Kin deal: feed living lineage offspring reached by the fungal network.
+        if deal == FungusDeal::Kin && paid > 0.0 {
+            let (fx, fz, reach) = (self.fungus.x, self.fungus.z, self.fungus.radius + 1.5);
+            let kin_idx: Vec<usize> = self
+                .rivals
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.alive && r.lineage.is_some() && (r.x - fx).powi(2) + (r.z - fz).powi(2) <= reach * reach)
+                .map(|(k, _)| k)
+                .collect();
+            if !kin_idx.is_empty() {
+                let share_n = (got * 0.45) / kin_idx.len() as f32;
+                let share_c = (paid * 0.35) / kin_idx.len() as f32;
+                for k in kin_idx {
+                    self.rivals[k].n_pool += share_n;
+                    self.rivals[k].reserve += share_c;
+                }
+            }
+        }
         if let Some(k) = suitor {
             let r = &mut self.rivals[k];
             r.reserve -= suitor_paid;
@@ -256,17 +328,20 @@ impl World {
         self.log(text);
     }
 
-    /// Mark the soil inside the network as explored; say so the first time.
+    /// Mark the soil inside the network as explored; Intel widens the scouting reach by 45%.
     fn sense_through_fungus(&mut self) {
         if self.explored.is_empty() {
             return;
         }
+        let r = if self.fungus.deal == FungusDeal::Intel { self.fungus.radius * 1.45 } else { self.fungus.radius };
+        let r2 = r * r;
+        let (fx, fz) = (self.fungus.x, self.fungus.z);
         let mut new = 0;
         for cz in 0..self.soil.nz {
             for cx in 0..self.soil.nx {
                 let i = self.soil.idx(cx, cz);
                 let (x, z) = self.soil.cell_centre(cx, cz);
-                if !self.explored[i] && self.fungus.covers(x, z) {
+                if !self.explored[i] && (x - fx).powi(2) + (z - fz).powi(2) <= r2 {
                     self.explored[i] = true;
                     new += 1;
                 }
@@ -283,10 +358,13 @@ impl World {
 
     /// One line on the trade since the last summary.
     fn trade_summary(&self, t: &Trade) -> String {
-        let mut s = format!("Fungus, the last month: you paid {:.0} mg of sugar for {:.0} mg of nitrogen", t.paid * 1000.0, t.got * 1000.0);
+        let mut s = format!("Fungus ({}), the last month: you paid {:.0} mg of sugar for {:.0} mg of nitrogen", self.fungus.deal.name(), t.paid * 1000.0, t.got * 1000.0);
         if let Some(r) = self.fungus.suitor.and_then(|id| self.rivals.iter().find(|r| r.id == id)) {
             if t.suitor_paid > 0.0 {
                 s += &format!("; the {} {} paid {:.0} mg and got {:.0} mg", self.species_title(r), r.form_name(), t.suitor_paid * 1000.0, t.suitor_got * 1000.0);
+                if self.fungus.deal == FungusDeal::Intel {
+                    s += &format!(" (reserves {:.1} g, health {:.0}%)", r.reserve, r.health * 100.0);
+                }
             }
         }
         s.push('.');
@@ -434,5 +512,42 @@ mod tests {
         let (a, b) = (thrifty.fungus.today, generous.fungus.today);
         assert!(b.paid > a.paid * 2.0, "paid: {} against {}", b.paid, a.paid);
         assert!(b.got / b.paid < a.got / a.paid * 0.8, "nitrogen per sugar: generous {} against thrifty {}", b.got / b.paid, a.got / a.paid);
+    }
+
+    #[test]
+    fn fungus_deals_shift_water_kin_and_intel_with_real_tradeoffs() {
+        // Water deal buffers water_status at the cost of less nitrogen.
+        let mut wn = courted(0.5, false);
+        wn.fungus.deal = FungusDeal::Nitrogen;
+        wn.player.water_status = 0.4;
+        wn.fungus_step(Rest::None);
+        let mut ww = courted(0.5, false);
+        ww.fungus.deal = FungusDeal::Water;
+        ww.player.water_status = 0.4;
+        ww.fungus_step(Rest::None);
+        assert!(ww.player.water_status > wn.player.water_status + 0.02, "water deal buffers drought");
+        assert!(ww.fungus.today.got < wn.fungus.today.got * 0.8, "water deal trades off nitrogen");
+
+        // Kin deal routes nitrogen and sugar to living lineage offspring in reach.
+        let mut wk = courted(0.5, false);
+        wk.fungus.deal = FungusDeal::Kin;
+        let k = wk.rivals.iter().position(|r| r.alive).unwrap();
+        wk.rivals[k].x = wk.fungus.x;
+        wk.rivals[k].z = wk.fungus.z;
+        wk.rivals[k].lineage = Some(super::super::offspring::Lineage { generation: 1, mother: 0, born: 1, runner: false, species: 0 });
+        let (n0, c0) = (wk.rivals[k].n_pool, wk.rivals[k].reserve);
+        wk.fungus_step(Rest::None);
+        assert!(wk.rivals[k].n_pool > n0 && wk.rivals[k].reserve > c0, "kin deal feeds nearby lineage");
+
+        // Intel deal explores wider soil than Nitrogen.
+        let mut wi = courted(0.5, false);
+        wi.explored.fill(false);
+        wi.fungus.deal = FungusDeal::Intel;
+        wi.fungus_step(Rest::None);
+        let mut w0 = courted(0.5, false);
+        w0.explored.fill(false);
+        w0.fungus.deal = FungusDeal::Nitrogen;
+        w0.fungus_step(Rest::None);
+        assert!(wi.explored_share() > w0.explored_share(), "intel scouts wider soil");
     }
 }

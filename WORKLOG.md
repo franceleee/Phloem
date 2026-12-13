@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.51 (version 0.0.51): Expanded mycorrhizal diplomacy (`FungusDeal`: Nitrogen, Water, Kin, Intel)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.50`.
+- **Negotiable fungal contract terms (`src/sim/fungus.rs`)**: added `FungusDeal` (`#[serde(default)]` on `Fungus`, defaulting to `Nitrogen` for full backwards compatibility):
+  - `Nitrogen`: full nitrogen return (`1.0× N`).
+  - `Water`: siphons network moisture to buffer `water_status` during dry spells (`0.65× N`).
+  - `Kin`: routes nitrogen (`0.45× got`) and sugar (`0.35× paid`) through the hyphae to living lineage offspring within `radius + 1.5 m` (`0.70× N`).
+  - `Intel`: widens soil scouting radius by `1.45×` and reports the rival suitor's reserves and health in trade summaries (`0.75× N`).
+- **HUD & Guide (`src/game/ui.rs`, `src/game/widgets.rs`, `src/game/mod.rs`, `src/game/guide.rs`, `src/game/guide_text.rs`, `Cargo.toml`)**: added `Deal [Nitrogen/Water/Kin/Intel]` (`Action::FungusDeal`) beside `Rest` on the plant panel, the `fungus_deal` Guide entry, bumped to `0.0.51`, and added the `0.0.51` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 189 passed, 0 failed, 1 ignored (including `fungus_deals_shift_water_kin_and_intel_with_real_tradeoffs`).
+- Smoke: `--smoke-test --shots` (`exit=0`) and `--smoke-test --saves` twice (save + Continue, `exit=0` each).
+
 ## 2026-12-12 [Gemini], branch 0.0.50 (version 0.0.50): Biome-specific diorama ground cover, rocks, bog pools & wildflowers (Desert, Wetland, Alpine)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.49`.
 - **Biome diorama ground & prop palettes (`src/game/palette.rs`, `src/game/scene.rs`)**:

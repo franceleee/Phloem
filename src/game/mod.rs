@@ -276,6 +276,7 @@ fn button_actions(
             Action::Home => home.0 = true,
             Action::Autopilot => sim.0.autopilot = !sim.0.autopilot,
             Action::RestPlan => cycle_rest_plan(&mut sim),
+            Action::FungusDeal => cycle_fungus_deal(&mut sim),
             Action::InnerView => inner.0 = !inner.0,
             Action::AntPact => toggle_ant_pact(&mut sim),
             Action::Nodules => toggle_nodules(&mut sim),
@@ -295,6 +296,21 @@ fn button_actions(
 fn cycle_rest_plan(sim: &mut Sim) {
     let w = &mut sim.0;
     w.player.cycle_rest_plan();
+    w.version += 1;
+    w.autopilot = false;
+}
+
+/// Cycle the fungal contract focus: Nitrogen, Water, Kin, Intel.
+fn cycle_fungus_deal(sim: &mut Sim) {
+    let w = &mut sim.0;
+    w.fungus.deal = w.fungus.deal.next();
+    let msg = match w.fungus.deal {
+        crate::sim::fungus::FungusDeal::Nitrogen => "Fungus contract set to Nitrogen: full nitrogen return for your sugar.",
+        crate::sim::fungus::FungusDeal::Water => "Fungus contract set to Water: hyphae siphon soil moisture to buffer drought (less nitrogen).",
+        crate::sim::fungus::FungusDeal::Kin => "Fungus contract set to Kin: hyphae route nitrogen and sugar to nearby seedlings of your lineage.",
+        crate::sim::fungus::FungusDeal::Intel => "Fungus contract set to Intel: wider soil scouting and reports on the rival suitor's reserves.",
+    };
+    w.log(msg.to_string());
     w.version += 1;
     w.autopilot = false;
 }

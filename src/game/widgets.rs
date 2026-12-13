@@ -102,6 +102,8 @@ pub enum Action {
     Species(Option<usize>),
     /// Left panel: cycle the plan for the coming rest (Auto, Drop, Keep).
     RestPlan,
+    /// Left panel: cycle the fungal contract focus (Nitrogen, Water, Kin, Intel).
+    FungusDeal,
     /// Top bar: open or close the Neighbourhood ledger.
     Neighbours,
     /// Plant panel: fade the leaves to see the branches and aphids inside.
@@ -143,6 +145,7 @@ impl Action {
             Action::Home => "home",
             Action::Autopilot => "autopilot",
             Action::RestPlan => "rest_plan",
+            Action::FungusDeal => "fungus_deal",
             Action::Neighbours => "neighbours",
             Action::InnerView => "inner_view",
             Action::AntPact => "ant_pact",
