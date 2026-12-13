@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.53 (version 0.0.53): Phloem Plant & Environment Studio (custom plants, vectors, textures, Add/Replace packs & level designer)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\plant-studio`, branched from `origin/main` (leaving `workspace/claude-organs` `0.0.52` untouched).
+- **Custom Plant & Environment schema + runtime loader (`src/sim/custom.rs`, `src/sim/species.rs`, `src/sim/plant.rs`, `src/files.rs`)**:
+  - Two-layer form-equals-function model: `Morphology` (stem thickness, gnarliness, root flare, leaf width/arch/cupping/droop, petiole length, flower petal count & size, fruit size, rival crown ratio & wind lean, typed tissue `VectorKind` — `Woody`, `GreenStem`, `Succulent`, `Fibrous`) + `SurfaceStyle` (leaf/bark/petal/stamen/fruit/autumn colours & custom PNG filenames) + all 21 DNA genes with typical/range values, `sync_dna_from_vectors()`, and 5-biome `test_biome_survival()`.
+  - `CustomEnvironment` level designer data (`plants/environments/<id>.json`) for custom latitude, temperature, rainfall, soil fertility/moisture/rockiness, floor/soil colours, and ground cover density.
+  - `CustomRegistry` + `PackConfig` (`plants/pack.json`) supporting global or per-biome **Add to built-in** vs. **Replace built-in**, plus portable per-plant folders (`plants/<slug>/plant.json`, `leaf.png`, `bark.png`) ready to share.
+  - Added `#[serde(default)]` `custom_id`, `custom_binomial`, `custom_morphology`, and `custom_surface` to `Plant` for full save backwards compatibility.
+- **Runtime texture cutout, procedural generator & hot-reload (`src/game/custom_tex.rs`)**:
+  - Automatic solid/paper background flood-fill cutout, tight crop, and white-patch appender for imported leaf PNG/JPG images, plus bark PNG/JPG import, procedural leaf/bark PNG generators (pure-Rust PNG writer via `flate2`), automatic 1-second file-mtime hot-reload (`CustomOrganCache`), Windows native file picker (`GetOpenFileNameW`), Explorer folder opener, and clipboard copy/paste (`user32`).
+- **Live 3D Plant & Environment Studio (`src/game/studio.rs`, `src/game/plant_render.rs`, `src/game/choose.rs`, `src/game/camera.rs`, `src/game/widgets.rs`, `src/game/mod.rs`, `src/main.rs`)**:
+  - Accessible from the seed screen (`Plant Studio` button) or `--studio`.
+  - Live Bevy 3D turntable (free orbit/zoom/pan), growth timeline scrubber (`15d`, `60d`, `6m`, `1y`, `2y`, `4y`), all 5 biome backdrops, `Dawn` / `Noon` / `Dusk` lighting, live bloom/fruit and stress previews, 5-tab scrollable inspector (`Identity`, `Vectors`, `Surface`, `DNA (21)`, `Level`), one-click `Play this plant`, and custom species picker on the seed screen honoring `Add` / `Replace`.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.53`, added `plant_studio` Guide entry and `0.0.53` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 193 passed, 0 failed, 1 ignored (including `sim::custom::tests::*` and `game::custom_tex::tests::*`).
+- Smoke: `--smoke-test --shots` (`exit=0`, 31 screenshots) and `--smoke-test --saves` twice (save + Continue, `exit=0` each).
+
 ## 2026-12-12 [Gemini], branch 0.0.51 (version 0.0.51): Expanded mycorrhizal diplomacy (`FungusDeal`: Nitrogen, Water, Kin, Intel)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.50`.
 - **Negotiable fungal contract terms (`src/sim/fungus.rs`)**: added `FungusDeal` (`#[serde(default)]` on `Fungus`, defaulting to `Nitrogen` for full backwards compatibility):

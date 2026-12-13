@@ -5,7 +5,9 @@ use super::palette::{self as pal, hash01, shade};
 use super::scene::{build_mesh, lin, tri};
 use super::Sim;
 use crate::sim::bloom::{Flower, Stage};
+use super::custom_tex::{CustomOrganCache, OrganView};
 use super::organs::{self, OrganCard};
+use crate::sim::custom::Morphology;
 use crate::sim::plant::{Bud, Leaf, Plant};
 use bevy::prelude::*;
 
@@ -23,8 +25,10 @@ pub struct PlantMeshes {
     /// Stems wrapped in the species' own bark (paper look, a species whose card shows bark).
     bark: Handle<Mesh>,
     leaves: Handle<Mesh>,
-    /// The species card the plant wears now (paper look), by binomial; None: the drawn leaves.
-    kit: Option<&'static str>,
+    /// The species card the plant wears now (paper look), by binomial or custom id; None: drawn leaves.
+    kit: Option<String>,
+    /// Generation of the custom organ texture cache last bound.
+    custom_gen: u64,
     built_version: u64,
     since: f32,
     /// Resting leaf positions and how each point may move, for the breeze.
@@ -85,7 +89,7 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
     commands.spawn((Mesh3d(stems.clone()), MeshMaterial3d(stem_mat)));
     commands.spawn((Mesh3d(bark.clone()), MeshMaterial3d(bark_mat)));
     commands.spawn((Mesh3d(leaves.clone()), MeshMaterial3d(leaf_mat)));
-    commands.insert_resource(PlantMeshes { stems, bark, leaves, kit: None, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
+    commands.insert_resource(PlantMeshes { stems, bark, leaves, kit: None, custom_gen: 0, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
 }
 
 /// The species card your plant should wear: with the paper look on, its species' kit in both
@@ -104,6 +108,7 @@ fn rebuild_plant(
     world_gen: Res<super::saves::WorldGen>,
     look: Res<super::paper::PaperLook>,
     gaea: Res<super::gaea::GaeaView>,
+    mut custom_cache: ResMut<CustomOrganCache>,
     mut seen: Local<u64>,
     mut pm: ResMut<PlantMeshes>,
     mut mats: ResMut<PlantMats>,
@@ -112,12 +117,33 @@ fn rebuild_plant(
     mut images: ResMut<Assets<Image>>,
 ) {
     pm.since += time.delta_secs();
-    // Put on (or take off) the species' card: its leaf and bark pictures, read only while worn.
-    let want = wanted_kit(&sim, &look, &gaea);
-    if want.map(|k| k.binomial) != pm.kit {
-        pm.kit = want.map(|k| k.binomial);
-        let leaf_img = want.and_then(|k| super::textures::load(&mut images, k.binomial, k.leaf));
-        let bark_img = want.and_then(|k| k.bark).and_then(|b| super::textures::load(&mut images, "bark", b));
+    // Prefer custom Plant Studio textures when this plant has a custom_id and PNGs in plants/<id>/.
+    let custom_dyn = if look.0 {
+        sim.0.player.custom_id.as_deref().and_then(|id| custom_cache.get_or_reload(id, &mut images).cloned())
+    } else {
+        None
+    };
+
+    let (want_key, want_view, custom_gen) = if let Some(dyn_org) = &custom_dyn {
+        let key = sim.0.player.custom_id.clone().map(|id| format!("custom:{id}"));
+        let view = if dyn_org.leaf_handle.is_some() { Some(dyn_org.view) } else { None };
+        (key, view, dyn_org.generation)
+    } else {
+        let static_kit = wanted_kit(&sim, &look, &gaea);
+        (static_kit.map(|k| k.binomial.to_string()), static_kit.map(OrganView::from_static), 0)
+    };
+
+    if want_key != pm.kit || custom_gen != pm.custom_gen {
+        pm.kit = want_key;
+        pm.custom_gen = custom_gen;
+        let (leaf_img, bark_img) = if let Some(dyn_org) = &custom_dyn {
+            (dyn_org.leaf_handle.clone(), dyn_org.bark_handle.clone())
+        } else {
+            let static_kit = wanted_kit(&sim, &look, &gaea);
+            let l = static_kit.and_then(|k| super::textures::load(&mut images, k.binomial, k.leaf));
+            let b = static_kit.and_then(|k| k.bark).and_then(|b| super::textures::load(&mut images, "bark", b));
+            (l, b)
+        };
         mats.leaf_cut = leaf_img.is_some();
         if let Some(mut m) = materials.get_mut(&mats.leaf) {
             m.alpha_mode = if leaf_img.is_some() { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque };
@@ -129,7 +155,7 @@ fn rebuild_plant(
         pm.built_version = u64::MAX;
         pm.since = 1.0;
     }
-    let kit = if mats.leaf_cut { want } else { None };
+    let kit_view = if mats.leaf_cut { want_view } else { None };
     if *seen != world_gen.0 {
         *seen = world_gen.0; // another world was loaded: rebuild now
         pm.built_version = u64::MAX;
@@ -140,7 +166,7 @@ fn rebuild_plant(
     }
     pm.since = 0.0;
     pm.built_version = sim.0.version;
-    let (s, bk, l, sway) = plant_meshes_swaying(&sim.0.player, kit);
+    let (s, bk, l, sway) = plant_meshes_swaying_view(&sim.0.player, kit_view);
     if let Some(mut m) = meshes.get_mut(&pm.stems) {
         *m = s;
     }
@@ -380,10 +406,13 @@ fn fiddlehead_tip(sp: &mut Vec<[f32; 3]>, sn: &mut Vec<[f32; 3]>, sc: &mut Vec<[
 /// Sculpted 3D root collar and flared buttress roots anchoring node 0 solidly into the soil,
 /// wrapped in the bark texture with dark ground-contact AO so the plant never looks floaty.
 #[allow(clippy::too_many_arguments)]
-fn root_flare(bp: &mut Vec<[f32; 3]>, bn: &mut Vec<[f32; 3]>, bc: &mut Vec<[f32; 4]>, bu: &mut Vec<[f32; 2]>, base: Vec3, r: f32, target: Color, bark_col: Color) {
+fn root_flare(bp: &mut Vec<[f32; 3]>, bn: &mut Vec<[f32; 3]>, bc: &mut Vec<[f32; 4]>, bu: &mut Vec<[f32; 2]>, base: Vec3, r: f32, target: Color, bark_col: Color, flare_scale: f32) {
+    if flare_scale <= 0.02 {
+        return;
+    }
     let lobes = 5usize;
-    let flare_h = (r * 6.5).clamp(0.032, 0.42);
-    let spread = (r * 2.8).clamp(0.014, 0.24);
+    let flare_h = (r * 6.5 * flare_scale.sqrt()).clamp(0.024, 0.55);
+    let spread = (r * 2.8 * flare_scale).clamp(0.010, 0.36);
     let sink = (r * 1.4).clamp(0.008, 0.05);
     // Grounded flared collar ring from flare_h down into the soil (y - sink).
     let ring_pt = |k: usize, y: f32, rad: f32| {
@@ -456,23 +485,28 @@ fn leaf_colour(start: Color, l: &Leaf) -> Color {
 /// lateral camber (5 columns across), baked 3D hemisphere/sun/AO vertex shading so the texture
 /// carries rich botanical detail over a tactile low-poly 3D frame (Metroid Prime 3 style).
 #[allow(clippy::too_many_arguments)]
-fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: &OrganCard, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, habit: crate::sim::species::Habit) {
-    let w = k.half * len;
+fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: OrganView, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, habit: crate::sim::species::Habit, morph: Option<&Morphology>) {
+    let width_mul = morph.map(|m| m.leaf_width).unwrap_or(1.0);
+    let arch_mul = morph.map(|m| 0.4 + m.leaf_arch * 1.7).unwrap_or(1.0);
+    let cup_mul = morph.map(|m| 0.25 + m.leaf_cup * 2.1).unwrap_or(1.0);
+    let extra_droop = morph.map(|m| (m.leaf_droop - 0.25) * 0.55).unwrap_or(0.0);
+    let eff_droop = (droop + extra_droop).clamp(0.0, 1.3);
+    let w = k.half * len * width_mul;
     let point = |t: f32, s: f32| -> Vec3 {
         let tc = t.clamp(0.0, 1.0);
         // Natural lengthwise midrib arch + water-stress droop; palms and ferns arch higher then fountain outward.
         let arch = match habit {
-            crate::sim::species::Habit::Palm => (tc * std::f32::consts::PI).sin() * 0.24 - tc * tc * (0.26 + droop * 0.35),
-            crate::sim::species::Habit::Fern => (tc * std::f32::consts::PI).sin() * 0.22 - tc * tc * (0.28 + droop * 0.38),
-            _ => (tc * std::f32::consts::PI).sin() * 0.13 - tc * tc * (0.11 + droop * 0.38),
+            crate::sim::species::Habit::Palm => (tc * std::f32::consts::PI).sin() * 0.24 * arch_mul - tc * tc * (0.26 + eff_droop * 0.35),
+            crate::sim::species::Habit::Fern => (tc * std::f32::consts::PI).sin() * 0.22 * arch_mul - tc * tc * (0.28 + eff_droop * 0.38),
+            _ => (tc * std::f32::consts::PI).sin() * 0.13 * arch_mul - tc * tc * (0.11 + eff_droop * 0.38),
         };
         // Organic 3D cupped lamina camber: palms get a pleated fan wave across the blade.
         let as_ = s.abs();
         let camber = if habit == crate::sim::species::Habit::Palm {
             let pleat = (as_ * std::f32::consts::PI * 2.0).cos() * 0.10;
-            (as_ * 0.18 - as_ * as_ * 0.14 + pleat) * (0.35 + 0.65 * (tc * std::f32::consts::PI).sin())
+            ((as_ * 0.18 - as_ * as_ * 0.14 + pleat) * cup_mul) * (0.35 + 0.65 * (tc * std::f32::consts::PI).sin())
         } else {
-            (as_ * 0.24 - as_ * as_ * 0.16) * (0.4 + 0.6 * (tc * std::f32::consts::PI).sin())
+            ((as_ * 0.24 - as_ * as_ * 0.16) * cup_mul) * (0.4 + 0.6 * (tc * std::f32::consts::PI).sin())
         };
         base + dir * (len * t) + normal * (len * arch + w * camber) + side * (s * w)
     };
@@ -515,14 +549,22 @@ fn bark_u(k: usize) -> f32 {
 /// The plant's stem, bark and leaf meshes, plus what the breeze needs to move the leaves. With a
 /// species card (`kit`), the leaves are cut from it and the stems wear its bark (if it shows one).
 pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, Mesh, LeafSway) {
+    plant_meshes_swaying_view(p, kit.map(OrganView::from_static))
+}
+
+/// Core 3D mesh builder supporting both built-in `OrganCard`s and custom Plant Studio `OrganView`s
+/// plus `Plant::custom_morphology` and `Plant::custom_surface` overrides.
+pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Mesh, Mesh, LeafSway) {
     let (mut sp, mut sn, mut sc) = (Vec::new(), Vec::new(), Vec::new());
     let (mut bp, mut bn, mut bc) = (Vec::new(), Vec::new(), Vec::new());
     let mut bu: Vec<[f32; 2]> = Vec::new();
-    let bark = kit.filter(|k| k.bark.is_some());
+    let bark = kit.filter(|k| k.has_bark);
     let (mut lp, mut ln, mut lc) = (Vec::new(), Vec::new(), Vec::new());
     let mut lr: Vec<[f32; 2]> = Vec::new();
     let mut lu: Vec<[f32; 2]> = Vec::new();
-    let green = species_green(p.traits.hue);
+    let morph = p.custom_morphology.as_ref();
+    let surf = p.custom_surface.as_ref();
+    let green = surf.map(|s| Color::srgb(s.leaf_tint[0], s.leaf_tint[1], s.leaf_tint[2])).unwrap_or_else(|| species_green(p.traits.hue));
     let shape = leaf_shape(p.traits.hue);
     let mut flower_at: Vec<Option<&Flower>> = vec![None; p.phytomers.len()];
     for f in &p.flowers {
@@ -531,9 +573,14 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
         }
     }
     let (petal, ripe) = flower_colours(p);
+    let stamen = surf.map(|s| Color::srgb(s.stamen_color[0], s.stamen_color[1], s.stamen_color[2])).unwrap_or(pal::FLOWER_HEART);
     let kind = p.kind();
     let habit = kind.habit;
     let travel = kind.travel;
+    let stem_taper = morph.map(|m| m.stem_taper).unwrap_or(1.0);
+    let stem_gnarl = morph.map(|m| m.stem_gnarl).unwrap_or(0.0);
+    let flare_scale = morph.map(|m| m.root_flare).unwrap_or(1.0);
+    let petiole_mul = morph.map(|m| m.petiole_len).unwrap_or(1.0);
 
     for (i, ph) in p.living() {
         // Internode: a hexagonal prism, tapering slightly.
@@ -543,13 +590,18 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
         if axis == Vec3::ZERO {
             continue;
         }
-        let r = (ph.radius * 1.6).max(0.0025);
+        let r = (ph.radius * 1.6 * stem_taper).max(0.0025);
         let side = if axis.y.abs() < 0.95 { axis.cross(Vec3::Y).normalize() } else { axis.cross(Vec3::X).normalize() };
         let up2 = axis.cross(side);
         // Young stems are green, then tan, then grey-brown bark with dark furrows.
         let woody = ((ph.radius - 0.0015) / 0.004).clamp(0.0, 1.0);
         let old = ((ph.radius - 0.006) / 0.012).clamp(0.0, 1.0);
-        let mut stem = pal::mix(pal::mix(pal::STEM_GREEN, pal::BARK_TAN, woody), pal::BARK_OLD, old);
+        let custom_bark = surf.map(|s| Color::srgb(s.bark_tint[0], s.bark_tint[1], s.bark_tint[2]));
+        let mut stem = if let Some(cb) = custom_bark {
+            pal::mix(pal::STEM_GREEN, cb, woody.max(0.35))
+        } else {
+            pal::mix(pal::mix(pal::STEM_GREEN, pal::BARK_TAN, woody), pal::BARK_OLD, old)
+        };
         // An overloaded limb, one a storm may snap, takes on a reddish tinge.
         if ph.strain > STRAIN_SHOWN {
             let t = ((ph.strain - STRAIN_SHOWN) / (1.0 - STRAIN_SHOWN)).clamp(0.0, 1.0);
@@ -557,14 +609,16 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
         }
         let ring = |center: Vec3, rad: f32, k: usize| {
             let t = k as f32 / 6.0 * std::f32::consts::TAU;
-            center + (side * t.cos() + up2 * t.sin()) * rad
+            let bump = if stem_gnarl > 0.01 { 1.0 + stem_gnarl * 0.22 * (hash01(i as u32, k as u32 + 19) - 0.5) } else { 1.0 };
+            center + (side * t.cos() + up2 * t.sin()) * (rad * bump)
         };
         // Every stem wears painted bark texture (the species' own macro bark when available, else
         // the embedded botanical bark texture tinted to the plant's stem/bark colour), with baked
         // 3D directional + ground-contact AO shading and a sculpted root flare at the soil base.
         let bark_col = bark.map(|kc| kc.bark_colour()).unwrap_or(Color::srgb(0.50, 0.45, 0.40));
         let mut target = if bark.is_some() {
-            pal::mix(pal::STEM_GREEN, bark_col, woody)
+            let tint_dst = custom_bark.unwrap_or(bark_col);
+            pal::mix(pal::STEM_GREEN, tint_dst, woody)
         } else {
             stem
         };
@@ -576,7 +630,7 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
             if habit == crate::sim::species::Habit::Fern {
                 fern_rhizome(&mut bp, &mut bn, &mut bc, &mut bu, a, r, bark_col);
             } else {
-                root_flare(&mut bp, &mut bn, &mut bc, &mut bu, a, r, target, bark_col);
+                root_flare(&mut bp, &mut bn, &mut bc, &mut bu, a, r, target, bark_col, flare_scale);
             }
         }
         // Ringed palm leaf-scar banding on woody palm trunks.
@@ -630,7 +684,7 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
         }
 
         if let Some(f) = flower_at[i] {
-            flower_mesh(&mut sp, &mut sn, &mut sc, f, b, axis, side, up2, r, petal, ripe, travel);
+            flower_mesh(&mut sp, &mut sn, &mut sc, f, b, axis, side, up2, r, petal, stamen, ripe, travel, morph);
         }
 
         // Leaf blade.
@@ -652,16 +706,17 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
             if let Some(k) = kit {
                 let len = (l.area / k.area.max(0.08)).sqrt();
                 let mean = k.leaf_colour();
-                let col = leaf_colour(shade(mean, vary), l);
+                let base_col = surf.map(|s| Color::srgb(s.leaf_tint[0], s.leaf_tint[1], s.leaf_tint[2])).unwrap_or(mean);
+                let col = leaf_colour(shade(base_col, vary), l);
                 let flip = hash01(i as u32, 13) < 0.5;
                 // Deeper/shaded inner-crown leaves get richer ambient occlusion so the crown has 3D depth.
                 let crown_ao = 0.72 + 0.28 * l.light.clamp(0.0, 1.0);
-                let petiole_len = (len * 0.12).clamp(0.008, 0.045);
+                let petiole_len = (len * 0.12 * petiole_mul).clamp(0.008, 0.085);
                 let leaf_base = ph.top() + dir * petiole_len;
                 let pet_r = (r * 0.38).clamp(0.0012, 0.0045);
                 let start_in_stem = ph.top() - dir * (r * 0.35);
                 petiole_tube(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, start_in_stem, leaf_base + dir * 0.002, pet_r, pal::mix(pal::STEM_GREEN, col, 0.3), [k.patch_u, 0.5], phase, petiole_len * 0.25);
-                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, habit);
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, habit, morph);
                 continue;
             }
 
@@ -688,8 +743,14 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
     (build_mesh(sp, sn, sc), bark_mesh, super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu), sway)
 }
 
-/// The plant's petal and ripe-fruit colours, fixed by its DNA.
+/// The plant's petal and ripe-fruit colours, fixed by its custom surface style or DNA.
 fn flower_colours(p: &Plant) -> (Color, Color) {
+    if let Some(s) = &p.custom_surface {
+        return (
+            Color::srgb(s.petal_color[0], s.petal_color[1], s.petal_color[2]),
+            Color::srgb(s.fruit_color[0], s.fruit_color[1], s.fruit_color[2]),
+        );
+    }
     let petal = pal::FLOWER_PETALS[((p.dna.value(crate::sim::genes::Gene::Hue) * 97.0) as usize) % pal::FLOWER_PETALS.len()];
     let ripe = pal::FRUIT_RIPE_KINDS[((p.dna.value(crate::sim::genes::Gene::SeedNumber) * 31.0) as usize) % pal::FRUIT_RIPE_KINDS.len()];
     (petal, ripe)
@@ -716,9 +777,14 @@ fn flower_mesh(
     up2: Vec3,
     r: f32,
     petal: Color,
+    stamen: Color,
     ripe: Color,
     travel: crate::sim::species::SeedTravel,
+    morph: Option<&Morphology>,
 ) {
+    let petals = morph.map(|m| m.flower_petals.clamp(3, 10) as usize).unwrap_or(5);
+    let fl_scale = morph.map(|m| m.flower_size).unwrap_or(1.0);
+    let fr_scale = morph.map(|m| m.fruit_size).unwrap_or(1.0);
     let around = |k: f32| side * k.cos() + up2 * k.sin();
     let calyx_col = lin(pal::mix(pal::STEM_GREEN, pal::FLOWER_BUD, 0.45));
     let shaded = |col: [f32; 4], nrm: Vec3, ao: f32| mul_tint(col, bake_shade(nrm, ao));
@@ -726,7 +792,7 @@ fn flower_mesh(
         Stage::Bud => {
             // Green 5-sepal calyx cup hugging a swelling petal-tinted bud dome.
             let grow = 0.65 + 0.35 * (f.days / crate::sim::bloom::BUD_DAYS).clamp(0.0, 1.0);
-            let w = (r * 2.0).max(0.0075) * grow;
+            let w = (r * 2.0).max(0.0075) * grow * fl_scale;
             let mid = b + axis * (w * 1.35);
             let tip = b + axis * (w * 2.9);
             let bud_col = lin(pal::mix(pal::FLOWER_BUD, petal, 0.35 * grow));
@@ -743,8 +809,8 @@ fn flower_mesh(
             }
         }
         Stage::Open => {
-            // Pedicel stalk + green sepal calyx + 5 cupped 3D cambered petals + domed golden stamens.
-            let pr = (r * 4.5).clamp(0.024, 0.048);
+            // Pedicel stalk + green sepal calyx + cupped 3D cambered petals + domed stamen heart.
+            let pr = (r * 4.5).clamp(0.024, 0.048) * fl_scale;
             let centre = b + axis * (pr * 0.32);
             // Green calyx cup under the petals.
             let cal_r = pr * 0.36;
@@ -757,15 +823,16 @@ fn flower_mesh(
                 let cr = shaded(calyx_col, nrm, 0.95);
                 tri2(p, n, c, b, q0, q1, cb, cr, cr);
             }
-            // Five 2-segment cupped 3D petals.
+            // Cupped 3D petals (count from Morphology::flower_petals).
             let p_base = lin(shade(petal, 0.84));
             let p_mid = lin(petal);
             let p_tip = lin(shade(petal, 1.08));
-            for k in 0..5 {
-                let a = k as f32 / 5.0 * std::f32::consts::TAU;
+            let half_span = (std::f32::consts::PI / petals as f32 * 0.72).clamp(0.24, 0.56);
+            for k in 0..petals {
+                let a = k as f32 / petals as f32 * std::f32::consts::TAU;
                 let out = around(a);
-                let l_mid = centre + around(a - 0.44) * (pr * 0.56) + axis * (pr * 0.24);
-                let r_mid = centre + around(a + 0.44) * (pr * 0.56) + axis * (pr * 0.24);
+                let l_mid = centre + around(a - half_span) * (pr * 0.56) + axis * (pr * 0.24);
+                let r_mid = centre + around(a + half_span) * (pr * 0.56) + axis * (pr * 0.24);
                 let m_mid = centre + out * (pr * 0.54) + axis * (pr * 0.14);
                 let tip = centre + out * (pr * 1.06) + axis * (pr * 0.16);
                 let n1 = (l_mid - centre).cross(m_mid - centre).normalize_or(axis);
@@ -778,8 +845,8 @@ fn flower_mesh(
                 tri2(p, n, c, l_mid, tip, m_mid, cm, ct, cm);
                 tri2(p, n, c, m_mid, tip, r_mid, cm, ct, cm);
             }
-            // Domed golden stamen heart.
-            let hc = lin(pal::FLOWER_HEART);
+            // Domed stamen heart.
+            let hc = lin(stamen);
             let h_top = centre + axis * (pr * 0.28);
             let h_mid = centre + axis * (pr * 0.12);
             for k in 0..6 {
@@ -792,7 +859,7 @@ fn flower_mesh(
         }
         Stage::Fruit | Stage::Ripe => {
             // Hanging pedicel + plump 3D fruit/pod shaped by the species' seed-travel mode.
-            let fr = 0.008 + 0.020 * f.size;
+            let fr = (0.008 + 0.020 * f.size) * fr_scale;
             let ripen = if f.stage == Stage::Ripe { 1.0 } else { ((f.size - 0.65) / 0.35).clamp(0.0, 1.0) };
             let col = pal::mix(pal::FRUIT_GROWING, ripe, ripen);
             let base_col = lin(col);
@@ -974,7 +1041,7 @@ mod sway_tests {
             for travel in [SeedTravel::Pods, SeedTravel::Animals, SeedTravel::Drop, SeedTravel::Water] {
                 let (mut p, mut n, mut c) = (Vec::new(), Vec::new(), Vec::new());
                 let f = Flower { node: 0, stage, days: 5.0, size: 0.8, starved: 0 };
-                flower_mesh(&mut p, &mut n, &mut c, &f, Vec3::Y, Vec3::Y, Vec3::X, Vec3::Z, 0.008, Color::WHITE, Color::srgb(0.8, 0.2, 0.1), travel);
+                flower_mesh(&mut p, &mut n, &mut c, &f, Vec3::Y, Vec3::Y, Vec3::X, Vec3::Z, 0.008, Color::WHITE, pal::FLOWER_HEART, Color::srgb(0.8, 0.2, 0.1), travel, None);
                 assert!(!p.is_empty(), "{stage:?} / {travel:?}");
                 assert_eq!(p.len(), n.len());
                 assert_eq!(p.len(), c.len());

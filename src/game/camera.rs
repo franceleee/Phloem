@@ -113,7 +113,7 @@ fn control_camera(
     paper: Res<super::paper::PaperLook>,
     gaea: Res<super::gaea::GaeaView>,
 ) {
-    let stepped = paper.0 && gaea.rainforest;
+    let stepped = paper.0 && gaea.rainforest && *phase != Phase::Studio;
     let Ok((mut rig, mut tf, mut proj)) = q.single_mut() else { return };
     let dt = time.delta_secs();
     if home.0 || layer.is_changed() && !layer.is_added() {
@@ -121,7 +121,7 @@ fn control_camera(
         rig.homing = true;
         rig.follow = true;
     }
-    if *phase != Phase::Playing {
+    if *phase == Phase::Choosing {
         // While the seed is chosen, the view rests on the plot; no keys move it.
         *tf = rig_transform(&rig);
         return;

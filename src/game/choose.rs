@@ -63,6 +63,8 @@ pub struct ChooseState {
     pub start: usize,
     /// Optional species filter on the seed screen (`None` = any species).
     pub species: Option<usize>,
+    /// Optional custom Plant Studio species selected on the seed screen.
+    pub custom_species: Option<usize>,
     /// True when the Load list was opened mid-game so Back/Esc returns to the running plant.
     return_to_playing: bool,
 }
@@ -92,15 +94,25 @@ fn offer_seeds(world: &crate::sim::World, round: u32, species: Option<usize>) ->
     world.seed_offers(round)
 }
 
+fn offer_custom_seeds(world: &crate::sim::World, round: u32, cp: &crate::sim::custom::CustomPlant, idx: usize) -> Vec<Dna> {
+    use rand::SeedableRng;
+    let seed = world.seed ^ ((round as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)) ^ ((idx as u64 + 1) << 24);
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
+    (0..3).map(|_| cp.random_dna(&mut rng)).collect()
+}
+
 fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = offer_seeds(&sim.0, 0, None);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
     let all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, return_to_playing: false });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, custom_species: None, return_to_playing: false });
 }
 
 impl ChooseState {
+    pub fn refresh_from_studio(&mut self) {
+        self.dirty = true;
+    }
     /// There is a saved game Continue would open.
     /// The seeds on offer (for the smoke test).
     pub fn codes(&self) -> Vec<String> {
@@ -140,8 +152,14 @@ fn word(t: &crate::sim::dna::Tendency) -> &'static str {
     }
 }
 
-fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState>, old: Query<Entity, With<Overlay>>) {
-    if !st.dirty || *phase != Phase::Choosing {
+fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState>, cache: Res<super::custom_tex::CustomOrganCache>, old: Query<Entity, With<Overlay>>) {
+    if *phase != Phase::Choosing {
+        for e in &old {
+            commands.entity(e).despawn();
+        }
+        return;
+    }
+    if !st.dirty {
         return;
     }
     st.dirty = false;
@@ -206,20 +224,30 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                         row.spawn(gbutton(s.name(), Action::Start(i)));
                     }
                 });
-                // Species choice: Any or one of the real species so you can pick what you play.
-                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                // Species choice: Any, built-in species (unless replaced by custom pack), and custom Plant Studio species.
+                panel.spawn(Node { column_gap: px(6), row_gap: px(4), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
                     row.spawn((Text::new("Species"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
-                    row.spawn(gbutton("Any", Action::Species(None)));
-                    for (i, sp) in crate::sim::species::SPECIES.iter().enumerate() {
-                        let tip = format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways());
-                        let label = {
-                            let mut cs = sp.common.chars();
-                            match cs.next() {
-                                Some(c) => format!("{}{}", c.to_uppercase(), cs.as_str()),
-                                None => sp.binomial.to_string(),
-                            }
-                        };
-                        row.spawn(button(label, Action::Species(Some(i)), tip));
+                    let replace = cache.registry.replaces_builtin_playable(st.biome);
+                    if !replace {
+                        row.spawn(gbutton("Any", Action::Species(None)));
+                        for (i, sp) in crate::sim::species::SPECIES.iter().enumerate() {
+                            let tip = format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways());
+                            let label = {
+                                let mut cs = sp.common.chars();
+                                match cs.next() {
+                                    Some(c) => format!("{}{}", c.to_uppercase(), cs.as_str()),
+                                    None => sp.binomial.to_string(),
+                                }
+                            };
+                            row.spawn(button(label, Action::Species(Some(i)), tip));
+                        }
+                    }
+                    for (i, cp) in cache.registry.plants.iter().enumerate() {
+                        if !cp.playable {
+                            continue;
+                        }
+                        let tip = format!("{}, {}\nCustom plant by {}.", cp.binomial, cp.common, cp.author);
+                        row.spawn(button(format!("* {}", cp.binomial), Action::CustomSpecies(i), tip));
                     }
                 });
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
@@ -238,6 +266,7 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                         children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), NameText)],
                     ));
                     row.spawn(Node { flex_grow: 1.0, ..default() });
+                    row.spawn(gbutton("Plant Studio", Action::OpenStudio));
                     row.spawn(gbutton("Settings", Action::Settings));
                     row.spawn(gbutton("Guide", Action::Guide));
                     row.spawn(gbutton("Continue", Action::Continue));
@@ -610,7 +639,13 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                 }
             }
             Action::Species(s) => {
-                let on = s == st.species;
+                let on = st.custom_species.is_none() && s == st.species;
+                if b.on != on {
+                    b.on = on;
+                }
+            }
+            Action::CustomSpecies(i) => {
+                let on = st.custom_species == Some(i);
                 if b.on != on {
                     b.on = on;
                 }
@@ -657,6 +692,7 @@ fn actions(
     mut current: ResMut<CurrentGame>,
     mut world_gen: ResMut<WorldGen>,
     mut toast: ResMut<Toast>,
+    cache: Res<super::custom_tex::CustomOrganCache>,
     keys: Res<ButtonInput<KeyCode>>,
     overlay: Query<Entity, With<Overlay>>,
 ) {
@@ -712,7 +748,11 @@ fn actions(
         match a {
             Action::Reroll => {
                 st.round += 1;
-                let fresh = offer_seeds(&sim.0, st.round, st.species);
+                let fresh = if let Some(ci) = st.custom_species.and_then(|i| cache.registry.plants.get(i).map(|p| (i, p))) {
+                    offer_custom_seeds(&sim.0, st.round, ci.1, ci.0)
+                } else {
+                    offer_seeds(&sim.0, st.round, st.species)
+                };
                 for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                     if !st.kept[i] {
                         st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
@@ -725,9 +765,27 @@ fn actions(
                 st.dirty = true;
             }
             Action::Species(s) => {
-                if s != st.species {
+                if s != st.species || st.custom_species.is_some() {
                     st.species = s;
+                    st.custom_species = None;
                     let fresh = offer_seeds(&sim.0, st.round, st.species);
+                    for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
+                        if !st.kept[i] {
+                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            st.offers[i] = dna;
+                        }
+                    }
+                    if st.selected.is_some_and(|i| !st.kept[i]) {
+                        st.selected = None;
+                    }
+                    st.dirty = true;
+                }
+            }
+            Action::CustomSpecies(ci) => {
+                if let Some(cp) = cache.registry.plants.get(ci) {
+                    st.custom_species = Some(ci);
+                    st.species = None;
+                    let fresh = offer_custom_seeds(&sim.0, st.round, cp, ci);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
                             st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
@@ -903,6 +961,9 @@ fn actions(
                 let name = st.name.clone();
                 let start = SproutStart::ALL.get(st.start).copied().unwrap_or_default();
                 sim.0.plant_player_with_start(dna, &name, start);
+                if let Some(cp) = st.custom_species.and_then(|ci| cache.registry.plants.get(ci)) {
+                    sim.0.player.apply_custom(cp);
+                }
                 *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING };
                 // A new game: its own save file, written now so it shows in Load straight away.
                 *current = CurrentGame { path: None, created: saves::now() };

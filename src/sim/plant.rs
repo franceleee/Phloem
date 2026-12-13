@@ -302,6 +302,18 @@ pub struct Plant {
     /// nitrogen independent of soil nitrogen, rain washout, or fungal suitors.
     #[serde(default)]
     pub nodules: bool,
+    /// Optional custom plant design id (`plants/<id>/`) authored in Plant Studio.
+    #[serde(default)]
+    pub custom_id: Option<String>,
+    /// Optional custom binomial name for display and saves.
+    #[serde(default)]
+    pub custom_binomial: Option<String>,
+    /// Optional custom 3D morphology overrides from Plant Studio.
+    #[serde(default)]
+    pub custom_morphology: Option<super::custom::Morphology>,
+    /// Optional custom colour/surface overrides from Plant Studio.
+    #[serde(default)]
+    pub custom_surface: Option<super::custom::SurfaceStyle>,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -378,10 +390,27 @@ impl Plant {
             species: None,
             ant_pact: false,
             nodules: false,
+            custom_id: None,
+            custom_binomial: None,
+            custom_morphology: None,
+            custom_surface: None,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
         p
+    }
+
+    /// Attach a custom Plant Studio design's identity, 3D morphology, and surface colours.
+    pub fn apply_custom(&mut self, cp: &super::custom::CustomPlant) {
+        self.custom_id = Some(cp.id.clone());
+        self.custom_binomial = Some(cp.binomial.clone());
+        self.custom_morphology = Some(cp.morphology.clone());
+        self.custom_surface = Some(cp.surface.clone());
+    }
+
+    /// The plant's species name (custom Plant Studio binomial if set, else built-in species).
+    pub fn display_binomial(&self) -> &str {
+        self.custom_binomial.as_deref().unwrap_or(self.kind().binomial)
     }
 
     /// Split the seed's starting reserves at sprouting (ROADMAP 0.0.19).

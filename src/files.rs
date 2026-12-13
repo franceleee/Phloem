@@ -18,6 +18,11 @@ pub fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(|p| p.to_path_buf())
 }
 
+/// The `plants/` folder next to Phloem.exe where custom Plant Studio designs live.
+pub fn plants_dir() -> Option<PathBuf> {
+    exe_dir().map(|d| d.join("plants"))
+}
+
 fn path(name: &str) -> Option<PathBuf> {
     exe_dir().map(|d| d.join(name))
 }

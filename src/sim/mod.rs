@@ -7,6 +7,7 @@ pub mod acclim;
 pub mod autopilot;
 pub mod biome;
 pub mod bloom;
+pub mod custom;
 pub mod gaea;
 pub mod genes;
 pub mod climate;

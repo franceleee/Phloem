@@ -6,6 +6,7 @@ mod below;
 mod camera;
 mod choose;
 mod copy;
+pub mod custom_tex;
 mod gaea;
 mod fallen;
 mod flora_mesh;
@@ -35,6 +36,7 @@ mod signals;
 mod smoke;
 mod sound;
 pub mod species_db;
+mod studio;
 mod textures;
 mod ui;
 mod widgets;
@@ -49,15 +51,18 @@ use bevy::window::{PresentMode, WindowPosition, WindowResolution};
 
 pub enum RunMode {
     Play,
+    /// Open directly into Phloem Plant & Environment Studio.
+    Studio,
     /// `biome`: the smoke test picks this biome on the seed screen before planting.
     Smoke { shots: Option<String>, saves: Option<String>, biome: Biome },
     Headless { days: u32, autopilot: bool, biome: Biome },
 }
 
-/// Choosing a seed first, then playing.
+/// Choosing a seed first, designing in Plant Studio, or playing.
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     Choosing,
+    Studio,
     Playing,
 }
 
@@ -157,6 +162,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
     }
     let (shots, smoke_saves, smoke_biome) = if let RunMode::Smoke { shots, saves, biome } = &mode { (shots.clone(), saves.clone(), *biome) } else { (None, None, Biome::Woodland) };
     let smoke = matches!(mode, RunMode::Smoke { .. });
+    let start_studio = matches!(mode, RunMode::Studio);
     let mut window = Window {
         title: format!("Phloem {}", env!("CARGO_PKG_VERSION")),
         resolution: WindowResolution::new(1600, 900),
@@ -183,7 +189,8 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         .insert_resource(Sim(world))
         // Start paused at the slowest speed: the player starts time when ready.
         .insert_resource(Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING })
-        .insert_resource(Phase::Choosing)
+        .insert_resource(if start_studio { Phase::Studio } else { Phase::Choosing })
+        .insert_resource(custom_tex::CustomOrganCache::load_default())
         .insert_resource(saves::History::from_key(&settings.history))
         .insert_resource(sound::SoundEnabled(!smoke))
         .insert_resource(sound::SoundSettings { muted: settings.sound_muted, volume: settings.sound_volume })
@@ -215,7 +222,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         ))
         .add_plugins(signals::SignalsPlugin)
         .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin, fallen::FallenPlugin, bloom_split::BloomSplitPlugin))
-        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, sound::SoundPlugin, neighbours::NeighboursPlugin))
+        .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, sound::SoundPlugin, neighbours::NeighboursPlugin, studio::StudioPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
         app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).add_plugins(smoke::SmokePlugin);

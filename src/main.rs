@@ -82,6 +82,7 @@ fn main() {
             }
             "--autopilot" => autopilot = true,
             "--classic" => phloem::game::paper::start_classic(),
+            "--studio" => mode = RunMode::Studio,
             "--split-cards" => {
                 // Write every paper card's plain and blooms-only strips, then stop.
                 let Some(dir) = args.get(i + 1) else {
@@ -113,6 +114,7 @@ fn main() {
                 println!("  --sim-days N   run the simulation only (no window) for N days and print a summary");
                 println!("  --autopilot    with --sim-days: the autopilot makes the player's choices");
                 println!("  --classic      draw the rainforest neighbours in 3D instead of the paper look");
+                println!("  --studio       open directly into Phloem Plant & Environment Studio");
                 return;
             }
             other => {

@@ -9,9 +9,10 @@ use super::dna::Dna;
 use super::genes::Gene;
 
 /// How the flowers are pollinated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Pollination {
     /// Coloured petals; insects fly on warm, dry days.
+    #[default]
     Insects,
     /// Small plain flowers; no insects needed, less fruit set, rain washes the pollen down.
     Wind,
@@ -45,9 +46,10 @@ impl Pollination {
 }
 
 /// How the seeds leave the mother plant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SeedTravel {
     /// Animals eat the fruit and drop the seeds far off, scattered.
+    #[default]
     Animals,
     /// The heavy fruit drops under the crown; rodents carry a few off and bury them.
     Drop,
@@ -104,8 +106,9 @@ impl SeedTravel {
 }
 
 /// How the plant spreads from its own tissue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Runners {
+    #[default]
     None,
     /// Runners above ground that root where they touch down.
     Stolons,
@@ -141,8 +144,9 @@ impl Runners {
 }
 
 /// Growth form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Habit {
+    #[default]
     Tree,
     Shrub,
     Herb,
@@ -154,9 +158,10 @@ pub enum Habit {
 }
 
 /// When in the year it flowers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Season {
     /// Any time in the growing season.
+    #[default]
     Growing,
     /// At the start of the wet season (or spring).
     WetStart,

@@ -134,6 +134,87 @@ pub enum Action {
     SoundMute,
     /// Set ambient soundscape volume (0..=100).
     SoundVolume(u8),
+    /// Seed screen: open the Plant & Environment Studio.
+    OpenStudio,
+    /// Plant Studio: return to the seed screen.
+    CloseStudio,
+    /// Seed screen: choose a custom Plant Studio species (index into `CustomRegistry::plants`).
+    CustomSpecies(usize),
+    /// Plant Studio: switch inspector tab (0 Identity, 1 Vectors/Form, 2 Surface/Art, 3 DNA, 4 Environment).
+    StudioTab(usize),
+    /// Plant Studio: select a saved custom plant from the list.
+    StudioSelectPlant(usize),
+    /// Plant Studio: start a fresh blank custom plant.
+    StudioNewPlant,
+    /// Plant Studio: clone a built-in species into a custom plant.
+    StudioCloneBuiltin(usize),
+    /// Plant Studio: save the active plant to `plants/<id>/plant.json`.
+    StudioSavePlant,
+    /// Plant Studio: delete the active plant (two-click confirmation).
+    StudioDeletePlant,
+    /// Plant Studio: toggle global Replace Built-in vs Add to Built-in pack mode.
+    StudioToggleReplace,
+    /// Plant Studio: toggle whether this plant can be played as your seed.
+    StudioTogglePlayable,
+    /// Plant Studio: toggle whether this plant can spawn as a wild rival.
+    StudioToggleRival,
+    /// Plant Studio: toggle a biome tag on this plant.
+    StudioTogglePlantBiome(usize),
+    /// Plant Studio: cycle ecological ways of living.
+    StudioCycleHabit,
+    StudioCycleBodyPlan,
+    StudioCyclePollination,
+    StudioCycleTravel,
+    StudioCycleRunners,
+    StudioCycleSeason,
+    StudioCycleVectorKind,
+    /// Plant Studio: focus a text field for typing (0 binomial, 1 common, 2 author, 3 env name).
+    StudioEditField(usize),
+    /// Plant Studio: adjust one Morphology vector parameter (field index, delta -1 or +1).
+    StudioAdjustMorph(usize, i8),
+    /// Plant Studio: derive coherent physical DNA from the current Morphology vectors.
+    StudioSyncDna,
+    /// Plant Studio: adjust one SurfaceStyle colour channel (slot 0..6, rgb 0..3, delta -1 or +1).
+    StudioAdjustColor(usize, usize, i8),
+    /// Plant Studio: import & auto-cutout a leaf PNG/JPG from disk.
+    StudioImportLeaf,
+    /// Plant Studio: import a bark PNG/JPG from disk.
+    StudioImportBark,
+    /// Plant Studio: generate a procedural starter leaf PNG into `plants/<id>/leaf.png`.
+    StudioGenLeaf,
+    /// Plant Studio: generate a procedural starter bark PNG into `plants/<id>/bark.png`.
+    StudioGenBark,
+    /// Plant Studio: reload leaf/bark PNGs from disk.
+    StudioReloadTex,
+    /// Plant Studio: open `plants/<id>/` in the OS file explorer.
+    StudioOpenFolder,
+    /// Plant Studio: adjust one of the 21 DNA genes (slot 0..21, delta -1 or +1).
+    StudioAdjustGene(usize, i8),
+    /// Plant Studio: copy the plant's DNA code to the clipboard.
+    StudioCopyDna,
+    /// Plant Studio: paste a DNA code from the clipboard into the plant.
+    StudioPasteDna,
+    /// Plant Studio: set the live 3D growth preview age in days.
+    StudioPreviewDays(u32),
+    /// Plant Studio: switch the live 3D preview biome backdrop.
+    StudioPreviewBiome(usize),
+    /// Plant Studio: switch the live 3D preview time of day (0 Dawn, 1 Noon, 2 Dusk).
+    StudioPreviewTime(usize),
+    /// Plant Studio: switch the live 3D bloom/fruit preview (0 Off, 1 Buds, 2 Flowers, 3 Fruit).
+    StudioPreviewBloom(usize),
+    /// Plant Studio: switch the live 3D stress preview (0 Healthy, 1 Thirsty, 2 Low N, 3 Shaded).
+    StudioPreviewStress(usize),
+    /// Plant Studio: run the 5-biome natural selection survival test.
+    StudioRunSurvival,
+    /// Plant Studio: plant the current custom species immediately into a live game.
+    StudioPlayThisPlant,
+    /// Environment Studio: select, create, save, delete, or tune custom environment levels.
+    StudioSelectEnv(usize),
+    StudioNewEnv,
+    StudioSaveEnv,
+    StudioDeleteEnv,
+    StudioCycleEnvBiome,
+    StudioAdjustEnv(usize, i8),
 }
 
 impl Action {
@@ -187,6 +268,52 @@ impl Action {
             Action::Species(_) => "species",
             Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) | Action::GaeaBloomMode | Action::GaeaBloomParam(..) | Action::GaeaBloomDefaults | Action::GaeaBloomSave => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
+            Action::OpenStudio
+            | Action::CloseStudio
+            | Action::CustomSpecies(_)
+            | Action::StudioTab(_)
+            | Action::StudioSelectPlant(_)
+            | Action::StudioNewPlant
+            | Action::StudioCloneBuiltin(_)
+            | Action::StudioSavePlant
+            | Action::StudioDeletePlant
+            | Action::StudioToggleReplace
+            | Action::StudioTogglePlayable
+            | Action::StudioToggleRival
+            | Action::StudioTogglePlantBiome(_)
+            | Action::StudioCycleHabit
+            | Action::StudioCycleBodyPlan
+            | Action::StudioCyclePollination
+            | Action::StudioCycleTravel
+            | Action::StudioCycleRunners
+            | Action::StudioCycleSeason
+            | Action::StudioCycleVectorKind
+            | Action::StudioEditField(_)
+            | Action::StudioAdjustMorph(..)
+            | Action::StudioSyncDna
+            | Action::StudioAdjustColor(..)
+            | Action::StudioImportLeaf
+            | Action::StudioImportBark
+            | Action::StudioGenLeaf
+            | Action::StudioGenBark
+            | Action::StudioReloadTex
+            | Action::StudioOpenFolder
+            | Action::StudioAdjustGene(..)
+            | Action::StudioCopyDna
+            | Action::StudioPasteDna
+            | Action::StudioPreviewDays(_)
+            | Action::StudioPreviewBiome(_)
+            | Action::StudioPreviewTime(_)
+            | Action::StudioPreviewBloom(_)
+            | Action::StudioPreviewStress(_)
+            | Action::StudioRunSurvival
+            | Action::StudioPlayThisPlant
+            | Action::StudioSelectEnv(_)
+            | Action::StudioNewEnv
+            | Action::StudioSaveEnv
+            | Action::StudioDeleteEnv
+            | Action::StudioCycleEnvBiome
+            | Action::StudioAdjustEnv(..) => "plant_studio",
         }
     }
 }
