@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-13 [Gemini], branch 0.0.54 (version 0.0.54): All 43 standard FLORA species playable & editable + art-status badges + in-place neighbour overrides
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\plant-studio`, branched from `0.0.53`.
+- **Full 43-species standard catalog (`src/sim/species.rs`, `src/sim/custom.rs`)**: added `standard_catalog()` and `CatalogSpecies` covering all 43 standard-lifestyle `FLORA` species (14 trees, 5 palms, 3 shrubs, 17 herbs, 4 ferns) using Phloem's existing 6 seed-dispersal and runner mechanics, while keeping retired *Coffea arabica* and the 15 special-lifestyle species (carnivores, parasites, epiphytic orchids/bromeliads, climbing *Vanilla*) cleanly separated in `EXPANSION_ONLY` for future expansions. Added `CustomPlant::from_catalog()`.
+- **Plant Studio Stock Species browser & texture-readiness badges (`src/game/studio.rs`, `src/game/widgets.rs`)**: added the scrollable `Stock (43)` tab with live art badges (`[Custom]`, `[Art ready]`, `[Needs bark]`, `[Needs leaf + bark]`, `[Needs leaf]`) and filter bar (`All`, `Needs art`, `Trees`, `Palms`, `Shrubs`, `Herbs`, `Ferns`). Clicking any species loads it under its real binomial so saving overrides it in-place.
+- **In-place texture overrides for player AND wild neighbours (`src/game/plant_render.rs`, `src/game/flora_render.rs`)**: both `plant_render` and `flora_render` check `CustomOrganCache` by `sanitize_slug(binomial)` before falling back to stock `OrganCard`s or generic 3D meshes, and automatically refresh when custom PNGs are saved or hot-reloaded.
+- **Playable on the seed screen (`src/game/choose.rs`)**: added `All 43 species...` opening a scrollable catalog picker with art badges so any of the 43 standard species can be played directly.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.54` and added the `0.0.54` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 194 passed, 0 failed, 1 ignored (including `standard_catalog_covers_all_non_expansion_flora`).
+- Smoke: `--smoke-test --shots` (`exit=0`) and `--smoke-test --saves` twice (save + Continue, `exit=0` each).
+
 ## 2026-12-12 [Gemini], branch 0.0.53 (version 0.0.53): Phloem Plant & Environment Studio (custom plants, vectors, textures, Add/Replace packs & level designer)
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\plant-studio`, branched from `origin/main` (leaving `workspace/claude-organs` `0.0.52` untouched).
 - **Custom Plant & Environment schema + runtime loader (`src/sim/custom.rs`, `src/sim/species.rs`, `src/sim/plant.rs`, `src/files.rs`)**:

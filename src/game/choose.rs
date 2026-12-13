@@ -65,6 +65,12 @@ pub struct ChooseState {
     pub species: Option<usize>,
     /// Optional custom Plant Studio species selected on the seed screen.
     pub custom_species: Option<usize>,
+    /// Optional standard-catalog species selected on the seed screen (index into `catalog`).
+    pub catalog_species: Option<usize>,
+    /// All 43 standard-lifestyle `FLORA` species available to play.
+    catalog: Vec<crate::sim::species::CatalogSpecies>,
+    /// True when the full scrollable species catalog picker is open on the seed screen.
+    picking_species: bool,
     /// True when the Load list was opened mid-game so Back/Esc returns to the running plant.
     return_to_playing: bool,
 }
@@ -101,12 +107,19 @@ fn offer_custom_seeds(world: &crate::sim::World, round: u32, cp: &crate::sim::cu
     (0..3).map(|_| cp.random_dna(&mut rng)).collect()
 }
 
+fn offer_catalog_seeds(world: &crate::sim::World, round: u32, cat: &crate::sim::species::CatalogSpecies, idx: usize) -> Vec<Dna> {
+    use rand::SeedableRng;
+    let seed = world.seed ^ ((round as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)) ^ ((idx as u64 + 1) << 28);
+    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
+    (0..3).map(|_| cat.random_dna(&mut rng)).collect()
+}
+
 fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = offer_seeds(&sim.0, 0, None);
     let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
     let all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, custom_species: None, return_to_playing: false });
+    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, custom_species: None, catalog_species: None, catalog: crate::sim::species::standard_catalog(), picking_species: false, return_to_playing: false });
 }
 
 impl ChooseState {
@@ -202,6 +215,10 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     spawn_games(panel, &st);
                     return;
                 }
+                if st.picking_species {
+                    spawn_catalog_picker(panel, &st, &cache);
+                    return;
+                }
                 panel.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
                     row.spawn((Text::new("Choose your seed"), font(TYPE_FIGURE), TextColor(TEXT)));
                     row.spawn(Node { flex_grow: 1.0, ..default() });
@@ -241,6 +258,16 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                             };
                             row.spawn(button(label, Action::Species(Some(i)), tip));
                         }
+                        let all_lbl = if let Some(ci) = st.catalog_species.and_then(|i| st.catalog.get(i)) {
+                            format!("All {} ({})", st.catalog.len(), ci.binomial)
+                        } else {
+                            format!("All {} species...", st.catalog.len())
+                        };
+                        row.spawn(button(
+                            all_lbl,
+                            Action::ToggleAllSpecies,
+                            format!("Browse all {} standard species\nPick any tree, palm, shrub, herb, or fern in the catalog (shows which ones already have art vs need textures).", st.catalog.len()),
+                        ));
                     }
                     for (i, cp) in cache.registry.plants.iter().enumerate() {
                         if !cp.playable {
@@ -277,6 +304,33 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                 });
             });
         });
+}
+
+/// Scrollable full-catalog species picker on the seed screen (all 43 standard species + art badges).
+fn spawn_catalog_picker(panel: &mut ChildSpawnerCommands, st: &ChooseState, cache: &super::custom_tex::CustomOrganCache) {
+    panel.spawn((Text::new(format!("Choose any of {} standard species", st.catalog.len())), font(TYPE_FIGURE), TextColor(TEXT)));
+    panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(6), width: px(760), height: px(500), ..default() }).with_children(|wrap| {
+        let area = wrap
+            .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(5), min_height: px(0), ..default() }, true))
+            .with_children(|list| {
+                for (i, cat) in st.catalog.iter().enumerate() {
+                    let (badge, badge_col, _) = super::studio::species_art_badge(cat.binomial, cat.habit, cache);
+                    let label = format!("{} — {} ({:?})", cat.binomial, cat.common, cat.habit);
+                    let tip = format!("{}, {}\n{}.\nArt status: {}.", cat.binomial, cat.common, cat.ways(), badge);
+                    list.spawn(Node { width: percent(100), column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                        row.spawn(button(label, Action::CatalogSpecies(i), tip));
+                        row.spawn(Node { flex_grow: 1.0, ..default() });
+                        row.spawn((Text::new(badge), font(TYPE_SMALL), TextColor(badge_col)));
+                    });
+                }
+            })
+            .id();
+        wrap.spawn(scroll_bar(area));
+    });
+    panel.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+        row.spawn(Node { flex_grow: 1.0, ..default() });
+        row.spawn(button("Back", Action::ToggleAllSpecies, "Back\nReturns to the seed choice screen."));
+    });
 }
 
 /// The Load view: every saved game, newest first. Unreadable files are shown greyed out with the
@@ -639,13 +693,25 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                 }
             }
             Action::Species(s) => {
-                let on = st.custom_species.is_none() && s == st.species;
+                let on = st.custom_species.is_none() && st.catalog_species.is_none() && s == st.species;
                 if b.on != on {
                     b.on = on;
                 }
             }
             Action::CustomSpecies(i) => {
                 let on = st.custom_species == Some(i);
+                if b.on != on {
+                    b.on = on;
+                }
+            }
+            Action::CatalogSpecies(i) => {
+                let on = st.catalog_species == Some(i);
+                if b.on != on {
+                    b.on = on;
+                }
+            }
+            Action::ToggleAllSpecies => {
+                let on = st.catalog_species.is_some();
                 if b.on != on {
                     b.on = on;
                 }
@@ -750,6 +816,8 @@ fn actions(
                 st.round += 1;
                 let fresh = if let Some(ci) = st.custom_species.and_then(|i| cache.registry.plants.get(i).map(|p| (i, p))) {
                     offer_custom_seeds(&sim.0, st.round, ci.1, ci.0)
+                } else if let Some(ci) = st.catalog_species.and_then(|i| st.catalog.get(i).map(|c| (i, c))) {
+                    offer_catalog_seeds(&sim.0, st.round, ci.1, ci.0)
                 } else {
                     offer_seeds(&sim.0, st.round, st.species)
                 };
@@ -765,9 +833,10 @@ fn actions(
                 st.dirty = true;
             }
             Action::Species(s) => {
-                if s != st.species || st.custom_species.is_some() {
+                if s != st.species || st.custom_species.is_some() || st.catalog_species.is_some() {
                     st.species = s;
                     st.custom_species = None;
+                    st.catalog_species = None;
                     let fresh = offer_seeds(&sim.0, st.round, st.species);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
@@ -785,7 +854,31 @@ fn actions(
                 if let Some(cp) = cache.registry.plants.get(ci) {
                     st.custom_species = Some(ci);
                     st.species = None;
+                    st.catalog_species = None;
                     let fresh = offer_custom_seeds(&sim.0, st.round, cp, ci);
+                    for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
+                        if !st.kept[i] {
+                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            st.offers[i] = dna;
+                        }
+                    }
+                    if st.selected.is_some_and(|i| !st.kept[i]) {
+                        st.selected = None;
+                    }
+                    st.dirty = true;
+                }
+            }
+            Action::ToggleAllSpecies => {
+                st.picking_species = !st.picking_species;
+                st.dirty = true;
+            }
+            Action::CatalogSpecies(ci) => {
+                if let Some(cat) = st.catalog.get(ci).cloned() {
+                    st.catalog_species = Some(ci);
+                    st.species = None;
+                    st.custom_species = None;
+                    st.picking_species = false;
+                    let fresh = offer_catalog_seeds(&sim.0, st.round, &cat, ci);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
                             st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
@@ -963,6 +1056,10 @@ fn actions(
                 sim.0.plant_player_with_start(dna, &name, start);
                 if let Some(cp) = st.custom_species.and_then(|ci| cache.registry.plants.get(ci)) {
                     sim.0.player.apply_custom(cp);
+                } else if let Some(cat) = st.catalog_species.and_then(|ci| st.catalog.get(ci)) {
+                    let slug = crate::sim::custom::sanitize_slug(cat.binomial);
+                    let cp = cache.registry.by_id(&slug).cloned().unwrap_or_else(|| crate::sim::custom::CustomPlant::from_catalog(cat));
+                    sim.0.player.apply_custom(&cp);
                 }
                 *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING };
                 // A new game: its own save file, written now so it shows in Load straight away.

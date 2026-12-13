@@ -92,13 +92,14 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
     commands.insert_resource(PlantMeshes { stems, bark, leaves, kit: None, custom_gen: 0, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
 }
 
-/// The species card your plant should wear: with the paper look on, its species' kit in both
-/// Rainforest and Woodland; with Paper look off (`--classic`), the drawn leaves.
+/// The species card your plant should wear: with the paper look on, its species' kit (using its
+/// display binomial so any of the 43 catalog species wears its own stock card if it has one);
+/// with Paper look off (`--classic`), the drawn leaves.
 fn wanted_kit(sim: &Sim, look: &super::paper::PaperLook, _gaea: &super::gaea::GaeaView) -> Option<&'static OrganCard> {
     if !look.0 {
         return None;
     }
-    organs::kit(sim.0.player.kind().binomial)
+    organs::kit(sim.0.player.display_binomial()).or_else(|| organs::kit(sim.0.player.kind().binomial))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -117,15 +118,21 @@ fn rebuild_plant(
     mut images: ResMut<Assets<Image>>,
 ) {
     pm.since += time.delta_secs();
-    // Prefer custom Plant Studio textures when this plant has a custom_id and PNGs in plants/<id>/.
+    // Prefer custom Plant Studio textures when this plant has a custom_id or an in-place binomial override.
+    let lookup_id = sim
+        .0
+        .player
+        .custom_id
+        .clone()
+        .unwrap_or_else(|| crate::sim::custom::sanitize_slug(sim.0.player.display_binomial()));
     let custom_dyn = if look.0 {
-        sim.0.player.custom_id.as_deref().and_then(|id| custom_cache.get_or_reload(id, &mut images).cloned())
+        custom_cache.get_or_reload(&lookup_id, &mut images).cloned()
     } else {
         None
     };
 
     let (want_key, want_view, custom_gen) = if let Some(dyn_org) = &custom_dyn {
-        let key = sim.0.player.custom_id.clone().map(|id| format!("custom:{id}"));
+        let key = Some(format!("custom:{lookup_id}"));
         let view = if dyn_org.leaf_handle.is_some() { Some(dyn_org.view) } else { None };
         (key, view, dyn_org.generation)
     } else {

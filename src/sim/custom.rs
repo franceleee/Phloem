@@ -369,6 +369,32 @@ impl CustomPlant {
         }
     }
 
+    /// Load any standard-lifestyle `CatalogSpecies` into an editable `CustomPlant` under its real
+    /// binomial so saving it overrides that species in-place (both playable and wild neighbours).
+    pub fn from_catalog(cat: &super::species::CatalogSpecies) -> Self {
+        let mut p = Self::new_blank(cat.binomial);
+        p.binomial = cat.binomial.to_string();
+        p.common = cat.common.to_string();
+        p.habit = cat.habit;
+        p.pollination = cat.pollination;
+        p.travel = cat.travel;
+        p.runners = cat.runners;
+        p.season = cat.season;
+        p.body_plan = BodyPlanKind::from_habit(cat.habit);
+        p.max_height = match cat.habit {
+            Habit::Tree => 26.0,
+            Habit::Palm => 20.0,
+            Habit::Shrub => 6.0,
+            Habit::Fern | Habit::Herb => 2.0,
+            Habit::Climber => 18.0,
+            Habit::Epiphyte => 1.5,
+        };
+        for &(g, t, lo, hi) in &cat.values {
+            p.set_gene(g, t, lo, hi);
+        }
+        p
+    }
+
     /// Clone any built-in starter species (`SPECIES[index]`) as an editable starting point.
     pub fn clone_from_builtin(index: usize) -> Self {
         let sp = &SPECIES[index.min(SPECIES.len().saturating_sub(1))];
