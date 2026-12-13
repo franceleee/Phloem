@@ -68,6 +68,19 @@ pub const WETLAND_FLOOR: Color = Color::srgb(0.26, 0.40, 0.25);
 pub const WETLAND_SOIL: Color = Color::srgb(0.24, 0.20, 0.16);
 pub const ALPINE_FLOOR: Color = Color::srgb(0.46, 0.56, 0.38);
 pub const ALPINE_SOIL: Color = Color::srgb(0.50, 0.50, 0.52);
+/// Biome-specific tuft palettes (Desert sage/straw, Wetland emerald/teal, Alpine olive/tussock).
+pub const DESERT_TUFTS: [Color; 4] = [Color::srgb(0.66, 0.60, 0.36), Color::srgb(0.56, 0.58, 0.38), Color::srgb(0.72, 0.62, 0.38), Color::srgb(0.50, 0.54, 0.36)];
+pub const WETLAND_TUFTS: [Color; 4] = [Color::srgb(0.20, 0.46, 0.28), Color::srgb(0.26, 0.54, 0.30), Color::srgb(0.18, 0.40, 0.32), Color::srgb(0.32, 0.52, 0.24)];
+pub const ALPINE_TUFTS: [Color; 4] = [Color::srgb(0.42, 0.52, 0.32), Color::srgb(0.50, 0.56, 0.34), Color::srgb(0.38, 0.48, 0.34), Color::srgb(0.56, 0.54, 0.36)];
+/// Biome rock material tints (sandstone ochre in Desert, cool granite slate in Alpine).
+pub const DESERT_ROCK_TINT: Color = Color::srgb(1.12, 0.88, 0.66);
+pub const ALPINE_ROCK_TINT: Color = Color::srgb(0.88, 0.91, 0.96);
+/// Deep reflective peat-bog water pool for Wetland.
+pub const WETLAND_PUDDLE: Color = Color::srgb(0.22, 0.31, 0.28);
+/// Biome wildflower palettes.
+pub const DESERT_FLOWERS: [Color; 4] = [Color::srgb(0.98, 0.78, 0.18), Color::srgb(0.94, 0.44, 0.24), Color::srgb(0.96, 0.92, 0.78), Color::srgb(0.96, 0.58, 0.22)];
+pub const WETLAND_FLOWERS: [Color; 4] = [Color::srgb(0.98, 0.84, 0.20), Color::srgb(0.52, 0.42, 0.86), Color::srgb(0.96, 0.95, 0.90), Color::srgb(0.90, 0.48, 0.68)];
+pub const ALPINE_FLOWERS: [Color; 4] = [Color::srgb(0.24, 0.48, 0.94), Color::srgb(0.97, 0.97, 0.95), Color::srgb(0.92, 0.42, 0.64), Color::srgb(0.98, 0.86, 0.32)];
 
 // Sky and light
 pub const SKY_DAY: Color = Color::srgb(0.64, 0.79, 0.88);

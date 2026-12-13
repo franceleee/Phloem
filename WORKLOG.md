@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.50 (version 0.0.50): Biome-specific diorama ground cover, rocks, bog pools & wildflowers (Desert, Wetland, Alpine)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.49`.
+- **Biome diorama ground & prop palettes (`src/game/palette.rs`, `src/game/scene.rs`)**:
+  - **Desert:** sparse golden/sage tussock tufts (~28% density, no ferns), warm sandstone rock tint (`DESERT_ROCK_TINT`) with scattered sandstone cobbles, marigold/coral/cream desert wildflowers (`DESERT_FLOWERS`), no damp logs, puddles, or mushrooms.
+  - **Wetland:** dense lush emerald sedge/fern cover (~42% ferns), abundant wide reflective peat-bog pools (`WETLAND_PUDDLE`), mossy logs, and marsh wildflowers (`WETLAND_FLOWERS`).
+  - **Alpine:** low wind-hugging olive tussocks (no ferns), abundant cool granite scree boulders (`ALPINE_ROCK_TINT`), gentian/edelweiss/alpine-rose wildflowers (`ALPINE_FLOWERS`), and no bog puddles.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.50` and added the `0.0.50` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 188 passed, 0 failed, 1 ignored.
+- Smoke: Desert (`exit=0`), Wetland (`exit=0`), Alpine (`exit=0`), and `--saves` twice (save + Continue, `exit=0` each). Visually inspected `10_summer_dawn.png` across all three biomes.
+
 ## 2026-12-12 [Gemini], branch 0.0.49 (version 0.0.49): Player plant 3D cupped flowers, hanging fruit/pods, and palm/fern silhouettes
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.48`.
 - **Sculpted 3D player flowers & fruit (`src/game/plant_render.rs`)**: upgraded `flower_mesh` to match the 0.0.44 3D botanical quality — swelling petal-tinted buds in 5-sepal green calyxes, 5-petal 2-segment cupped 3D blossoms with domed golden stamen hearts, and hanging pedicel-mounted plump 3D fruit/pods shaped by `SeedTravel` (`Pods`/`Animals` elongated, `Drop` stout nut capsule, `Water`/`Wind` plump drupe), all shaded with `bake_shade`.

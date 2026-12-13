@@ -225,8 +225,10 @@ pub struct Dew {
     pub phase: f32,
 }
 
-/// Grass, fern tufts and rocks for a world. Tufts avoid the player's clearing.
+/// Grass, fern tufts, logs, pools, flowers, mushrooms and rocks for a world, tuned per biome.
 fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, cover_mats: &[Handle<StandardMaterial>]) {
+    use crate::sim::biome::Biome;
+    let biome = w.biome();
     let (blade, fern, rock_mesh, rock_mat) = (&a.blade, &a.fern, &a.rock_mesh, &a.rock_mat);
     let mut crng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x6A55);
     let po = w.player.origin;
@@ -237,7 +239,12 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                 continue;
             }
             let moist = w.soil.capacity[i][0] / 40.0;
-            let n = (1.0 + moist * 3.0) as usize + crng.random_range(0..3);
+            let n = match biome {
+                Biome::Desert => if crng.random::<f32>() < 0.28 { 1 } else { 0 },
+                Biome::Alpine => if crng.random::<f32>() < 0.65 { 1 + crng.random_range(0..2) } else { 0 },
+                Biome::Wetland => (1.5 + moist * 3.5) as usize + crng.random_range(0..3),
+                _ => (1.0 + moist * 3.0) as usize + crng.random_range(0..3),
+            };
             for _ in 0..n {
                 let (cx, cz) = w.soil.cell_centre(x, z);
                 let px = cx + crng.random_range(-0.25..0.25);
@@ -245,8 +252,18 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                 if (px - po.x).powi(2) + (pz - po.z).powi(2) < 0.35 * 0.35 {
                     continue;
                 }
-                let is_fern = crng.random::<f32>() < 0.25;
-                let s = if is_fern { crng.random_range(0.12..0.3) } else { crng.random_range(0.06..0.16) };
+                let fern_chance = match biome {
+                    Biome::Desert | Biome::Alpine => 0.0,
+                    Biome::Wetland => 0.42,
+                    _ => 0.25,
+                };
+                let is_fern = crng.random::<f32>() < fern_chance;
+                let s = match biome {
+                    Biome::Desert => crng.random_range(0.05..0.12),
+                    Biome::Alpine => crng.random_range(0.04..0.10),
+                    Biome::Wetland => if is_fern { crng.random_range(0.14..0.34) } else { crng.random_range(0.08..0.20) },
+                    _ => if is_fern { crng.random_range(0.12..0.3) } else { crng.random_range(0.06..0.16) },
+                };
                 let yaw = crng.random_range(0.0..6.28);
                 commands.spawn((
                     Decor(Vec3::new(px, 0.0, pz)),
@@ -281,7 +298,8 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
             if w.soil.rock[i] || (cx - po.x).powi(2) + (cz - po.z).powi(2) < 1.2 * 1.2 {
                 continue;
             }
-            if w.ground_light[i] < 0.6 && lrng.random::<f32>() < 0.012 {
+            let log_ok = !matches!(biome, Biome::Desert | Biome::Alpine);
+            if log_ok && w.ground_light[i] < 0.6 && lrng.random::<f32>() < 0.012 {
                 let len = lrng.random_range(0.7..1.6);
                 let r = lrng.random_range(0.05..0.1);
                 commands.spawn((
@@ -294,7 +312,13 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                         .with_rotation(Quat::from_rotation_y(lrng.random_range(0.0..std::f32::consts::PI))),
                 ));
             }
-            if w.soil.capacity[i][0] > 32.0 && lrng.random::<f32>() < 0.18 {
+            let (puddle_cap, puddle_chance, puddle_min, puddle_max) = match biome {
+                Biome::Desert => (999.0, 0.0, 0.0, 0.0),
+                Biome::Alpine => (999.0, 0.0, 0.0, 0.0),
+                Biome::Wetland => (26.0, 0.38, 0.26, 0.52),
+                _ => (32.0, 0.18, 0.18, 0.38),
+            };
+            if w.soil.capacity[i][0] > puddle_cap && lrng.random::<f32>() < puddle_chance {
                 commands.spawn((
                     Decor(Vec3::new(cx, 0.0, cz)),
                     Mesh3d(a.puddle_mesh.clone()),
@@ -303,7 +327,7 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                         .with_scale(Vec3::ZERO)
                         .with_rotation(Quat::from_rotation_y(lrng.random_range(0.0..6.28))),
                     bevy::light::NotShadowCaster,
-                    Puddle { size: lrng.random_range(0.18..0.38) },
+                    Puddle { size: lrng.random_range(puddle_min..puddle_max) },
                 ));
             }
         }
@@ -337,27 +361,29 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
         }
     }
     // Mushrooms in small clusters on damp, shaded cells (sized 0 until the season comes).
-    let mut mrng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0xF0F1);
-    for z in 0..GRID {
-        for x in 0..GRID {
-            let i = w.soil.idx(x, z);
-            if w.soil.rock[i] || w.soil.capacity[i][0] < 25.0 || mrng.random::<f32>() > 0.06 {
-                continue;
-            }
-            let (cx, cz) = w.soil.cell_centre(x, z);
-            if (cx - po.x).powi(2) + (cz - po.z).powi(2) < 0.5 * 0.5 {
-                continue;
-            }
-            for _ in 0..mrng.random_range(1..5) {
-                let p = Vec3::new(cx + mrng.random_range(-0.2..0.2), w.soil.height[i], cz + mrng.random_range(-0.2..0.2));
-                commands.spawn((
-                    Decor(Vec3::new(p.x, 0.0, p.z)),
-                    Mesh3d(a.mushroom_mesh.clone()),
-                    MeshMaterial3d(a.mushroom_mat.clone()),
-                    Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(mrng.random_range(0.0..6.28))),
-                    bevy::light::NotShadowCaster,
-                    Mushroom { size: mrng.random_range(0.025..0.06) },
-                ));
+    if biome != Biome::Desert {
+        let mut mrng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0xF0F1);
+        for z in 0..GRID {
+            for x in 0..GRID {
+                let i = w.soil.idx(x, z);
+                if w.soil.rock[i] || w.soil.capacity[i][0] < 25.0 || mrng.random::<f32>() > 0.06 {
+                    continue;
+                }
+                let (cx, cz) = w.soil.cell_centre(x, z);
+                if (cx - po.x).powi(2) + (cz - po.z).powi(2) < 0.5 * 0.5 {
+                    continue;
+                }
+                for _ in 0..mrng.random_range(1..5) {
+                    let p = Vec3::new(cx + mrng.random_range(-0.2..0.2), w.soil.height[i], cz + mrng.random_range(-0.2..0.2));
+                    commands.spawn((
+                        Decor(Vec3::new(p.x, 0.0, p.z)),
+                        Mesh3d(a.mushroom_mesh.clone()),
+                        MeshMaterial3d(a.mushroom_mat.clone()),
+                        Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(mrng.random_range(0.0..6.28))),
+                        bevy::light::NotShadowCaster,
+                        Mushroom { size: mrng.random_range(0.025..0.06) },
+                    ));
+                }
             }
         }
     }
@@ -365,11 +391,28 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
     for z in 0..GRID {
         for x in 0..GRID {
             let i = w.soil.idx(x, z);
-            if !w.soil.rock[i] || rng.random::<f32>() < 0.55 {
+            let (cx, cz) = w.soil.cell_centre(x, z);
+            if (cx - po.x).powi(2) + (cz - po.z).powi(2) < 0.7 * 0.7 {
                 continue;
             }
-            let (cx, cz) = w.soil.cell_centre(x, z);
-            let s = rng.random_range(0.08..0.24);
+            let spawn_rock = if w.soil.rock[i] {
+                let skip = match biome {
+                    Biome::Desert | Biome::Alpine => 0.28,
+                    _ => 0.55,
+                };
+                rng.random::<f32>() >= skip
+            } else {
+                // Scattered sandstone cobbles in Desert and scree stones in Alpine.
+                matches!(biome, Biome::Desert | Biome::Alpine) && rng.random::<f32>() < 0.045
+            };
+            if !spawn_rock {
+                continue;
+            }
+            let s = match biome {
+                Biome::Desert => rng.random_range(0.10..0.30),
+                Biome::Alpine => rng.random_range(0.08..0.26),
+                _ => rng.random_range(0.08..0.24),
+            };
             let jitter = Vec3::new(rng.random_range(-0.15..0.15), 0.0, rng.random_range(-0.15..0.15));
             commands.spawn((
                 Decor(Vec3::new(cx, 0.0, cz) + jitter),
@@ -1036,6 +1079,26 @@ fn tuft_mesh(fern: bool) -> Mesh {
     build_mesh(pos, nor, col).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
 }
 
+pub(super) fn biome_rock_tint(b: crate::sim::biome::Biome) -> Color {
+    match b {
+        crate::sim::biome::Biome::Desert => pal::DESERT_ROCK_TINT,
+        crate::sim::biome::Biome::Alpine => pal::ALPINE_ROCK_TINT,
+        _ => Color::WHITE,
+    }
+}
+
+pub(super) fn biome_flower_palette(b: crate::sim::biome::Biome, rf: bool) -> [Color; 4] {
+    if rf || b == crate::sim::biome::Biome::Rainforest {
+        return pal::RF_FLOWERS;
+    }
+    match b {
+        crate::sim::biome::Biome::Desert => pal::DESERT_FLOWERS,
+        crate::sim::biome::Biome::Wetland => pal::WETLAND_FLOWERS,
+        crate::sim::biome::Biome::Alpine => pal::ALPINE_FLOWERS,
+        _ => pal::FLOWERS,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn tint_ground_cover(
     sim: Res<Sim>,
@@ -1045,26 +1108,40 @@ fn tint_ground_cover(
     ground: Option<Res<GroundState>>,
     gaea: Res<super::gaea::GaeaView>,
     paper: Res<super::paper::PaperLook>,
-    mut look: Local<(bool, bool)>,
+    mut look: Local<(bool, bool, crate::sim::biome::Biome)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut first: Local<bool>,
 ) {
     let Some(mut cover) = cover else { return };
+    let biome = sim.0.biome();
     let rf = gaea.rainforest;
     // The paper look keeps the cut-out grass and ferns in the rainforest too (the 3D leaf tufts
     // read as dark blots among the paper plants).
     let paper_rf = rf && paper.0;
-    let look_changed = (rf, paper_rf) != *look;
+    let look_changed = (rf, paper_rf, biome) != *look;
     if look_changed || !*first {
         // Grass blades become small broad-leaved ground cover in classic rainforest; ferns stay ferns.
-        *look = (rf, paper_rf);
+        *look = (rf, paper_rf, biome);
         if let Some(d) = &decor {
             if let Some(mut m) = meshes.get_mut(&d.blade) {
                 *m = if rf && !paper_rf { super::rainforest::ground_leaf_tuft() } else { tuft_mesh(false) };
             }
+            if let Some(mut rm) = mats.get_mut(&d.rock_mat) {
+                rm.base_color = biome_rock_tint(biome);
+            }
+            let fcols = biome_flower_palette(biome, rf);
+            for (h, col) in d.flower_mats.iter().zip(fcols) {
+                if let Some(mut fm) = mats.get_mut(h) {
+                    fm.base_color = col;
+                }
+            }
             if let Some(mut pm) = mats.get_mut(&d.puddle_mat) {
-                if paper_rf {
+                if biome == crate::sim::biome::Biome::Wetland {
+                    pm.base_color = pal::WETLAND_PUDDLE;
+                    pm.perceptual_roughness = 0.08;
+                    pm.reflectance = 0.72;
+                } else if paper_rf {
                     // Muted tea-water pool (like the flooded base of the botanical habitat cards).
                     pm.base_color = pal::PAPER_PUDDLE;
                     pm.perceptual_roughness = 0.35;
@@ -1098,7 +1175,12 @@ fn tint_ground_cover(
     } else if rf {
         (pal::RF_TUFTS, pal::FOREST_FLOOR, 0.2, pal::RF_DRY_TUFTS)
     } else {
-        (pal::TUFTS, season_grass(&sim), 0.55, pal::RF_DRY_TUFTS)
+        match biome {
+            crate::sim::biome::Biome::Desert => (pal::DESERT_TUFTS, pal::DESERT_FLOOR, 0.35, pal::DESERT_FLOOR),
+            crate::sim::biome::Biome::Wetland => (pal::WETLAND_TUFTS, pal::WETLAND_FLOOR, 0.35, pal::RF_DRY_TUFTS),
+            crate::sim::biome::Biome::Alpine => (pal::ALPINE_TUFTS, pal::ALPINE_FLOOR, 0.40, pal::RF_DRY_TUFTS),
+            _ => (pal::TUFTS, season_grass(&sim), 0.55, pal::RF_DRY_TUFTS),
+        }
     };
     let dry = if rf { rf_dry_look(&sim) * 0.9 } else { 0.0 };
     for k in 0..cover.mats.len() {
