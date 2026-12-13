@@ -309,6 +309,74 @@ fn mul_tint(t: [f32; 4], s: [f32; 3]) -> [f32; 4] {
     [t[0] * s[0], t[1] * s[1], t[2] * s[2], t[3]]
 }
 
+/// Sculpted 3D fibrous rhizome crown for ferns (`Habit::Fern`), anchoring the clumping frond
+/// rosette solidly into the soil with dark ground-contact AO.
+#[allow(clippy::too_many_arguments)]
+fn fern_rhizome(bp: &mut Vec<[f32; 3]>, bn: &mut Vec<[f32; 3]>, bc: &mut Vec<[f32; 4]>, bu: &mut Vec<[f32; 2]>, base: Vec3, r: f32, bark_col: Color) {
+    let mound_r = (r * 3.8).clamp(0.018, 0.14);
+    let mound_h = (r * 2.4).clamp(0.012, 0.08);
+    let sink = (r * 1.1).clamp(0.006, 0.03);
+    let target = pal::mix(pal::BARK_OLD, pal::WET_SOIL, 0.45);
+    let t_col = organs::tint(target, bark_col);
+    let segs = 8usize;
+    let pt = |k: usize, y: f32, rad: f32| {
+        let ang = k as f32 / segs as f32 * std::f32::consts::TAU;
+        let bump = 0.88 + 0.24 * hash01(k as u32, 71);
+        base + Vec3::new(ang.cos() * rad * bump, y, ang.sin() * rad * bump)
+    };
+    let apex = base + Vec3::Y * mound_h;
+    let mid_y = mound_h * 0.45;
+    for k in 0..segs {
+        let (m0, m1) = (pt(k, mid_y, mound_r * 0.82), pt(k + 1, mid_y, mound_r * 0.82));
+        let (b0, b1) = (pt(k, -sink, mound_r * 1.12), pt(k + 1, -sink, mound_r * 1.12));
+        let n_top = (m0 - apex).cross(m1 - apex).normalize_or(Vec3::Y);
+        let n_bot = (b0 - m0).cross(b1 - m0).normalize_or(Vec3::Y);
+        let c_apex = mul_tint(t_col, bake_shade(n_top, 0.92));
+        let c_mid = mul_tint(t_col, bake_shade(n_top, 0.78));
+        let c_bot = mul_tint(t_col, bake_shade(n_bot, 0.48));
+        tri(bp, bn, bc, apex, m1, m0, c_apex, c_mid, c_mid);
+        tri(bp, bn, bc, m0, b1, b0, c_mid, c_bot, c_bot);
+        tri(bp, bn, bc, m0, m1, b1, c_mid, c_mid, c_bot);
+        let (u0, u1) = (bark_u(k % 6), bark_u((k + 1) % 6));
+        bu.extend([[0.5, 0.8], [u1, 0.4], [u0, 0.4]]);
+        bu.extend([[u0, 0.4], [u1, 0.0], [u0, 0.0], [u0, 0.4], [u1, 0.4], [u1, 0.0]]);
+    }
+}
+
+/// Coiled green fern fiddlehead (crozier) at a growing fern shoot tip.
+#[allow(clippy::too_many_arguments)]
+fn fiddlehead_tip(sp: &mut Vec<[f32; 3]>, sn: &mut Vec<[f32; 3]>, sc: &mut Vec<[f32; 4]>, b: Vec3, axis: Vec3, side: Vec3, up2: Vec3, r: f32, col: Color) {
+    let coil_r = (r * 2.2).max(0.005);
+    let tube_r = (r * 0.85).max(0.0022);
+    let steps = 7usize;
+    let mut prev_c = b;
+    for s in 1..=steps {
+        let t = s as f32 / steps as f32;
+        let ang = t * std::f32::consts::PI * 1.65;
+        let shrink = 1.0 - t * 0.55;
+        let cur_c = b + axis * (coil_r * 1.8 * t.powf(0.75) + ang.sin() * coil_r * 0.65 * shrink)
+            + side * ((1.0 - ang.cos()) * coil_r * 0.75 * shrink);
+        let seg_dir = (cur_c - prev_c).normalize_or(axis);
+        let s1 = seg_dir.cross(up2).normalize_or(side);
+        let s2 = seg_dir.cross(s1).normalize_or(up2);
+        let r0 = tube_r * (1.0 - (s - 1) as f32 / steps as f32 * 0.45);
+        let r1 = tube_r * (1.0 - t * 0.45);
+        for k in 0..4 {
+            let a0 = k as f32 / 4.0 * std::f32::consts::TAU;
+            let a1 = (k + 1) as f32 / 4.0 * std::f32::consts::TAU;
+            let off0 = s1 * a0.cos() + s2 * a0.sin();
+            let off1 = s1 * a1.cos() + s2 * a1.sin();
+            let (p00, p01) = (prev_c + off0 * r0, prev_c + off1 * r0);
+            let (p10, p11) = (cur_c + off0 * r1, cur_c + off1 * r1);
+            let nrm = (p10 - p00).cross(p11 - p00).normalize_or(Vec3::Y);
+            let c0 = mul_tint(lin(col), bake_shade(nrm, 0.88 + 0.12 * t));
+            tri(sp, sn, sc, p00, p10, p11, c0, c0, c0);
+            tri(sp, sn, sc, p00, p11, p01, c0, c0, c0);
+        }
+        prev_c = cur_c;
+    }
+}
+
 /// Sculpted 3D root collar and flared buttress roots anchoring node 0 solidly into the soil,
 /// wrapped in the bark texture with dark ground-contact AO so the plant never looks floaty.
 #[allow(clippy::too_many_arguments)]
@@ -388,15 +456,24 @@ fn leaf_colour(start: Color, l: &Leaf) -> Color {
 /// lateral camber (5 columns across), baked 3D hemisphere/sun/AO vertex shading so the texture
 /// carries rich botanical detail over a tactile low-poly 3D frame (Metroid Prime 3 style).
 #[allow(clippy::too_many_arguments)]
-fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: &OrganCard, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool) {
+fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: &OrganCard, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, habit: crate::sim::species::Habit) {
     let w = k.half * len;
     let point = |t: f32, s: f32| -> Vec3 {
         let tc = t.clamp(0.0, 1.0);
-        // Natural lengthwise midrib arch + water-stress droop.
-        let arch = (tc * std::f32::consts::PI).sin() * 0.13 - tc * tc * (0.11 + droop * 0.38);
-        // Organic 3D cupped lamina camber: rises gently off the midrib, then rolls softly down at margins.
+        // Natural lengthwise midrib arch + water-stress droop; palms and ferns arch higher then fountain outward.
+        let arch = match habit {
+            crate::sim::species::Habit::Palm => (tc * std::f32::consts::PI).sin() * 0.24 - tc * tc * (0.26 + droop * 0.35),
+            crate::sim::species::Habit::Fern => (tc * std::f32::consts::PI).sin() * 0.22 - tc * tc * (0.28 + droop * 0.38),
+            _ => (tc * std::f32::consts::PI).sin() * 0.13 - tc * tc * (0.11 + droop * 0.38),
+        };
+        // Organic 3D cupped lamina camber: palms get a pleated fan wave across the blade.
         let as_ = s.abs();
-        let camber = (as_ * 0.24 - as_ * as_ * 0.16) * (0.4 + 0.6 * (tc * std::f32::consts::PI).sin());
+        let camber = if habit == crate::sim::species::Habit::Palm {
+            let pleat = (as_ * std::f32::consts::PI * 2.0).cos() * 0.10;
+            (as_ * 0.18 - as_ * as_ * 0.14 + pleat) * (0.35 + 0.65 * (tc * std::f32::consts::PI).sin())
+        } else {
+            (as_ * 0.24 - as_ * as_ * 0.16) * (0.4 + 0.6 * (tc * std::f32::consts::PI).sin())
+        };
         base + dir * (len * t) + normal * (len * arch + w * camber) + side * (s * w)
     };
     let [t0, t1] = k.blade;
@@ -454,6 +531,9 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
         }
     }
     let (petal, ripe) = flower_colours(p);
+    let kind = p.kind();
+    let habit = kind.habit;
+    let travel = kind.travel;
 
     for (i, ph) in p.living() {
         // Internode: a hexagonal prism, tapering slightly.
@@ -493,7 +573,16 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
             target = pal::mix(target, pal::STEM_STRAIN, 0.2 + 0.4 * t);
         }
         if ph.parent.is_none() {
-            root_flare(&mut bp, &mut bn, &mut bc, &mut bu, a, r, target, bark_col);
+            if habit == crate::sim::species::Habit::Fern {
+                fern_rhizome(&mut bp, &mut bn, &mut bc, &mut bu, a, r, bark_col);
+            } else {
+                root_flare(&mut bp, &mut bn, &mut bc, &mut bu, a, r, target, bark_col);
+            }
+        }
+        // Ringed palm leaf-scar banding on woody palm trunks.
+        if habit == crate::sim::species::Habit::Palm && ph.order == 0 && woody > 0.25 {
+            let ring_band = if i % 2 == 0 { 1.06 } else { 0.92 };
+            target = shade(target, ring_band);
         }
         let base_ao = if ph.parent.is_none() { 0.65 } else { 0.90 };
         let v0 = hash01(i as u32, 61);
@@ -519,25 +608,29 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
             aphid_colony(&mut sp, &mut sn, &mut sc, i as u32, a, b, side, up2, r, ph.pests);
         }
 
-        // The growing tip: a fresh green point while it grows, a brown shrivelled one when it has
-        // gone hungry for days, a fat red-brown resting bud once the days are short or the dry season comes.
+        // The growing tip: a coiled fiddlehead on ferns, a fresh green point while it grows, a brown
+        // shrivelled one when hungry, or a fat red-brown resting bud when resting.
         if ph.tip {
             let (col, len, fat) = tip_look(ph.starved, p.rest != crate::sim::biome::Rest::None);
-            let base_r = r * fat;
-            let tip = b + axis * (r * len).max(0.006);
-            let cl = lin(col);
-            let dark = lin(shade(col, 0.75));
-            for k in 0..5 {
-                let t0 = k as f32 / 5.0 * std::f32::consts::TAU;
-                let t1 = (k + 1) as f32 / 5.0 * std::f32::consts::TAU;
-                let q0 = b + (side * t0.cos() + up2 * t0.sin()) * base_r;
-                let q1 = b + (side * t1.cos() + up2 * t1.sin()) * base_r;
-                tri(&mut sp, &mut sn, &mut sc, q0, tip, q1, dark, cl, dark);
+            if habit == crate::sim::species::Habit::Fern && p.rest == crate::sim::biome::Rest::None {
+                fiddlehead_tip(&mut sp, &mut sn, &mut sc, b, axis, side, up2, r, col);
+            } else {
+                let base_r = r * fat;
+                let tip = b + axis * (r * len).max(0.006);
+                let cl = lin(col);
+                let dark = lin(shade(col, 0.75));
+                for k in 0..5 {
+                    let t0 = k as f32 / 5.0 * std::f32::consts::TAU;
+                    let t1 = (k + 1) as f32 / 5.0 * std::f32::consts::TAU;
+                    let q0 = b + (side * t0.cos() + up2 * t0.sin()) * base_r;
+                    let q1 = b + (side * t1.cos() + up2 * t1.sin()) * base_r;
+                    tri(&mut sp, &mut sn, &mut sc, q0, tip, q1, dark, cl, dark);
+                }
             }
         }
 
         if let Some(f) = flower_at[i] {
-            flower_mesh(&mut sp, &mut sn, &mut sc, f, b, axis, side, up2, r, petal, ripe);
+            flower_mesh(&mut sp, &mut sn, &mut sc, f, b, axis, side, up2, r, petal, ripe, travel);
         }
 
         // Leaf blade.
@@ -568,7 +661,7 @@ pub fn plant_meshes_swaying(p: &Plant, kit: Option<&OrganCard>) -> (Mesh, Mesh, 
                 let pet_r = (r * 0.38).clamp(0.0012, 0.0045);
                 let start_in_stem = ph.top() - dir * (r * 0.35);
                 petiole_tube(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, start_in_stem, leaf_base + dir * 0.002, pet_r, pal::mix(pal::STEM_GREEN, col, 0.3), [k.patch_u, 0.5], phase, petiole_len * 0.25);
-                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip);
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, habit);
                 continue;
             }
 
@@ -609,61 +702,128 @@ fn tri2(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 4]>, a: 
     tri(p, n, c, a, d, b, ca, cd, cb);
 }
 
-/// A flower bud, an open flower or a fruit at the top of a shoot (b), drawn a little larger than
-/// life so it can be seen from the usual view.
+/// A sculpted 3D flower bud, cupped 5-petal blossom with sepal calyx, or hanging plump fruit/pod
+/// at the top of a shoot (b), shaded with `bake_shade` to match the 0.0.44 3D botanical flora.
 #[allow(clippy::too_many_arguments)]
-fn flower_mesh(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 4]>, f: &Flower, b: Vec3, axis: Vec3, side: Vec3, up2: Vec3, r: f32, petal: Color, ripe: Color) {
+fn flower_mesh(
+    p: &mut Vec<[f32; 3]>,
+    n: &mut Vec<[f32; 3]>,
+    c: &mut Vec<[f32; 4]>,
+    f: &Flower,
+    b: Vec3,
+    axis: Vec3,
+    side: Vec3,
+    up2: Vec3,
+    r: f32,
+    petal: Color,
+    ripe: Color,
+    travel: crate::sim::species::SeedTravel,
+) {
     let around = |k: f32| side * k.cos() + up2 * k.sin();
+    let calyx_col = lin(pal::mix(pal::STEM_GREEN, pal::FLOWER_BUD, 0.45));
+    let shaded = |col: [f32; 4], nrm: Vec3, ao: f32| mul_tint(col, bake_shade(nrm, ao));
     match f.stage {
         Stage::Bud => {
-            // A fat green bud, swelling as it nears opening.
-            let grow = 0.6 + 0.4 * (f.days / crate::sim::bloom::BUD_DAYS).clamp(0.0, 1.0);
-            let w = (r * 1.8).max(0.006) * grow;
-            let tip = b + axis * w * 2.6;
-            let mid = b + axis * w * 1.2;
-            let (cl, dk) = (lin(pal::FLOWER_BUD), lin(shade(pal::FLOWER_BUD, 0.75)));
+            // Green 5-sepal calyx cup hugging a swelling petal-tinted bud dome.
+            let grow = 0.65 + 0.35 * (f.days / crate::sim::bloom::BUD_DAYS).clamp(0.0, 1.0);
+            let w = (r * 2.0).max(0.0075) * grow;
+            let mid = b + axis * (w * 1.35);
+            let tip = b + axis * (w * 2.9);
+            let bud_col = lin(pal::mix(pal::FLOWER_BUD, petal, 0.35 * grow));
             for k in 0..5 {
                 let (t0, t1) = (k as f32 / 5.0 * std::f32::consts::TAU, (k + 1) as f32 / 5.0 * std::f32::consts::TAU);
                 let (q0, q1) = (mid + around(t0) * w, mid + around(t1) * w);
-                tri(p, n, c, b, q0, q1, dk, cl, cl);
-                tri(p, n, c, q0, tip, q1, cl, cl, cl);
+                let n_low = (q0 - b).cross(q1 - b).normalize_or(axis);
+                let n_top = (tip - q0).cross(q1 - q0).normalize_or(axis);
+                let c_base = shaded(calyx_col, n_low, 0.78);
+                let c_mid = shaded(calyx_col, n_low, 0.94);
+                let c_tip = shaded(bud_col, n_top, 1.04);
+                tri(p, n, c, b, q0, q1, c_base, c_mid, c_mid);
+                tri(p, n, c, q0, tip, q1, c_mid, c_tip, c_mid);
             }
         }
         Stage::Open => {
-            // Five petals round a golden heart, facing out along the shoot.
-            let pr = 0.02;
-            let centre = b + axis * 0.004;
-            let (pc, pe) = (lin(petal), lin(shade(petal, 0.85)));
+            // Pedicel stalk + green sepal calyx + 5 cupped 3D cambered petals + domed golden stamens.
+            let pr = (r * 4.5).clamp(0.024, 0.048);
+            let centre = b + axis * (pr * 0.32);
+            // Green calyx cup under the petals.
+            let cal_r = pr * 0.36;
+            let cal_rim = b + axis * (pr * 0.24);
+            for k in 0..5 {
+                let (t0, t1) = (k as f32 / 5.0 * std::f32::consts::TAU, (k + 1) as f32 / 5.0 * std::f32::consts::TAU);
+                let (q0, q1) = (cal_rim + around(t0) * cal_r, cal_rim + around(t1) * cal_r);
+                let nrm = (q0 - b).cross(q1 - b).normalize_or(axis);
+                let cb = shaded(calyx_col, nrm, 0.75);
+                let cr = shaded(calyx_col, nrm, 0.95);
+                tri2(p, n, c, b, q0, q1, cb, cr, cr);
+            }
+            // Five 2-segment cupped 3D petals.
+            let p_base = lin(shade(petal, 0.84));
+            let p_mid = lin(petal);
+            let p_tip = lin(shade(petal, 1.08));
             for k in 0..5 {
                 let a = k as f32 / 5.0 * std::f32::consts::TAU;
                 let out = around(a);
-                let tip = centre + out * pr + axis * pr * 0.25;
-                let l = centre + around(a - 0.45) * pr * 0.55 + axis * pr * 0.1;
-                let rr = centre + around(a + 0.45) * pr * 0.55 + axis * pr * 0.1;
-                tri2(p, n, c, centre, l, tip, pe, pc, pc);
-                tri2(p, n, c, centre, tip, rr, pe, pc, pc);
+                let l_mid = centre + around(a - 0.44) * (pr * 0.56) + axis * (pr * 0.24);
+                let r_mid = centre + around(a + 0.44) * (pr * 0.56) + axis * (pr * 0.24);
+                let m_mid = centre + out * (pr * 0.54) + axis * (pr * 0.14);
+                let tip = centre + out * (pr * 1.06) + axis * (pr * 0.16);
+                let n1 = (l_mid - centre).cross(m_mid - centre).normalize_or(axis);
+                let n2 = (m_mid - l_mid).cross(tip - l_mid).normalize_or(axis);
+                let cb = shaded(p_base, n1, 0.84);
+                let cm = shaded(p_mid, n1, 0.98);
+                let ct = shaded(p_tip, n2, 1.06);
+                tri2(p, n, c, centre, l_mid, m_mid, cb, cm, cm);
+                tri2(p, n, c, centre, m_mid, r_mid, cb, cm, cm);
+                tri2(p, n, c, l_mid, tip, m_mid, cm, ct, cm);
+                tri2(p, n, c, m_mid, tip, r_mid, cm, ct, cm);
             }
+            // Domed golden stamen heart.
             let hc = lin(pal::FLOWER_HEART);
-            let top = centre + axis * pr * 0.2;
-            for k in 0..5 {
-                let (t0, t1) = (k as f32 / 5.0 * std::f32::consts::TAU, (k + 1) as f32 / 5.0 * std::f32::consts::TAU);
-                tri2(p, n, c, top, centre + around(t0) * pr * 0.22, centre + around(t1) * pr * 0.22, hc, hc, hc);
+            let h_top = centre + axis * (pr * 0.28);
+            let h_mid = centre + axis * (pr * 0.12);
+            for k in 0..6 {
+                let (t0, t1) = (k as f32 / 6.0 * std::f32::consts::TAU, (k + 1) as f32 / 6.0 * std::f32::consts::TAU);
+                let (q0, q1) = (h_mid + around(t0) * (pr * 0.24), h_mid + around(t1) * (pr * 0.24));
+                let nrm = (q0 - h_top).cross(q1 - h_top).normalize_or(axis);
+                let ch = shaded(hc, nrm, 1.05);
+                tri2(p, n, c, h_top, q0, q1, ch, ch, ch);
             }
         }
         Stage::Fruit | Stage::Ripe => {
-            // A round fruit hanging just below the shoot tip: green as it grows, then ripe.
-            let fr = 0.006 + 0.016 * f.size;
-            let ripen = if f.stage == Stage::Ripe { 1.0 } else { ((f.size - 0.7) / 0.3).clamp(0.0, 1.0) };
+            // Hanging pedicel + plump 3D fruit/pod shaped by the species' seed-travel mode.
+            let fr = 0.008 + 0.020 * f.size;
+            let ripen = if f.stage == Stage::Ripe { 1.0 } else { ((f.size - 0.65) / 0.35).clamp(0.0, 1.0) };
             let col = pal::mix(pal::FRUIT_GROWING, ripe, ripen);
-            let centre = b + axis * 0.004 - Vec3::Y * fr * 1.1;
-            let (top, low) = (lin(shade(col, 1.08)), lin(shade(col, 0.78)));
-            let pt = |lat: f32, lon: f32| centre + (Vec3::Y * lat.cos() + (side * lon.cos() + up2 * lon.sin()) * lat.sin()) * fr;
-            let lats = [0.0, 0.9, 2.2, std::f32::consts::PI];
-            for la in 0..3 {
-                for lo in 0..6 {
-                    let (l0, l1) = (lo as f32 / 6.0 * std::f32::consts::TAU, (lo + 1) as f32 / 6.0 * std::f32::consts::TAU);
+            let base_col = lin(col);
+            let elong = match travel {
+                crate::sim::species::SeedTravel::Pods | crate::sim::species::SeedTravel::Animals => 1.38,
+                crate::sim::species::SeedTravel::Drop => 1.05,
+                _ => 1.18,
+            };
+            let hang_y = fr * elong * 1.25;
+            let stalk_top = b + axis * 0.004;
+            let centre = stalk_top - Vec3::Y * hang_y;
+            // Short hanging pedicel stalk.
+            let sw = (fr * 0.14).max(0.0014);
+            let sc = shaded(calyx_col, side, 0.85);
+            tri2(p, n, c, stalk_top - side * sw, stalk_top + side * sw, centre + Vec3::Y * (fr * elong * 0.85), sc, sc, sc);
+            // Plump 3D fruit body with baked hemisphere/sun shading.
+            let pt = |lat: f32, lon: f32| {
+                let rad_xy = fr * lat.sin();
+                let rad_y = fr * elong * lat.cos();
+                centre + Vec3::Y * rad_y + (side * lon.cos() + up2 * lon.sin()) * rad_xy
+            };
+            let lats = [0.0, 0.72, 1.55, 2.35, std::f32::consts::PI];
+            for la in 0..4 {
+                for lo in 0..7 {
+                    let (l0, l1) = (lo as f32 / 7.0 * std::f32::consts::TAU, (lo + 1) as f32 / 7.0 * std::f32::consts::TAU);
                     let (a0, a1, b0, b1) = (pt(lats[la], l0), pt(lats[la], l1), pt(lats[la + 1], l0), pt(lats[la + 1], l1));
-                    let (ca, cb) = if la == 0 { (top, top) } else if la == 1 { (top, low) } else { (low, low) };
+                    let nrm = (b0 - a0).cross(b1 - a0).normalize_or(Vec3::Y);
+                    let ao_a = if la == 0 { 1.06 } else { 0.96 - la as f32 * 0.06 };
+                    let ao_b = 0.96 - (la + 1) as f32 * 0.06;
+                    let ca = shaded(base_col, nrm, ao_a);
+                    let cb = shaded(base_col, nrm, ao_b);
                     tri2(p, n, c, a0, b0, b1, ca, cb, cb);
                     tri2(p, n, c, a0, b1, a1, ca, cb, ca);
                 }
@@ -803,6 +963,34 @@ mod sway_tests {
         for k in 0..200 {
             let v = breeze(k as f32 * 0.37, k as f32, 0.24);
             assert!(v.length() < 0.35, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn sculpted_flowers_fruit_and_palm_fern_habits_build_cleanly() {
+        use crate::sim::species::{SPECIES, SeedTravel};
+        // All 4 flower/fruit stages build valid non-empty 3D meshes.
+        for stage in [Stage::Bud, Stage::Open, Stage::Fruit, Stage::Ripe] {
+            for travel in [SeedTravel::Pods, SeedTravel::Animals, SeedTravel::Drop, SeedTravel::Water] {
+                let (mut p, mut n, mut c) = (Vec::new(), Vec::new(), Vec::new());
+                let f = Flower { node: 0, stage, days: 5.0, size: 0.8, starved: 0 };
+                flower_mesh(&mut p, &mut n, &mut c, &f, Vec3::Y, Vec3::Y, Vec3::X, Vec3::Z, 0.008, Color::WHITE, Color::srgb(0.8, 0.2, 0.1), travel);
+                assert!(!p.is_empty(), "{stage:?} / {travel:?}");
+                assert_eq!(p.len(), n.len());
+                assert_eq!(p.len(), c.len());
+            }
+        }
+        // Palm (Mauritia flexuosa) and Fern (Nephrolepis exaltata) player plants build cleanly with organ kits.
+        let mut rng = <rand_chacha::ChaCha8Rng as rand::SeedableRng>::seed_from_u64(49);
+        for (idx, row) in SPECIES.iter().enumerate() {
+            let dna = row.random_dna(&mut rng);
+            let mut pl = Plant::new(dna, Vec3::ZERO);
+            pl.species = Some(idx as u16);
+            let kit = organs::kit(row.binomial);
+            let (stems, bark, leaves, _sway) = plant_meshes_swaying(&pl, kit);
+            assert!(bark.count_vertices() > 0, "bark for {}", row.binomial);
+            assert!(stems.count_vertices() > 0, "stems/tips for {}", row.binomial);
+            assert!(leaves.count_vertices() > 0, "leaves for {}", row.binomial);
         }
     }
 }

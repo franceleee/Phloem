@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-12 [Gemini], branch 0.0.49 (version 0.0.49): Player plant 3D cupped flowers, hanging fruit/pods, and palm/fern silhouettes
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.48`.
+- **Sculpted 3D player flowers & fruit (`src/game/plant_render.rs`)**: upgraded `flower_mesh` to match the 0.0.44 3D botanical quality — swelling petal-tinted buds in 5-sepal green calyxes, 5-petal 2-segment cupped 3D blossoms with domed golden stamen hearts, and hanging pedicel-mounted plump 3D fruit/pods shaped by `SeedTravel` (`Pods`/`Animals` elongated, `Drop` stout nut capsule, `Water`/`Wind` plump drupe), all shaded with `bake_shade`.
+- **Species-specific palm & fern player silhouettes (`src/game/plant_render.rs`)**:
+  - `Habit::Palm` (*Mauritia flexuosa*): ringed palm trunk leaf-scar banding + gracefully arched, pleated fan-frond camber in `card_leaf`.
+  - `Habit::Fern` (*Nephrolepis exaltata*): sculpted dark fibrous `fern_rhizome` soil mound in place of a woody tree root flare, coiled green `fiddlehead_tip` croziers on growing shoot tips, and arching frond geometry.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`)**: bumped to `0.0.49` and added the `0.0.49` What's new line.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 0 warnings, 188 passed, 0 failed, 1 ignored (including `sculpted_flowers_fruit_and_palm_fern_habits_build_cleanly`).
+- Smoke: `--smoke-test --shots` (`exit=0`) and `--smoke-test --saves` twice (save + Continue, `exit=0` each). Visually inspected `rf1_seedling_close.png`.
+
 ## 2026-12-12 [Gemini], branch 0.0.48 (version 0.0.48): Fix 0.0.47 startup audio crash (`UnrecognizedFormat`) via native `Decodable` PCM
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\claude-organs`, branched from `origin/0.0.47`.
 - **Root cause (`phloem.log`)**: Bevy's default audio features enable `.ogg` (`vorbis`) but not `wav`, so `AudioSource` panicked on startup with `UnrecognizedFormat` when `SoundEnabled(true)` ran in real play.
