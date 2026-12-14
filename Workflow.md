@@ -4,7 +4,7 @@ How a change goes from idea to the copy Franz plays. AGENTS.md has the rules; th
 
 ## On Franz's laptop
 1. Wait for Franz's "go".
-2. Work in the real folder (E:\dev\Programs\Phloem) on the branch Franz names. Scratch copies go in workspace\ (git-ignored).
+2. Work in your own clone or worktree, never in Franz's checkout (E:\dev\Programs\Phloem is download-only). Use the branch Franz names; if he names none, start the next numbered branch from the **newest numbered branch on GitHub** (`git fetch` first), not from an older main. If main on GitHub has commits your branch lacks (Franz's own, such as a plants\ folder), merge origin/main into your branch before you push, so main can take your branch without conflicts. Scratch copies go in workspace\ (git-ignored).
 3. Build with the shared cargo home on E: (PowerShell):
    ```
    $env:CARGO_HOME = 'E:\dev\toolchains\cargo-home'
@@ -23,3 +23,6 @@ How a change goes from idea to the copy Franz plays. AGENTS.md has the rules; th
 
 ## On Franz's desktop
 He pulls the branch; his auto builders run on pull. The desktop checkout is download-only.
+
+## Why the branch rule (Franz, 2026-12-14)
+Every version changes the same lines: the version in Cargo.toml and Cargo.lock, the top of WORKLOG.md and the "What's new" entry. Two branches started side by side from main both change them, so merging the second one into main conflicts every time. A branch started from the newest numbered branch (with origin/main merged in) already contains everything main has, so main takes it as a plain fast-forward. WORKLOG.md is marked `merge=union` in .gitattributes, so two new entries are both kept.

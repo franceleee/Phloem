@@ -1,0 +1,2 @@
+# Two branches that both add a WORKLOG entry: keep both (see Workflow.md).
+WORKLOG.md merge=union
