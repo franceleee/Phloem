@@ -133,7 +133,7 @@ The Studio has one page per stage: 1 Structure (PlantBody), 2 Life (PlantWays an
 ## Shelved (Franz, 2026-12-14)
 Taken out of the game on purpose; not to be shown, offered or summarised until Franz brings them back.
 - Special feeding: epiphytes, carnivorous traps, root parasitism. The simulation code stays (`lifestyles.rs`, `NutrientFlags`) but every plant keeps the flags off (`Plant::true_nutrients`, `CustomPlant::normalize`); the Studio feeding switches and their Guide entries are gone.
-- Root nodules (nitrogen fixers), removed in 0.0.63. Last design (0.0.62): only real fixers, nodules grow over 21 days and die back in 10, upkeep every growing day, fix only what the soil did not give that day at about 10 g sugar per g N, stop in cold or dry soil. The old rule let stored N run away (about 10x).
+- Root nodules (nitrogen fixers), shelved in 0.0.63: the code stays (`Plant::nodules`, `NutrientFlags::fixes_nitrogen`, its tests) but no species fixes nitrogen and there is no Nodules button or Guide entry. Design (0.0.62): only real fixers, nodules grow over 21 days and die back in 10, upkeep every growing day, fix only what the soil did not give that day at about 10 g sugar per g N, stop in cold or dry soil. The old rule let stored N run away (about 10x).
 
 ## Later: Rainforest growth forms
 - Lianas, creeping figs, epiphytes, carnivorous plants as new growth forms (rivals first, then perhaps as the player's plant)

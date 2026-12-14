@@ -2,6 +2,13 @@
 
 Newer entries first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-14 [Claude], branch 0.0.63: root nodules shelved, not deleted
+Shell: Git Bash through Claude Code's REPL, in E:\dev\ai_clones\Phloem\workspace\claude-studio.
+- Correction (Franz: "I said shelve them"): the earlier 0.0.63 commit deleted the nodule code. It is back as in 0.0.62 (Plant::nodules and nodule_growth, NODULE_GROW_DAYS, NODULE_C_PER_N, the daily nodule step, NutrientFlags::fixes_nitrogen, its 2 tests), switched off like the other shelved feeding: no species fixes nitrogen, no Nodules button, no Guide entry, and a loaded save has nodules turned off. ROADMAP.md and src/sim/agents.md say shelved, code kept.
+### Checked
+- cargo build: 0 warnings. cargo test --lib: 213 passed, 0 failed, 1 ignored.
+- --smoke-test --studio --shots, --shots --saves (woodland) then --saves again, --biome rainforest --shots: SMOKE OK all; plant panel picture looked at (no Nodules button).
+
 ## 2026-12-14 [Claude], branch 0.0.63: why GitHub kept showing conflicts, and the fix
 Shell: Git Bash through Claude Code's REPL, in E:\dev\ai_clones\Phloem\workspace\claude-studio.
 - Cause: numbered branches were started side by side from an older main, and every version changes the same lines (Cargo version, WORKLOG top, What's new), so each merge into main conflicted. Main on GitHub had also merged 0.0.61 and 0.0.62 its own way (Cargo.toml there reads 0.0.60) plus Franz's plants/custom_plant_1, so 0.0.63 conflicted with it.

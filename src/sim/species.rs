@@ -238,7 +238,7 @@ impl SpeciesRow {
 
 use Gene::*;
 
-const SOIL_NUTRIENTS: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: false };
+const SOIL_NUTRIENTS: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: false, fixes_nitrogen: false };
 
 /// Starter dispersal presets built on top of `PlantBody` + `PlantWays` (one for each way of seed
 /// travel and one with runners).

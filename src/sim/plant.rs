@@ -183,6 +183,10 @@ fn default_flowering() -> f32 {
 /// Foraging reach (-0.5..0.5 around today's behaviour): root radius, root mass and how far
 /// below the usual floors it spends to get them.
 const REACH_RADIUS: f32 = 0.3;
+/// Days root nodules take to grow to full size after Nodules is switched on.
+const NODULE_GROW_DAYS: f32 = 21.0;
+/// Sugar the nodules spend per gram of nitrogen they fix, g C / g N (real legumes: about 6 to 12).
+const NODULE_C_PER_N: f32 = 10.0;
 /// Caterpillars move on to the next leaf once this share of a leaf is eaten (by them and snails).
 pub const CATERPILLARS_MOVE_ON: f32 = 0.75;
 /// Roots spread wide and thin cost more to keep per gram.
@@ -318,6 +322,15 @@ pub struct Plant {
     /// snails, at the cost of deterring shy insect pollinators.
     #[serde(default)]
     pub ant_pact: bool,
+    /// Symbiotic root nodules (nitrogen fixation): trades heavy daily sugar for atmospheric
+    /// nitrogen independent of soil nitrogen, rain washout, or fungal suitors. SHELVED
+    /// (Franz, 2026-12-14): no species fixes nitrogen and nothing in the game switches them on.
+    #[serde(default)]
+    pub nodules: bool,
+    /// How far the root nodules have grown (0..1): they take about three weeks to grow after
+    /// Nodules is switched on and die back within about ten days after it is switched off.
+    #[serde(default)]
+    pub nodule_growth: f32,
     /// Optional custom plant design id (`plants/<id>/`) authored in Plant Studio.
     #[serde(default)]
     pub custom_id: Option<String>,
@@ -419,6 +432,8 @@ impl Plant {
             acclim: Acclim::default(),
             species: None,
             ant_pact: false,
+            nodules: false,
+            nodule_growth: 0.0,
             custom_id: None,
             custom_binomial: None,
             species_common: None,
@@ -1072,6 +1087,36 @@ impl Plant {
             self.root_sugar -= nectar;
             rep.respiration += nectar;
         }
+        // Nitrogen fixation (root nodules), only in nitrogen-fixing species. The nodules take
+        // weeks to grow and cost upkeep every growing day whether they fix or not; they fix only
+        // what the soil did not give today (a well-fed plant lets them idle, as real legumes do),
+        // at about 10 g of sugar per g of nitrogen, and stop in cold or dry soil.
+        if !self.body.nutrients.fixes_nitrogen {
+            self.nodules = false;
+        }
+        let growing = rest == Rest::None && temp > 8.0;
+        if self.nodules && growing {
+            self.nodule_growth = (self.nodule_growth + 1.0 / NODULE_GROW_DAYS).min(1.0);
+        } else if !self.nodules {
+            self.nodule_growth = (self.nodule_growth - 0.1).max(0.0);
+        }
+        if self.nodules && growing && self.nodule_growth > 0.0 {
+            let upkeep = ((0.012 + 0.01 * self.root_mass) * self.nodule_growth).min(self.root_sugar * 0.1);
+            self.root_sugar -= upkeep;
+            rep.respiration += upkeep;
+            if self.water_status > 0.35 && self.root_sugar > 0.1 {
+                let n_target = 0.02 + self.leaf_area() * LEAF_N_PER_M2 * 0.4;
+                let short = (n_target - self.n_pool).max(0.0);
+                let can = (0.003 + 0.003 * self.root_mass) * tf * self.water_status * self.nodule_growth;
+                let fixed_n = short.min(can).min(self.root_sugar * 0.2 / NODULE_C_PER_N);
+                let cost = fixed_n * NODULE_C_PER_N;
+                self.root_sugar -= cost;
+                rep.respiration += cost;
+                self.n_pool += fixed_n;
+                rep.n_got += fixed_n;
+            }
+        }
+
         // 3. Phloem: sugar flows from rich to poor along the stem, and between stem and roots.
         self.transport();
 
@@ -2461,6 +2506,57 @@ mod tests {
         assert!(q0.living().any(|(_, ph)| ph.leaf.as_ref().is_some_and(|l| l.chewed > 0.0)));
         let (e1, _) = eat(1.0);
         assert!(e1 < e0 * 0.6, "defence: {e1} against {e0}");
+    }
+
+    #[test]
+    fn only_nitrogen_fixers_keep_nodules_and_a_fed_plant_lets_them_idle() {
+        let (p, _, soil, mut rng) = grown(50);
+        let f = LightField::new(16, 16, 0.5, 24, 0.25);
+        let day = |q: &mut Plant, n: f32, rng: &mut rand_chacha::ChaCha8Rng| {
+            q.refresh_geometry();
+            q.update_light(&f);
+            q.compute_demand(&soil, 1.0, 24.0);
+            q.step(q.water_demand, n, 35.0, 24.0, 18.0, Rest::None, rng, &f);
+        };
+        // A species that does not fix nitrogen cannot keep nodules.
+        let mut not_fixer = p.clone();
+        not_fixer.nodules = true;
+        day(&mut not_fixer, 0.0, &mut rng);
+        assert!(!not_fixer.nodules && not_fixer.nodule_growth == 0.0);
+        // A fixer: nodules grow over weeks, and fix nothing while the soil already feeds it.
+        let mut fed = p.clone();
+        fed.body.nutrients.fixes_nitrogen = true;
+        fed.nodules = true;
+        for _ in 0..30 {
+            day(&mut fed, 1.0, &mut rng);
+        }
+        assert!(fed.nodule_growth > 0.99, "nodules grown: {}", fed.nodule_growth);
+        assert_eq!(fed.report.n_got, 1.0, "well fed: the nodules idle");
+    }
+
+    #[test]
+    fn root_nodules_fix_nitrogen_from_air_for_sugar() {
+        let (p, _, soil, rng) = grown(50);
+        let (mut plain, mut nod) = (p.clone(), p.clone());
+        nod.body.nutrients.fixes_nitrogen = true;
+        nod.nodules = true;
+        let (mut r0, mut r1) = (rng.clone(), rng);
+        let f = LightField::new(16, 16, 0.5, 24, 0.25);
+        // Zero soil nitrogen: only the nodulated plant gains nitrogen.
+        for _ in 0..5 {
+            plain.refresh_geometry();
+            plain.update_light(&f);
+            plain.compute_demand(&soil, 1.0, 24.0);
+            plain.step(plain.water_demand, 0.0, 35.0, 24.0, 18.0, Rest::None, &mut r0, &f);
+
+            nod.refresh_geometry();
+            nod.update_light(&f);
+            nod.compute_demand(&soil, 1.0, 24.0);
+            nod.step(nod.water_demand, 0.0, 35.0, 24.0, 18.0, Rest::None, &mut r1, &f);
+        }
+        assert!(nod.report.n_got > 0.0 && plain.report.n_got == 0.0, "nodules fixed N: {} vs {}", nod.report.n_got, plain.report.n_got);
+        assert!(nod.n_pool > plain.n_pool, "nodules kept higher N pool: {} vs {}", nod.n_pool, plain.n_pool);
+        assert!(nod.report.respiration > plain.report.respiration, "nodules cost sugar: {} vs {}", nod.report.respiration, plain.report.respiration);
     }
 
     #[test]

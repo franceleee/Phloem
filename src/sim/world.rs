@@ -882,6 +882,7 @@ impl World {
         let real = self.player.true_nutrients();
         let had = self.player.body.nutrients;
         self.player.body.nutrients = real;
+        self.player.nodules = false;
         for r in &mut self.rivals {
             r.body.nutrients = NutrientFlags::default();
         }

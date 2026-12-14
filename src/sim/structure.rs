@@ -141,6 +141,9 @@ pub struct NutrientFlags {
     pub carnivorous: bool,
     /// Parasitic haustoria: absorbs sugar/nitrogen/water from nearby host roots or trunks; reduced solo soil draw.
     pub parasitic: bool,
+    /// Nitrogen fixer (legumes and a few others): can grow root nodules whose bacteria make
+    /// nitrogen from the air (`Plant::nodules`). Shelved with the rest.
+    pub fixes_nitrogen: bool,
 }
 
 impl NutrientFlags {
