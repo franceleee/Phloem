@@ -202,6 +202,7 @@ pub static WOODLAND: BiomeParams = BiomeParams {
         rule(HazardKind::HeatWave, 150, 250),
         rule(HazardKind::Aphids, 120, 230),
         rule(HazardKind::Grazers, 60, 250),
+        rule(HazardKind::Caterpillars, 100, 250),
         rule(HazardKind::Storm, 90, 330),
         rule(HazardKind::SoakingRain, 90, 330),
     ],
@@ -257,6 +258,7 @@ pub static RAINFOREST: BiomeParams = BiomeParams {
         dry_rule(HazardKind::LateRains, 272, 286),
         rule(HazardKind::Aphids, 0, 364),
         rule(HazardKind::Grazers, 0, 364),
+        rule(HazardKind::Caterpillars, 0, 364),
         rule(HazardKind::Storm, 0, 364),
         rule(HazardKind::SoakingRain, 295, 190),
     ],
@@ -308,6 +310,7 @@ pub static DESERT: BiomeParams = BiomeParams {
         rule(HazardKind::Storm, 0, 364),
         rule(HazardKind::SoakingRain, 310, 150),
         rule(HazardKind::Grazers, 30, 165),
+        rule(HazardKind::Caterpillars, 30, 165),
     ],
 };
 
@@ -351,6 +354,7 @@ pub static WETLAND: BiomeParams = BiomeParams {
         rule(HazardKind::Storm, 60, 330),
         rule(HazardKind::Aphids, 110, 250),
         rule(HazardKind::Grazers, 60, 260),
+        rule(HazardKind::Caterpillars, 60, 260),
         rule(HazardKind::DrySpell, 180, 230),
     ],
 };
@@ -395,6 +399,7 @@ pub static ALPINE: BiomeParams = BiomeParams {
         rule(HazardKind::SoakingRain, 110, 260),
         rule(HazardKind::DrySpell, 160, 220),
         rule(HazardKind::Grazers, 120, 220),
+        rule(HazardKind::Caterpillars, 120, 220),
     ],
 };
 

@@ -26,6 +26,9 @@ pub enum HazardKind {
     EarlyRains,
     /// Snails and slugs: they eat the low leaves of a small plant.
     Grazers,
+    /// Caterpillars hatch in the upper crown of a plant taller than about 60 cm and chew its
+    /// high, sunlit leaves.
+    Caterpillars,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -34,6 +37,13 @@ pub struct Hazard {
     pub start: u32,
     pub days: u32,
     pub strength: f32,
+}
+
+impl HazardKind {
+    /// Animals rather than weather: the Pests switch covers these.
+    pub fn is_pest(self) -> bool {
+        matches!(self, HazardKind::Aphids | HazardKind::Grazers | HazardKind::Caterpillars)
+    }
 }
 
 impl Hazard {
@@ -55,6 +65,7 @@ impl Hazard {
             HazardKind::LateRains => format!("Forecast: the rains are late this year. The dry season will last about {} days longer. Stored sugar carries a resting plant; partly closed stomata save water.", self.days),
             HazardKind::EarlyRains => format!("Forecast: early rains {lead}. They can end the dry season early, and growth starts again with them."),
             HazardKind::Grazers => format!("Snails and slugs are gathering near your plant and will reach it {lead}. They only eat leaves lower than about 40 cm: raising Defence puts them off, and growing taller leaves them behind."),
+            HazardKind::Caterpillars => format!("Moths have laid eggs in your crown: caterpillars will hatch {lead} and chew your high, sunlit leaves. Raising Defence puts them off, and so does the Ant pact."),
         }
     }
 }
@@ -71,6 +82,7 @@ pub fn make(kind: HazardKind, rng: &mut impl Rng) -> (u32, f32) {
         HazardKind::LateRains => (rng.random_range(12..25), 1.0),
         HazardKind::EarlyRains => (rng.random_range(3..6), rng.random_range(18.0..32.0)),
         HazardKind::Grazers => (rng.random_range(6..12), rng.random_range(1.0..2.5)),
+        HazardKind::Caterpillars => (rng.random_range(8..14), rng.random_range(1.0..2.2)),
     }
 }
 
@@ -82,9 +94,10 @@ pub struct Hazards {
 }
 
 impl Hazards {
-    /// Maybe schedule the next event from the biome's rules. Returns the forecast text when one is announced.
+    /// Maybe schedule the next event from the biome's rules. Returns the forecast text when one is
+    /// announced. `crown`: the plant is tall enough for caterpillars (they need a crown to hatch in).
     #[allow(clippy::too_many_arguments)]
-    pub fn roll(&mut self, day: u32, doy: u32, dry_season: bool, rules: &[EventRule], rng: &mut impl Rng, weather: bool, pests: bool) -> Option<String> {
+    pub fn roll(&mut self, day: u32, doy: u32, dry_season: bool, rules: &[EventRule], rng: &mut impl Rng, weather: bool, pests: bool, crown: bool) -> Option<String> {
         if self.cooldown > 0 {
             self.cooldown -= 1;
             return None;
@@ -93,7 +106,8 @@ impl Hazards {
             return None;
         }
         let mut options: Vec<HazardKind> = rules.iter().filter(|r| r.fits(doy, dry_season)).map(|r| r.kind).collect();
-        options.retain(|k| if matches!(*k, HazardKind::Aphids | HazardKind::Grazers) { pests } else { weather });
+        options.retain(|k| if k.is_pest() { pests } else { weather });
+        options.retain(|k| *k != HazardKind::Caterpillars || crown);
         if options.is_empty() {
             return None;
         }

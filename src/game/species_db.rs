@@ -18,10 +18,10 @@ pub fn lookup(binomial: &str) -> Option<&'static SpeciesInfo> {
     SPECIES_DB.iter().find(|s| s.binomial == binomial)
 }
 
-const SOIL: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: false };
-const EPI: NutrientFlags = NutrientFlags { epiphyte: true, carnivorous: false, parasitic: false };
-const CARN: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: true, parasitic: false };
-const PARA: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: true };
+const SOIL: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: false, fixes_nitrogen: false };
+const EPI: NutrientFlags = NutrientFlags { epiphyte: true, carnivorous: false, parasitic: false, fixes_nitrogen: false };
+const CARN: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: true, parasitic: false, fixes_nitrogen: false };
+const PARA: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: true, fixes_nitrogen: false };
 
 const fn sp(
     binomial: &'static str,

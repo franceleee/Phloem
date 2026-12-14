@@ -140,7 +140,7 @@ impl World {
         }
 
         // Defence: raise it while aphids are forecast or on the plant, lower it once they are gone.
-        let aphids_near = [self.hazards.upcoming.as_ref(), self.hazards.current.as_ref()].into_iter().flatten().any(|h| matches!(h.kind, HazardKind::Aphids | HazardKind::Grazers));
+        let aphids_near = [self.hazards.upcoming.as_ref(), self.hazards.current.as_ref()].into_iter().flatten().any(|h| h.kind.is_pest());
         let infested = self.player.infested() > 0;
         if aphids_near || infested {
             self.autopilot_state.defence_calm_days = 0;

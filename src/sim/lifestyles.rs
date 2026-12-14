@@ -58,13 +58,9 @@ pub struct Lifestyles {
 }
 
 impl Rival {
-    /// Opportunistic root-hemiparasitic neighbours: light on their own root investment, wide in
-    /// foraging reach, tapping overlapping roots instead of building deep solo root systems.
+    /// Root parasites: only neighbours of a parasitic species tap other plants' roots.
     pub fn is_parasite(&self) -> bool {
         self.body.nutrients.parasitic
-            || (self.lineage.is_none()
-                && self.dna.value(Gene::RootShare) < 0.36
-                && self.dna.value(Gene::ForagingReach) > 0.56)
     }
 }
 
@@ -318,7 +314,11 @@ mod tests {
         w.rivals[k].x = w.player.origin.x + 0.2;
         w.rivals[k].z = w.player.origin.z;
         w.rivals[k].lineage = None;
+        // Thin, far-reaching roots alone do not make a parasite: only a parasitic species is one.
         w.rivals[k].dna = Dna::from_str("").with(Gene::RootShare, 0.20).with(Gene::ForagingReach, 0.80);
+        w.rivals[k].body.nutrients.parasitic = false;
+        assert!(!w.rivals[k].is_parasite());
+        w.rivals[k].body.nutrients.parasitic = true;
         assert!(w.rivals[k].is_parasite());
 
         w.player.toxin = 0.0;

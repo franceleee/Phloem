@@ -363,6 +363,38 @@ pub fn bite_keep(bitten: f32, seed: u32, t: f32, s: f32) -> f32 {
     keep.max(0.0)
 }
 
+/// What caterpillars left of the blade's half-width at `t` on one side: a wide bay chewed in
+/// from the edge with a ragged, toothed floor, starting on one side of the outer blade and
+/// spreading; where they ate hardest only the midrib is left. 1 = untouched.
+pub fn chew_keep(chewed: f32, seed: u32, t: f32, s: f32) -> f32 {
+    if chewed < 0.01 {
+        return 1.0;
+    }
+    let side = if s < 0.0 { 0 } else { 1 };
+    // They start on one side; the other side is eaten only once the first is well chewed.
+    let first = (hash01(seed, 760) < 0.5) as u32;
+    let amount = if side == first { chewed } else { (chewed - 0.2) * 1.2 };
+    if amount <= 0.0 {
+        return 1.0;
+    }
+    let centre = 0.5 + 0.3 * hash01(seed, 762 + side);
+    let reach = 0.1 + 0.55 * amount;
+    let depth = (0.45 + 0.9 * amount).min(0.97);
+    let d = (t - centre) / reach;
+    if d.abs() >= 1.0 {
+        return 1.0;
+    }
+    // A flat-bottomed bay, its floor toothed by the jaws.
+    let bay = depth * (1.0 - d.powi(4)).sqrt();
+    let tooth = ((t * 47.0 + hash01(seed, 764 + side) * 9.0).fract() - 0.5).abs() * 2.0;
+    (1.0 - bay * (0.88 + 0.12 * tooth)).max(0.03)
+}
+
+/// What is left of the blade's half-width after snails and caterpillars.
+pub fn leaf_keep(bitten: f32, chewed: f32, seed: u32, t: f32, s: f32) -> f32 {
+    bite_keep(bitten, seed, t, s).min(chew_keep(chewed, seed, t, s))
+}
+
 /// Leaf colour after aphids: yellowing as they suck the shoot.
 fn sapped_colour(col: Color, sapped: f32) -> Color {
     if sapped < 0.01 { col } else { pal::mix(col, pal::LEAF_SAPPED, sapped * 0.55) }
@@ -391,7 +423,7 @@ fn damage_tint(c: [f32; 4], cut: f32, sapped: f32, mould_seed: f32) -> [f32; 4] 
 /// One leaf blade: a curved midrib with a slight V-fold, outline from the species' shape. Snail
 /// bites (`bitten`) cut round notches out of its edge; aphid damage (`sapped`) curls it.
 #[allow(clippy::too_many_arguments)]
-fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, phase: f32, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color, bitten: f32, seed: u32, sapped: f32) {
+fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, phase: f32, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color, bitten: f32, chewed: f32, seed: u32, sapped: f32) {
     let edge = lin(shade(col, 0.9));
     let rib = lin(pal::mix(col, pal::VEIN, 0.22));
     let tipc = lin(pal::mix(col, pal::VEIN, 0.08));
@@ -405,11 +437,11 @@ fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32;
         let arch = (t * std::f32::consts::PI).sin() * 0.10 - t * t * (0.10 + droop * 0.35);
         let m = base + dir * (len * along) + normal * (len * arch);
         let w = half_width(shape, t) * len;
-        let (kl, kr) = (bite_keep(bitten, seed, t, -1.0), bite_keep(bitten, seed, t, 1.0));
+        let (kl, kr) = (leaf_keep(bitten, chewed, seed, t, -1.0), leaf_keep(bitten, chewed, seed, t, 1.0));
         let fold = normal * (w * fold_k); // edges sit a little above the midrib: a shallow V
         (m, m - side * (w * kl) + fold * kl, m + side * (w * kr) + fold * kr, 1.0 - kl, 1.0 - kr)
     };
-    let steps: &[f32] = if bitten >= 0.01 { &LEAF_STEPS_FINE } else { &LEAF_STEPS };
+    let steps: &[f32] = if bitten >= 0.01 || chewed >= 0.01 { &LEAF_STEPS_FINE } else { &LEAF_STEPS };
     let mut prev = point(steps[0]);
     for k in 1..steps.len() {
         let t = steps[k];
@@ -610,7 +642,7 @@ fn leaf_colour(start: Color, l: &Leaf) -> Color {
 /// lateral camber (5 columns across), baked 3D hemisphere/sun/AO vertex shading so the texture
 /// carries rich botanical detail over a tactile low-poly 3D frame (Metroid Prime 3 style).
 #[allow(clippy::too_many_arguments)]
-fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: OrganView, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, body: crate::sim::structure::PlantBody, morph: Option<&Morphology>, bitten: f32, seed: u32, sapped: f32) {
+fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: OrganView, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, body: crate::sim::structure::PlantBody, morph: Option<&Morphology>, bitten: f32, chewed: f32, seed: u32, sapped: f32) {
     let width_mul = morph.map(|m| m.leaf_width).unwrap_or(1.0);
     let arch_mul = morph.map(|m| 0.4 + m.leaf_arch * 1.7).unwrap_or(1.0);
     // Aphid damage curls the blade.
@@ -640,11 +672,11 @@ fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 
     // Snail bites: the blade is cut back at the edge (geometry and picture together, so the
     // picture's edge is bitten off rather than squeezed).
     let cut_s = |t: f32, s: f32| -> f32 {
-        if bitten < 0.01 || s == 0.0 {
+        if (bitten < 0.01 && chewed < 0.01) || s == 0.0 {
             return s;
         }
         let tn = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
-        let keep = bite_keep(bitten, seed, tn, s);
+        let keep = leaf_keep(bitten, chewed, seed, tn, s);
         if keep >= 1.0 {
             return s;
         }
@@ -668,7 +700,7 @@ fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 
         let cut = if s.abs() > 0.9 { (s - cut_s(t, s)).abs() } else { 0.0 };
         damage_tint(c, cut, sapped, hash01(seed, 1000 + ((t * 40.0) as u32) * 7 + ((s + 1.0) * 2.0) as u32))
     };
-    let rows = if bitten >= 0.01 { 16 } else { CARD_ROWS };
+    let rows = if bitten >= 0.01 || chewed >= 0.01 { 16 } else { CARD_ROWS };
     for r in 0..rows {
         let ta = t0 + (t1 - t0) * r as f32 / rows as f32;
         let tb = t0 + (t1 - t0) * (r + 1) as f32 / rows as f32;
@@ -869,7 +901,7 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
                 let pet_r = (r * 0.38).clamp(0.0012, 0.0045);
                 let start_in_stem = ph.top() - dir * (r * 0.35);
                 petiole_tube(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, start_in_stem, leaf_base + dir * 0.002, pet_r, pal::mix(pal::STEM_GREEN, col, 0.3), [k.patch_u, 0.5], phase, petiole_len * 0.25);
-                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, body, morph, l.bitten, i as u32, l.sapped);
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, body, morph, l.bitten, l.chewed, i as u32, l.sapped);
                 honeydew(&mut sp, &mut sn, &mut sc, i as u32, leaf_base, dir, side, normal, len, l.sapped);
                 continue;
             }
@@ -879,8 +911,8 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
             // A dark ink outline: a slightly larger blade just under the leaf, so your plant stands
             // out from the cream-edged paper cut-outs round it.
             let rim = pal::mix(pal::PLAYER_RIM, col, 0.15);
-            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base - dir * (len * 0.03) - normal * 0.0012, dir, side, normal, len * 1.09, droop, rim, l.bitten, i as u32, l.sapped);
-            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base, dir, side, normal, len, droop, col, l.bitten, i as u32, l.sapped);
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base - dir * (len * 0.03) - normal * 0.0012, dir, side, normal, len * 1.09, droop, rim, l.bitten, l.chewed, i as u32, l.sapped);
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base, dir, side, normal, len, droop, col, l.bitten, l.chewed, i as u32, l.sapped);
             honeydew(&mut sp, &mut sn, &mut sc, i as u32, base, dir, side, normal, len, l.sapped);
             // Petiole: a thin sliver from the node to the blade (held still at the node).
             let pc = lin(pal::STEM_GREEN);

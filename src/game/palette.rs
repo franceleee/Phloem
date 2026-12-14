@@ -147,6 +147,11 @@ pub const SNAIL_BAND: Color = Color::srgb(0.30, 0.19, 0.12);
 pub const SNAIL_LIP: Color = Color::srgb(0.86, 0.78, 0.62);
 pub const SNAIL_EYE: Color = Color::srgb(0.16, 0.13, 0.11);
 /// Dried slime trail: a pale silver sheen on the ground.
+/// Caterpillars: soft leaf green with a pale flank stripe, dark back spots and a brown head.
+pub const CATERPILLAR: Color = Color::srgb(0.46, 0.66, 0.22);
+pub const CATERPILLAR_STRIPE: Color = Color::srgb(0.90, 0.90, 0.62);
+pub const CATERPILLAR_SPOT: Color = Color::srgb(0.12, 0.13, 0.08);
+pub const CATERPILLAR_HEAD: Color = Color::srgb(0.52, 0.36, 0.18);
 pub const SLIME: Color = Color::srgb(0.84, 0.86, 0.88);
 /// Leaf damage: the browned rim of a bite, aphid yellowing, sooty mould, honeydew drops.
 pub const LEAF_BITE_EDGE: Color = Color::srgb(0.55, 0.42, 0.22);

@@ -299,8 +299,6 @@ fn button_actions(
             Action::InnerView => inner.0 = !inner.0,
             Action::AntPact => toggle_ant_pact(&mut sim),
             Action::Nodules => toggle_nodules(&mut sim),
-            Action::Carnivory => toggle_carnivory(&mut sim),
-            Action::Parasite => toggle_parasite(&mut sim),
             Action::EmergencyShed => emergency_shed(&mut sim),
             Action::PlayOffspring(rid) => {
                 if sim.0.play_as_offspring(rid) {
@@ -351,37 +349,15 @@ fn toggle_ant_pact(sim: &mut Sim) {
 
 fn toggle_nodules(sim: &mut Sim) {
     let w = &mut sim.0;
+    if !w.player.body.nutrients.fixes_nitrogen {
+        w.log(format!("{} cannot grow root nodules: only nitrogen-fixing species such as legumes host the bacteria.", w.player.display_species_label()));
+        return;
+    }
     w.player.nodules = !w.player.nodules;
     let msg = if w.player.nodules {
-        "You host nitrogen-fixing bacteria in root nodules: costly in daily sugar, but they make nitrogen straight from the air regardless of soil or rivals."
+        "Your roots start growing nodules for nitrogen-fixing bacteria. They take about three weeks to grow, cost sugar every growing day, and fix only the nitrogen the soil does not give you."
     } else {
         "You shut down the root nodules, saving sugar."
-    };
-    w.log(msg.to_string());
-    w.version += 1;
-    w.autopilot = false;
-}
-
-fn toggle_carnivory(sim: &mut Sim) {
-    let w = &mut sim.0;
-    w.player.body.nutrients.carnivorous = !w.player.body.nutrients.carnivorous;
-    let msg = if w.player.body.nutrients.carnivorous {
-        "You grow digestive pitcher traps on your leaf tips: they catch extra rainwash and lure insects and aphids for rich nitrogen, trading off 12% flat-leaf photosynthesis and reduced soil nitrogen uptake."
-    } else {
-        "You stop growing pitcher traps; new leaf energy returns to flat photosynthetic blades."
-    };
-    w.log(msg.to_string());
-    w.version += 1;
-    w.autopilot = false;
-}
-
-fn toggle_parasite(sim: &mut Sim) {
-    let w = &mut sim.0;
-    w.player.body.nutrients.parasitic = !w.player.body.nutrients.parasitic;
-    let msg = if w.player.body.nutrients.parasitic {
-        "Your roots extend parasitic haustoria to tap overlapping neighbours for sugar, nitrogen and water (solo soil root uptake drops sharply; beware Chemical Bullies!)."
-    } else {
-        "You withdraw your parasitic haustoria and rely on your own soil roots again."
     };
     w.log(msg.to_string());
     w.version += 1;

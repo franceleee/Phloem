@@ -12,7 +12,7 @@ use super::acclim::Acclim;
 use super::dna::{Dna, Traits};
 use super::genes::{Gene, MIDDLE};
 use super::species::{catalog_by_binomial, closest, common_by_binomial, ways_summary, CatalogSpecies, SpeciesRow, SPECIES};
-use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor, VectorKind};
+use super::structure::{GrowthForm, NutrientFlags, PlantBody, PlantWays, TrunkAnchor, VectorKind};
 use super::light::LightField;
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
@@ -63,6 +63,12 @@ pub struct Leaf {
     /// bad, shows honeydew and sooty mould. Drawn only; the sugar loss is in the pests' drain.
     #[serde(default)]
     pub sapped: f32,
+    /// Share of the full leaf that caterpillars have chewed away (they move on once three
+    /// quarters of a leaf is gone, counting snail bites). Eaten parts never grow back; the leaf
+    /// is drawn with ragged bays chewed in from the edge, down to the midrib where it was eaten
+    /// hardest.
+    #[serde(default)]
+    pub chewed: f32,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -177,6 +183,12 @@ fn default_flowering() -> f32 {
 /// Foraging reach (-0.5..0.5 around today's behaviour): root radius, root mass and how far
 /// below the usual floors it spends to get them.
 const REACH_RADIUS: f32 = 0.3;
+/// Days root nodules take to grow to full size after Nodules is switched on.
+const NODULE_GROW_DAYS: f32 = 21.0;
+/// Sugar the nodules spend per gram of nitrogen they fix, g C / g N (real legumes: about 6 to 12).
+const NODULE_C_PER_N: f32 = 10.0;
+/// Caterpillars move on to the next leaf once this share of a leaf is eaten (by them and snails).
+pub const CATERPILLARS_MOVE_ON: f32 = 0.75;
 /// Roots spread wide and thin cost more to keep per gram.
 const REACH_UPKEEP: f32 = 0.5;
 const REACH_SPEND: f32 = 0.8;
@@ -314,6 +326,10 @@ pub struct Plant {
     /// nitrogen independent of soil nitrogen, rain washout, or fungal suitors.
     #[serde(default)]
     pub nodules: bool,
+    /// How far the root nodules have grown (0..1): they take about three weeks to grow after
+    /// Nodules is switched on and die back within about ten days after it is switched off.
+    #[serde(default)]
+    pub nodule_growth: f32,
     /// Optional custom plant design id (`plants/<id>/`) authored in Plant Studio.
     #[serde(default)]
     pub custom_id: Option<String>,
@@ -416,6 +432,7 @@ impl Plant {
             species: None,
             ant_pact: false,
             nodules: false,
+            nodule_growth: 0.0,
             custom_id: None,
             custom_binomial: None,
             species_common: None,
@@ -507,6 +524,16 @@ impl Plant {
         ways_summary(self.ways)
     }
 
+    /// The nutrient ways this plant's species really has: a catalog species' own (so traps,
+    /// haustoria and nodules come only with carnivorous, parasitic and nitrogen-fixing species),
+    /// a Plant Studio design its own.
+    pub fn true_nutrients(&self) -> NutrientFlags {
+        if self.custom_id.is_some() {
+            return self.body.nutrients;
+        }
+        crate::sim::species::body_by_binomial(self.display_binomial()).map(|b| b.nutrients).unwrap_or(self.body.nutrients)
+    }
+
     /// Whether side buds on this plant's growth form can be woken or pinched.
     pub fn can_toggle_bud(&self) -> bool {
         self.body.growth_form != GrowthForm::SingleCrown
@@ -575,6 +602,7 @@ impl Plant {
             out,
             bitten: 0.0,
             sapped: 0.0,
+            chewed: 0.0,
         });
     }
 
@@ -1062,15 +1090,34 @@ impl Plant {
             self.root_sugar -= nectar;
             rep.respiration += nectar;
         }
-        // Nitrogen fixation (root nodules): costly in sugar (~12 g C per g N) but independent of
-        // soil nitrogen, rain washout, root toxins, and fungal suitors.
-        if self.nodules && rest == Rest::None && temp > 8.0 && self.water_status > 0.35 && self.root_sugar > 0.1 {
-            let cost = (0.05 + 0.035 * self.root_mass).min(self.root_sugar * 0.20);
-            let fixed_n = cost * 0.085 * tf * self.water_status;
-            self.root_sugar -= cost;
-            rep.respiration += cost;
-            self.n_pool += fixed_n;
-            rep.n_got += fixed_n;
+        // Nitrogen fixation (root nodules), only in nitrogen-fixing species. The nodules take
+        // weeks to grow and cost upkeep every growing day whether they fix or not; they fix only
+        // what the soil did not give today (a well-fed plant lets them idle, as real legumes do),
+        // at about 10 g of sugar per g of nitrogen, and stop in cold or dry soil.
+        if !self.body.nutrients.fixes_nitrogen {
+            self.nodules = false;
+        }
+        let growing = rest == Rest::None && temp > 8.0;
+        if self.nodules && growing {
+            self.nodule_growth = (self.nodule_growth + 1.0 / NODULE_GROW_DAYS).min(1.0);
+        } else if !self.nodules {
+            self.nodule_growth = (self.nodule_growth - 0.1).max(0.0);
+        }
+        if self.nodules && growing && self.nodule_growth > 0.0 {
+            let upkeep = ((0.012 + 0.01 * self.root_mass) * self.nodule_growth).min(self.root_sugar * 0.1);
+            self.root_sugar -= upkeep;
+            rep.respiration += upkeep;
+            if self.water_status > 0.35 && self.root_sugar > 0.1 {
+                let n_target = 0.02 + self.leaf_area() * LEAF_N_PER_M2 * 0.4;
+                let short = (n_target - self.n_pool).max(0.0);
+                let can = (0.003 + 0.003 * self.root_mass) * tf * self.water_status * self.nodule_growth;
+                let fixed_n = short.min(can).min(self.root_sugar * 0.2 / NODULE_C_PER_N);
+                let cost = fixed_n * NODULE_C_PER_N;
+                self.root_sugar -= cost;
+                rep.respiration += cost;
+                self.n_pool += fixed_n;
+                rep.n_got += fixed_n;
+            }
         }
 
         // 3. Phloem: sugar flows from rich to poor along the stem, and between stem and roots.
@@ -1255,8 +1302,8 @@ impl Plant {
                 }
             }
             if let Some(l) = &mut ph.leaf {
-                // Bitten-off parts do not grow back.
-                let full = l.max_area * (1.0 - l.bitten);
+                // Bitten-off and chewed parts do not grow back.
+                let full = l.max_area * (1.0 - l.bitten - l.chewed).max(0.08);
                 if l.area < full && l.health > 0.5 {
                     let add = (l.max_area * 0.14 * tf * self.water_status).min(full - l.area);
                     // Tough, long-lived leaves cost more carbon (higher LMA).
@@ -1851,6 +1898,57 @@ impl Plant {
         eaten
     }
 
+    /// Where caterpillars feed: the leaves of the upper crown (above 45% of the plant's height,
+    /// and at least 35 cm up), sunniest first. The animals are drawn on these same leaves.
+    pub fn canopy_leaves(&self) -> Vec<usize> {
+        let ground = self.origin.y;
+        let low = (self.height() * 0.45).max(0.35);
+        let mut out: Vec<usize> = self.living().filter(|(_, ph)| ph.leaf.as_ref().is_some_and(|l| l.pos.y - ground >= low)).map(|(i, _)| i).collect();
+        let light = |i: &usize| self.phytomers[*i].leaf.as_ref().map(|l| l.light).unwrap_or(0.0);
+        out.sort_by(|a, b| light(b).partial_cmp(&light(a)).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(b)));
+        out
+    }
+
+    /// Caterpillars chew the leaves of the upper crown, sunniest first: never the last leaf and
+    /// never more than 3% of the leaf area in a day. Defence and the Ant pact put them off, as
+    /// they do snails. Returns the leaf area eaten, m2.
+    pub fn graze_canopy(&mut self, strength: f32) -> f32 {
+        if !self.alive || self.leaf_count() <= 1 {
+            return 0.0;
+        }
+        let put_off = (1.0 - 0.8 * self.defence_now()) * if self.ants_active() { 0.25 } else { 1.0 };
+        let budget = self.leaf_area() * 0.03 * put_off;
+        let bite = 0.12 * strength * put_off;
+        let mut eaten = 0.0;
+        let mut left = self.leaf_count();
+        for i in self.canopy_leaves() {
+            if left <= 1 || eaten >= budget {
+                break;
+            }
+            let ph = &mut self.phytomers[i];
+            let Some(l) = &mut ph.leaf else { continue };
+            let room = (CATERPILLARS_MOVE_ON - l.bitten - l.chewed).max(0.0) * l.max_area;
+            let take = (l.max_area * bite).min(l.area).min(budget - eaten).min(room);
+            if take <= 0.0 {
+                continue;
+            }
+            l.area -= take;
+            l.chewed += take / l.max_area.max(1e-6);
+            eaten += take;
+            // Eaten down to the midrib, the leaf withers and falls.
+            if l.area < l.max_area * 0.15 {
+                eaten += l.area;
+                ph.leaf = None;
+                left -= 1;
+            }
+        }
+        if eaten > 0.0 {
+            self.induced = (self.induced + INDUCE_BITE).min(1.0);
+            self.attacked = true;
+        }
+        eaten
+    }
+
     /// Whether mercenary ants are currently patrolling the plant (nectaries open, stores above
     /// empty, and not dormant/resting).
     pub fn ants_active(&self) -> bool {
@@ -2388,9 +2486,62 @@ mod tests {
     }
 
     #[test]
+    fn caterpillars_chew_the_upper_crown_and_defence_puts_them_off() {
+        let (p, _, _, _) = grown(160);
+        assert!(p.leaf_count() > 3);
+        let high = p.canopy_leaves();
+        assert!(!high.is_empty());
+        let eat = |defence: f32| {
+            let mut q = p.clone();
+            q.defence = defence;
+            q.induced = 0.0;
+            let e = q.graze_canopy(2.0);
+            (e, q)
+        };
+        let (e0, q0) = eat(0.0);
+        assert!(e0 > 0.0 && e0 <= p.leaf_area() * 0.03 + 1e-6, "ate {e0} of {}", p.leaf_area());
+        // Only high leaves were chewed, and the chewing stays on the leaf.
+        for (i, ph) in q0.living() {
+            if let Some(l) = &ph.leaf {
+                assert!(l.chewed == 0.0 || high.contains(&i), "low leaf {i} chewed");
+            }
+        }
+        assert!(q0.living().any(|(_, ph)| ph.leaf.as_ref().is_some_and(|l| l.chewed > 0.0)));
+        let (e1, _) = eat(1.0);
+        assert!(e1 < e0 * 0.6, "defence: {e1} against {e0}");
+    }
+
+    #[test]
+    fn only_nitrogen_fixers_keep_nodules_and_a_fed_plant_lets_them_idle() {
+        let (p, _, soil, mut rng) = grown(50);
+        let f = LightField::new(16, 16, 0.5, 24, 0.25);
+        let day = |q: &mut Plant, n: f32, rng: &mut rand_chacha::ChaCha8Rng| {
+            q.refresh_geometry();
+            q.update_light(&f);
+            q.compute_demand(&soil, 1.0, 24.0);
+            q.step(q.water_demand, n, 35.0, 24.0, 18.0, Rest::None, rng, &f);
+        };
+        // A species that does not fix nitrogen cannot keep nodules.
+        let mut not_fixer = p.clone();
+        not_fixer.nodules = true;
+        day(&mut not_fixer, 0.0, &mut rng);
+        assert!(!not_fixer.nodules && not_fixer.nodule_growth == 0.0);
+        // A fixer: nodules grow over weeks, and fix nothing while the soil already feeds it.
+        let mut fed = p.clone();
+        fed.body.nutrients.fixes_nitrogen = true;
+        fed.nodules = true;
+        for _ in 0..30 {
+            day(&mut fed, 1.0, &mut rng);
+        }
+        assert!(fed.nodule_growth > 0.99, "nodules grown: {}", fed.nodule_growth);
+        assert_eq!(fed.report.n_got, 1.0, "well fed: the nodules idle");
+    }
+
+    #[test]
     fn root_nodules_fix_nitrogen_from_air_for_sugar() {
         let (p, _, soil, rng) = grown(50);
         let (mut plain, mut nod) = (p.clone(), p.clone());
+        nod.body.nutrients.fixes_nitrogen = true;
         nod.nodules = true;
         let (mut r0, mut r1) = (rng.clone(), rng);
         let f = LightField::new(16, 16, 0.5, 24, 0.25);
