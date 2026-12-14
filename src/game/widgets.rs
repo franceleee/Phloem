@@ -112,10 +112,6 @@ pub enum Action {
     AntPact,
     /// Plant panel: toggle nitrogen-fixing root nodules.
     Nodules,
-    /// Plant panel: toggle carnivorous pitcher/dew traps on leaf tips.
-    Carnivory,
-    /// Plant panel: toggle parasitic root haustoria tapping overlapping neighbours.
-    Parasite,
     /// Plant panel: emergency leaf drop (abscise shaded/infested leaves).
     EmergencyShed,
     /// Close the clicked neighbour's botanical species info card.
@@ -243,8 +239,6 @@ impl Action {
             Action::InnerView => "inner_view",
             Action::AntPact => "ant_pact",
             Action::Nodules => "nodules",
-            Action::Carnivory => "carnivory",
-            Action::Parasite => "parasite",
             Action::EmergencyShed => "emergency_shed",
             Action::CloseSpeciesCard => "species_card",
             Action::PlayOffspring(_) => "play_offspring",

@@ -1,5 +1,6 @@
 //! The animals of the plot, drawn as part of the world and tied to what the simulation does:
-//! snails climb onto the low leaves they are eating and leave slime trails; ants of the Ant pact
+//! snails climb onto the low leaves they are eating and leave slime trails; caterpillars feed on
+//! the high, sunny leaves they are chewing; ants of the Ant pact
 //! walk the stems and tend the aphid colonies; butterflies visit open flowers (yours only when
 //! insects pollinate it); birds soar, perch on the crowns, forage on the ground and come for ripe
 //! fruit. Leaf damage itself (bites, yellowing, honeydew) is drawn with the plant.
@@ -16,8 +17,8 @@ pub struct CrittersPlugin;
 
 impl Plugin for CrittersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_snails, spawn_slime, spawn_ants, spawn_butterflies, spawn_birds))
-            .add_systems(Update, (crawl_snails, lay_slime, walk_ants, fly_butterflies, fly_birds, beat_wings, report_showcase).chain());
+        app.add_systems(Startup, (spawn_snails, spawn_slime, spawn_caterpillars, spawn_ants, spawn_butterflies, spawn_birds))
+            .add_systems(Update, (crawl_snails, lay_slime, crawl_caterpillars, walk_ants, fly_butterflies, fly_birds, beat_wings, report_showcase).chain());
     }
 }
 
@@ -87,7 +88,8 @@ fn stalk(b: &mut Buf, a: Vec3, z: Vec3, ra: f32, rb: f32, ca: [f32; 4], cb: [f32
 }
 
 /// In the smoke test, say how many of each animal the showcase put on screen and where the ants are.
-fn report_showcase(show: Option<Res<CritterShowcase>>, mut said: Local<bool>, sim: Res<Sim>, snails: Query<&Transform, With<Snail>>, ants: Query<&Transform, With<Ant>>, flies: Query<&Transform, With<Butterfly>>, birds: Query<&Transform, With<Bird>>) {
+#[allow(clippy::too_many_arguments)]
+fn report_showcase(show: Option<Res<CritterShowcase>>, mut said: Local<bool>, sim: Res<Sim>, snails: Query<&Transform, With<Snail>>, cats: Query<&Transform, With<Caterpillar>>, ants: Query<&Transform, With<Ant>>, flies: Query<&Transform, With<Butterfly>>, birds: Query<&Transform, With<Bird>>) {
     if show.is_none() || *said {
         return;
     }
@@ -95,7 +97,7 @@ fn report_showcase(show: Option<Res<CritterShowcase>>, mut said: Local<bool>, si
     let shown = |q: Vec<&Transform>| q.iter().filter(|t| t.scale != Vec3::ZERO).count();
     let o = sim.0.player.origin;
     let near = ants.iter().filter(|t| t.scale != Vec3::ZERO).map(|t| t.translation.distance(o)).fold(f32::MAX, f32::min);
-    println!("SMOKE critters snails={} ants={} butterflies={} birds={} nearest_ant_m={near:.2}", shown(snails.iter().collect()), shown(ants.iter().collect()), shown(flies.iter().collect()), shown(birds.iter().collect()));
+    println!("SMOKE critters snails={} caterpillars={} ants={} butterflies={} birds={} nearest_ant_m={near:.2}", shown(snails.iter().collect()), shown(cats.iter().collect()), shown(ants.iter().collect()), shown(flies.iter().collect()), shown(birds.iter().collect()));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -257,9 +259,12 @@ fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Re
         let creep = 1.0 + (t * 1.3 + s.phase).sin() * 0.06; // the foot stretches as it glides
         let on_leaf = (f >= SNAIL_ARRIVE && p.alive && p.leaf_count() > 1).then(|| low.get(s.k % low.len().max(1))).flatten();
         if let Some(rib) = on_leaf {
-            // On the leaf it is eating, on the blade beside the midrib, head toward the edge.
-            let edge = rib.side * if s.k % 2 == 0 { 1.0 } else { -1.0 };
-            let along = 0.45 + 0.08 * (t * 0.07 + s.phase).sin();
+            // On the leaf it is eating, on the blade beside the midrib, head toward the edge. When
+            // there are more snails than low leaves, the ones sharing a leaf take turns along it
+            // and alternate sides, so no two sit in the same place.
+            let share = s.k / low.len().max(1);
+            let edge = rib.side * if (share + s.k % low.len().max(1)) % 2 == 0 { 1.0 } else { -1.0 };
+            let along = [0.45, 0.72, 0.25][(share / 2) % 3] + 0.04 * (t * 0.07 + s.phase).sin();
             let up = if rib.normal.y < 0.0 { -rib.normal } else { rib.normal };
             tf.translation = rib.point(along) + edge * (rib.len * 0.1) + up * 0.004;
             let head = (edge + rib.dir * 0.5).normalize_or(Vec3::Z);
@@ -364,6 +369,138 @@ fn lay_slime(
     }
     if let Some(mut m) = meshes.get_mut(&mesh.0) {
         *m = finish(b);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Caterpillars
+
+const CATERPILLAR_COUNT: usize = 8;
+/// Drawn a little larger than life, like the snails, so they can be found in the crown.
+const CATERPILLAR_LEN: f32 = 0.05;
+/// Share of the visit, at its end, when they have left to pupate.
+const CATERPILLAR_LEAVE: f32 = 0.92;
+
+#[derive(Component)]
+struct Caterpillar {
+    k: usize,
+    phase: f32,
+}
+
+/// A caterpillar, one unit long along +z: a row of soft green segments with a pale stripe along
+/// each flank and dark spots along the back, a brown head with jaws, stubby prolegs underneath and
+/// a short horn at the tail.
+fn caterpillar_mesh() -> Mesh {
+    let mut b = buf();
+    let (green, stripe, spot) = (pal::CATERPILLAR, pal::CATERPILLAR_STRIPE, pal::CATERPILLAR_SPOT);
+    let segs = 9;
+    for i in 0..segs {
+        let u = i as f32 / (segs - 1) as f32;
+        let z = -0.42 + 0.78 * u;
+        let r = 0.085 + 0.03 * (u * std::f32::consts::PI).sin();
+        let spotted = i % 2 == 1;
+        let body = move |n: Vec3| {
+            lin(if n.y > 0.75 && spotted { spot } else if n.y.abs() < 0.22 { stripe } else if n.y < -0.4 { shade(green, 1.12) } else { green })
+        };
+        blob(&mut b, Vec3::new(0.0, r, z), Vec3::new(r, r, 0.07), 8, 5, Some(0.0), &body);
+        // Prolegs on the middle and the last segments; true legs behind the head.
+        if (3..=6).contains(&i) || i == 0 || i == segs - 2 {
+            for s in [-1.0f32, 1.0] {
+                let c = lin(shade(green, 0.8));
+                stalk(&mut b, Vec3::new(s * r * 0.6, r * 0.5, z), Vec3::new(s * r * 0.75, 0.0, z), 0.018, 0.014, c, c);
+            }
+        }
+    }
+    let head = lin(pal::CATERPILLAR_HEAD);
+    blob(&mut b, Vec3::new(0.0, 0.09, 0.44), Vec3::new(0.085, 0.08, 0.07), 7, 4, Some(0.0), &|_| head);
+    let jaw = lin(pal::CATERPILLAR_SPOT);
+    for s in [-1.0f32, 1.0] {
+        stalk(&mut b, Vec3::new(s * 0.03, 0.04, 0.49), Vec3::new(s * 0.012, 0.02, 0.55), 0.014, 0.006, jaw, jaw);
+    }
+    // Tail horn.
+    stalk(&mut b, Vec3::new(0.0, 0.15, -0.4), Vec3::new(0.0, 0.26, -0.52), 0.025, 0.006, lin(shade(green, 0.7)), jaw);
+    finish(b)
+}
+
+fn spawn_caterpillars(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let mesh = meshes.add(caterpillar_mesh());
+    let mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.55, double_sided: true, cull_mode: None, ..default() });
+    for k in 0..CATERPILLAR_COUNT {
+        commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::default().with_scale(Vec3::ZERO), bevy::light::NotShadowCaster, Caterpillar { k, phase: k as f32 * 2.3 }));
+    }
+}
+
+/// How many caterpillars show: more for a stronger hatch, fewer when Defence or ants put them off
+/// (the same put-off the simulation uses for their chewing).
+fn caterpillars_shown(strength: f32, put_off: f32) -> usize {
+    ((strength.clamp(0.5, 2.5) * 3.0 * put_off).round() as usize).clamp(1, CATERPILLAR_COUNT)
+}
+
+/// Where a caterpillar sits on its leaf: on the blade at the edge being eaten, head to the edge,
+/// inching back and forth a little as it feeds. Several on one leaf spread along it.
+fn caterpillar_place(rib: &super::plant_render::LeafRib, leaf: Option<&crate::sim::plant::Leaf>, slot: usize, t: f32, phase: f32) -> (Vec3, Quat) {
+    // The first on the side the leaf is drawn chewed from (see plant_render::chew_keep), the next
+    // on the other side, then the next place along the leaf.
+    let first = if hash01(rib.node as u32, 760) < 0.5 { 1.0 } else { -1.0 };
+    let edge = rib.side * first * if slot % 2 == 0 { 1.0 } else { -1.0 };
+    let along = [0.62, 0.82, 0.42, 0.28][(slot / 2) % 4] + 0.03 * (t * 0.35 + phase).sin();
+    let up = if rib.normal.y < 0.0 { -rib.normal } else { rib.normal };
+    // On what is left of the blade there: near the midrib where it is eaten back.
+    let sign = edge.dot(rib.side).signum();
+    let keep = leaf.map(|l| super::plant_render::leaf_keep(l.bitten, l.chewed, rib.node as u32, along, sign)).unwrap_or(1.0);
+    let at = rib.point(along) + edge * (rib.len * 0.08 * keep) + up * 0.003;
+    let head = (edge + rib.dir * 0.3).normalize_or(Vec3::Z);
+    (at, Transform::IDENTITY.looking_to(-head, up).rotation)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn crawl_caterpillars(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, ribs: Res<super::plant_render::LeafRibs>, show: Option<Res<CritterShowcase>>, mut q: Query<(&mut Transform, &Caterpillar)>) {
+    let w = &sim.0;
+    let p = &w.player;
+    let t = time.elapsed_secs();
+    let rib_of = |i: usize| ribs.0.iter().find(|r| r.node == i);
+    if show.is_some() {
+        // One, on the high leaf nearest the camera's side (the camera looks from +x +z).
+        let near = |r: &&super::plant_render::LeafRib| r.base.x + r.base.z;
+        let high = p.canopy_leaves();
+        let leaf = ribs.0.iter().filter(|r| high.contains(&r.node)).max_by(|a, b| near(a).partial_cmp(&near(b)).unwrap_or(std::cmp::Ordering::Equal));
+        for (mut tf, c) in &mut q {
+            match (c.k, leaf) {
+                (0, Some(rib)) => {
+                    let (at, rot) = caterpillar_place(rib, p.phytomers.get(rib.node).and_then(|ph| ph.leaf.as_ref()), 0, t, c.phase);
+                    tf.translation = at;
+                    tf.rotation = rot;
+                    tf.scale = Vec3::splat(CATERPILLAR_LEN);
+                }
+                _ => tf.scale = Vec3::ZERO,
+            }
+        }
+        return;
+    }
+    let here = w.hazards.current.as_ref().filter(|h| h.kind == crate::sim::events::HazardKind::Caterpillars);
+    let put_off = (1.0 - 0.8 * p.defence_now()) * if p.ants_active() { 0.25 } else { 1.0 };
+    // The leaves they are eating, as the simulation picks them (sunniest of the upper crown).
+    // Leaves nearly eaten up are left for the next ones, as the simulation moves on.
+    let fresh = |i: &usize| p.phytomers[*i].leaf.as_ref().is_some_and(|l| l.bitten + l.chewed < crate::sim::plant::CATERPILLARS_MOVE_ON - 0.01);
+    let leaves: Vec<&super::plant_render::LeafRib> = if here.is_some() && p.alive { p.canopy_leaves().into_iter().filter(fresh).filter_map(rib_of).take(CATERPILLAR_COUNT).collect() } else { Vec::new() };
+    for (mut tf, c) in &mut q {
+        let shown = here.filter(|h| {
+            let f = snail_progress(w.climate.day, clock.hour(), h.start, h.days);
+            c.k < caterpillars_shown(h.strength, put_off) && f < CATERPILLAR_LEAVE
+        });
+        let Some(rib) = shown.and_then(|_| (!leaves.is_empty()).then(|| leaves[c.k % leaves.len()])) else {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        };
+        let slot = c.k / leaves.len().max(1);
+        let (at, rot) = caterpillar_place(rib, p.phytomers.get(rib.node).and_then(|ph| ph.leaf.as_ref()), slot, t, c.phase);
+        // Inching: the body stretches and bunches as a wave runs along it.
+        let inch = 1.0 + (t * 2.2 + c.phase).sin() * 0.08;
+        tf.translation = at;
+        tf.rotation = rot;
+        tf.scale = Vec3::new(CATERPILLAR_LEN, CATERPILLAR_LEN * (2.0 - inch), CATERPILLAR_LEN * inch);
     }
 }
 
@@ -824,6 +961,8 @@ struct Bird {
     left: f32,
     /// On the ground (hops and pecks) rather than on a branch.
     ground: bool,
+    /// Landing at your ripe fruit.
+    fruit: bool,
     seed: u32,
     picks: u32,
     heading: Vec3,
@@ -902,7 +1041,7 @@ fn spawn_birds(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
             .spawn((
                 Transform::from_translation(centre).with_scale(Vec3::ZERO),
                 Visibility::default(),
-                Bird { centre, radius: rng.random_range(2.0..5.0), phase: rng.random_range(0.0..6.28), speed: rng.random_range(0.12..0.22), pos: centre, target: centre, flight: Flight::Soar, left: rng.random_range(4.0..25.0), ground: false, seed: 0xB1 + k as u32 * 23, picks: 0, heading: Vec3::Z },
+                Bird { centre, radius: rng.random_range(2.0..5.0), phase: rng.random_range(0.0..6.28), speed: rng.random_range(0.12..0.22), pos: centre, target: centre, flight: Flight::Soar, left: rng.random_range(4.0..25.0), ground: false, fruit: false, seed: 0xB1 + k as u32 * 23, picks: 0, heading: Vec3::Z },
                 Flap { angle: 0.0, spread: 1.0, fold: 0.0 },
             ))
             .with_children(|p| {
@@ -928,7 +1067,7 @@ fn perches(w: &crate::sim::world::World) -> Vec<(Vec3, bool)> {
                 if let Some(ph) = p.phytomers.get(f.node) {
                     // Several entries so the fruit is a likely pick.
                     for _ in 0..4 {
-                        out.push((ph.top() + Vec3::Y * 0.03, false));
+                        out.push((ph.top() + Vec3::Y * 0.03, true));
                     }
                 }
             }
@@ -950,7 +1089,7 @@ fn ground_spot(w: &crate::sim::world::World, seed: u32, k: u32) -> Vec3 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, show: Option<Res<CritterShowcase>>, mut q: Query<(&mut Transform, &mut Bird, &mut Flap)>) {
+fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, show: Option<Res<CritterShowcase>>, smoke: Option<Res<super::smoke::SmokeBiome>>, mut told: Local<bool>, mut q: Query<(&mut Transform, &mut Bird, &mut Flap)>) {
     let w = &sim.0;
     if show.is_some() {
         for (k, (mut tf, _, mut flap)) in q.iter_mut().enumerate() {
@@ -996,11 +1135,14 @@ fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<s
                     b.picks += 1;
                     let r = hash01(b.seed, b.picks);
                     if r < 0.45 && !spots.is_empty() {
-                        b.target = spots[(hash01(b.seed, b.picks + 3) * 997.0) as usize % spots.len()].0;
+                        let spot = spots[(hash01(b.seed, b.picks + 3) * 997.0) as usize % spots.len()];
+                        b.target = spot.0;
+                        b.fruit = spot.1;
                         b.ground = false;
                         b.flight = Flight::ToPerch;
                     } else if r < 0.7 {
                         b.target = ground_spot(w, b.seed, b.picks * 5);
+                        b.fruit = false;
                         b.ground = true;
                         b.flight = Flight::ToPerch;
                     } else {
@@ -1027,6 +1169,10 @@ fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<s
                     } else {
                         b.flight = Flight::Perched;
                         b.left = 5.0 + 8.0 * hash01(b.seed, b.picks + 13);
+                        if b.fruit && smoke.is_some() && !*told {
+                            *told = true;
+                            println!("SMOKE critters a bird landed at your ripe fruit");
+                        }
                         flap.fold = 1.0;
                     }
                 }
@@ -1082,8 +1228,16 @@ mod tests {
     }
 
     #[test]
+    fn defence_and_ants_mean_fewer_caterpillars() {
+        let full = caterpillars_shown(2.0, 1.0);
+        assert!(caterpillars_shown(2.0, 0.25) < full);
+        assert!(caterpillars_shown(2.0, 0.05) >= 1);
+        assert!(full <= CATERPILLAR_COUNT);
+    }
+
+    #[test]
     fn critter_meshes_build() {
-        for (k, m) in [snail_mesh(), ant_mesh(), butterfly_body_mesh(), butterfly_wing_mesh(1.0, pal::BUTTERFLY[0]), bird_body_mesh(0), bird_wing_mesh(-1.0, 1)].iter().enumerate() {
+        for (k, m) in [snail_mesh(), caterpillar_mesh(), ant_mesh(), butterfly_body_mesh(), butterfly_wing_mesh(1.0, pal::BUTTERFLY[0]), bird_body_mesh(0), bird_wing_mesh(-1.0, 1)].iter().enumerate() {
             assert!(m.count_vertices() >= 24, "mesh {k} has only {} corners", m.count_vertices());
         }
     }

@@ -66,6 +66,7 @@ fn came_through(kind: HazardKind) -> Option<&'static str> {
         HazardKind::Storm => "its first storm",
         HazardKind::Aphids => "its first aphids",
         HazardKind::Grazers => "the snails",
+        HazardKind::Caterpillars => "its first caterpillars",
         _ => return None,
     })
 }

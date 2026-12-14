@@ -263,6 +263,8 @@ const TOXIN_STRENGTH_COST: f32 = 0.8;
 const TOXIN_STRENGTH_HARM: f32 = 1.0;
 /// Snails reach leaves up to this high above the ground, m.
 pub const GRAZE_REACH: f32 = 0.4;
+/// Caterpillars only come to a plant taller than this, m: smaller ones have no crown to hatch in.
+pub const CATERPILLAR_HEIGHT: f32 = 0.6;
 const SHADE_NOTE: f32 = 0.02;
 /// A rival this much shade (and taller than the plant) starts the canopy war.
 const CANOPY_WAR_SHADE: f32 = 0.25;
@@ -655,6 +657,7 @@ impl World {
         }
 
         self.player.update_light(&self.light);
+        self.keep_true_nutrients();
         self.player.compute_demand(&self.soil, c.vpd, c.temp);
         for &i in &due {
             let dt = (day - self.rivals[i].last_update) as f32;
@@ -748,10 +751,11 @@ impl World {
 
         self.event_effects(first_day);
         self.grazers_step();
+        self.caterpillars_step();
         self.update_shade_rivals();
         self.update_pressure();
         // Gaea: switched-off events end now.
-        let off = |k: HazardKind, g: &super::gaea::Gaea| if matches!(k, HazardKind::Aphids | HazardKind::Grazers) { !g.pests } else { !g.weather_events };
+        let off = |k: HazardKind, g: &super::gaea::Gaea| if k.is_pest() { !g.pests } else { !g.weather_events };
         let g = self.gaea;
         if self.hazards.current.as_ref().is_some_and(|h| off(h.kind, &g)) {
             self.hazards.current = None;
@@ -759,7 +763,8 @@ impl World {
         if self.hazards.upcoming.as_ref().is_some_and(|h| off(h.kind, &g)) {
             self.hazards.upcoming = None;
         }
-        if let Some(text) = self.hazards.roll(day, c.day_of_year(), c.dry_season, biome.events, &mut self.rng, g.weather_events, g.pests) {
+        let crown = self.player.alive && self.player.height() > CATERPILLAR_HEIGHT;
+        if let Some(text) = self.hazards.roll(day, c.day_of_year(), c.dry_season, biome.events, &mut self.rng, g.weather_events, g.pests, crown) {
             self.log(text);
         }
         self.schedule_early_grazers();
@@ -801,7 +806,7 @@ impl World {
             HazardKind::SoakingRain => self.climate.modify(-1.0, Some(h.strength), None, 1.2),
             HazardKind::LateRains => self.climate.modify(1.5, Some(0.0), None, 0.7),
             HazardKind::EarlyRains => self.climate.modify(-1.0, Some(h.strength), None, 1.25),
-            HazardKind::Aphids | HazardKind::Grazers => {}
+            HazardKind::Aphids | HazardKind::Grazers | HazardKind::Caterpillars => {}
         }
     }
 
@@ -865,6 +870,60 @@ impl World {
                 format!("The snails have moved on. They ate {:.0} cm2 of your low leaves.", self.grazed * 1e4)
             } else {
                 "The snails have moved on without eating anything.".to_string()
+            };
+            self.grazed = 0.0;
+            self.log(text);
+        }
+    }
+
+    /// Traps, haustoria and root nodules belong to carnivorous, parasitic and nitrogen-fixing
+    /// species only. A game saved when any plant could switch them on is set right, and told.
+    fn keep_true_nutrients(&mut self) {
+        let real = self.player.true_nutrients();
+        let had = self.player.body.nutrients;
+        let mut lost = Vec::new();
+        if had.carnivorous && !real.carnivorous {
+            lost.push("its traps (only carnivorous species grow them)");
+        }
+        if had.parasitic && !real.parasitic {
+            lost.push("its root haustoria (only parasitic species grow them)");
+        }
+        if self.player.nodules && !real.fixes_nitrogen {
+            lost.push("its root nodules (only nitrogen-fixing species such as legumes grow them)");
+            self.player.nodules = false;
+        }
+        self.player.body.nutrients = real;
+        if !lost.is_empty() {
+            self.log(format!("{} has lost {}.", self.player.display_species_label(), lost.join(" and ")));
+            self.version += 1;
+        }
+    }
+
+    /// While caterpillars are about: they chew the high, sunlit leaves, a little each day.
+    fn caterpillars_step(&mut self) {
+        let Some(h) = self.hazards.current.clone() else { return };
+        if h.kind != HazardKind::Caterpillars {
+            return;
+        }
+        let day = self.climate.day;
+        let eaten = self.player.graze_canopy(h.strength);
+        self.grazed += eaten;
+        if eaten > 0.0 {
+            self.version += 1;
+        }
+        if day == h.start {
+            let high = self.player.canopy_leaves().len();
+            let text = if high == 0 {
+                "Caterpillars have hatched, but your plant has no leaves high in its crown for them.".to_string()
+            } else {
+                format!("Caterpillars have hatched in your crown. {high} high leaves are within their reach.")
+            };
+            self.log(text);
+        } else if day + 1 == h.start + h.days {
+            let text = if self.grazed > 1e-4 {
+                format!("The caterpillars have gone off to pupate. They chewed {:.0} cm2 of your high leaves.", self.grazed * 1e4)
+            } else {
+                "The caterpillars have gone off to pupate without eating anything.".to_string()
             };
             self.grazed = 0.0;
             self.log(text);
@@ -940,7 +999,7 @@ impl World {
             HazardKind::SoakingRain => self.log("Soaking rain is falling.".into()),
             HazardKind::LateRains => self.log("The rains are late: the dry season goes on.".into()),
             HazardKind::EarlyRains => self.log("The first rains are falling early.".into()),
-            HazardKind::Grazers => {} // grazers_step logs it
+            HazardKind::Grazers | HazardKind::Caterpillars => {} // grazers_step and caterpillars_step log them
         }
     }
 

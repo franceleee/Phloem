@@ -41,7 +41,7 @@ struct GaeaPanel;
 #[derive(Component)]
 struct BloomProgress;
 
-pub const EVENTS: [(HazardKind, &str); 9] = [
+pub const EVENTS: [(HazardKind, &str); 10] = [
     (HazardKind::DrySpell, "Dry spell"),
     (HazardKind::HeatWave, "Heat wave"),
     (HazardKind::LateFrost, "Late frost"),
@@ -51,12 +51,13 @@ pub const EVENTS: [(HazardKind, &str); 9] = [
     (HazardKind::LateRains, "Late rains"),
     (HazardKind::EarlyRains, "Early rains"),
     (HazardKind::Grazers, "Snails"),
+    (HazardKind::Caterpillars, "Caterpillars"),
 ];
 
 /// Switch names and tooltips, by index (GaeaToggle).
 const SWITCHES: [(&str, &str); 8] = [
     ("Weather events", "Dry spells, heat waves, late frosts, storms and soaking rain. Off: none are forecast, and a running one ends."),
-    ("Pests", "Aphids and snails. Off: none come, and a running visit ends."),
+    ("Pests", "Aphids, snails and caterpillars. Off: none come, and a running visit ends."),
     ("Rivals", "The other plants grow, compete, seed and die. Off: they stand still as they are."),
     ("Seasons", "The calendar moves through the year. Off: the day of the year stays where it is (weather and sun stay seasonal)."),
     ("Always noon", "The sun stays at noon, for looking at things. The simulation is not changed."),
