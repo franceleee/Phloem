@@ -7,3 +7,8 @@ phloem-settings.txt
 phloem.running
 /play
 /workspace
+*.md
+*.md
+New Text Document.txt
+src/game/agents.md
+src/sim/agents.md
