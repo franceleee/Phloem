@@ -140,6 +140,14 @@ pub enum Action {
     CloseStudio,
     /// Seed screen: choose a custom Plant Studio species (index into `CustomRegistry::plants`).
     CustomSpecies(usize),
+    /// Seed screen: choose any of the 43 standard catalog species.
+    CatalogSpecies(usize),
+    /// Seed screen: open or close the full scrollable catalog species picker.
+    ToggleAllSpecies,
+    /// Plant Studio: load any of the 43 standard catalog species for live editing / re-texturing.
+    StudioPickStock(usize),
+    /// Plant Studio: filter the Stock Species browser (0 All, 1 Needs art, 2 Trees, 3 Palms, 4 Shrubs, 5 Herbs, 6 Ferns).
+    StudioStockFilter(usize),
     /// Plant Studio: switch inspector tab (0 Identity, 1 Vectors/Form, 2 Surface/Art, 3 DNA, 4 Environment).
     StudioTab(usize),
     /// Plant Studio: select a saved custom plant from the list.
@@ -265,7 +273,7 @@ impl Action {
             Action::Start(1) => "start_leaves",
             Action::Start(2) => "start_stem",
             Action::Start(_) => "start_roots",
-            Action::Species(_) => "species",
+            Action::Species(_) | Action::CatalogSpecies(_) | Action::ToggleAllSpecies => "species",
             Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) | Action::GaeaBloomMode | Action::GaeaBloomParam(..) | Action::GaeaBloomDefaults | Action::GaeaBloomSave => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
             Action::OpenStudio
@@ -313,7 +321,9 @@ impl Action {
             | Action::StudioSaveEnv
             | Action::StudioDeleteEnv
             | Action::StudioCycleEnvBiome
-            | Action::StudioAdjustEnv(..) => "plant_studio",
+            | Action::StudioAdjustEnv(..)
+            | Action::StudioPickStock(_)
+            | Action::StudioStockFilter(_) => "plant_studio",
         }
     }
 }

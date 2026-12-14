@@ -281,8 +281,7 @@ fn unskinned_look_color(base: Color, look: usize) -> Color {
     }
 }
 
-fn skinned_look_color(kit: &OrganCard, look: usize) -> Color {
-    let mean = kit.leaf_colour();
+fn skinned_look_color_mean(mean: Color, look: usize) -> Color {
     let target = match look {
         0 => return Color::WHITE,
         1 => mix(mean, pal::LEAF_DRY, 0.45),
@@ -297,22 +296,46 @@ fn skinned_look_color(kit: &OrganCard, look: usize) -> Color {
     Color::linear_rgba(t[0], t[1], t[2], 1.0)
 }
 
-/// Ensure a species' optional `OrganCard` skin (materials + wrapped foliage mesh) is cached.
-fn ensure_skin(
+/// Ensure a species' optional organ skin (custom Plant Studio override if saved in `plants/<slug>/`,
+/// else built-in `OrganCard`) is cached and return its wrapped foliage mesh + materials.
+#[allow(clippy::too_many_arguments)]
+fn ensure_skin_for(
     assets: &mut FloraAssets,
-    kit: &'static OrganCard,
+    binomial: &'static str,
+    static_kit: Option<&'static OrganCard>,
+    custom_org: Option<&super::custom_tex::DynamicOrgan>,
     plan: BodyPlan,
     variant: usize,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
-) -> (Handle<Mesh>, Handle<StandardMaterial>, Option<Handle<StandardMaterial>>) {
-    let skin = assets.skins.entry(kit.binomial).or_insert_with(|| {
-        let leaf_img = super::textures::load(images, kit.binomial, kit.leaf);
-        let bark_img = kit.bark.and_then(|b| super::textures::load(images, "bark", b));
+) -> Option<(Handle<Mesh>, Handle<StandardMaterial>, Option<Handle<StandardMaterial>>)> {
+    let has_custom_leaf = custom_org.and_then(|o| o.leaf_handle.as_ref()).is_some();
+    if !has_custom_leaf && static_kit.is_none() {
+        return None;
+    }
+    let wrap = if let Some(co) = custom_org.filter(|o| o.leaf_handle.is_some()) {
+        LeafWrap { blade: co.view.blade, half: co.view.half, leaf_u: co.view.leaf_u }
+    } else if let Some(k) = static_kit {
+        LeafWrap { blade: k.blade, half: k.half, leaf_u: k.leaf_u }
+    } else {
+        return None;
+    };
+    let skin = assets.skins.entry(binomial).or_insert_with(|| {
+        let leaf_img = custom_org
+            .and_then(|o| o.leaf_handle.clone())
+            .or_else(|| static_kit.and_then(|k| super::textures::load(images, k.binomial, k.leaf)));
+        let bark_img = custom_org
+            .and_then(|o| o.bark_handle.clone())
+            .or_else(|| static_kit.and_then(|k| k.bark).and_then(|b| super::textures::load(images, "bark", b)));
+        let mean = if let Some(co) = custom_org.filter(|o| o.leaf_handle.is_some()) {
+            co.view.leaf_colour()
+        } else {
+            static_kit.map(|k| k.leaf_colour()).unwrap_or(Color::srgb(0.35, 0.52, 0.26))
+        };
         let leaf_mats = std::array::from_fn(|k| {
             materials.add(StandardMaterial {
-                base_color: skinned_look_color(kit, k),
+                base_color: skinned_look_color_mean(mean, k),
                 base_color_texture: leaf_img.clone(),
                 alpha_mode: if k == VEIL { AlphaMode::Blend } else { AlphaMode::Mask(0.5) },
                 perceptual_roughness: 0.72,
@@ -331,13 +354,31 @@ fn ensure_skin(
         });
         SpeciesSkin { leaf_mats, bark_mat, card_meshes: HashMap::new() }
     });
-    let wrap = LeafWrap { blade: kit.blade, half: kit.half, leaf_u: kit.leaf_u };
     let mesh = skin
         .card_meshes
         .entry((plan, variant))
         .or_insert_with(|| meshes.add(flora_mesh::build_card_foliage(plan, variant, wrap)))
         .clone();
-    (mesh, skin.leaf_mats[0].clone(), skin.bark_mat.clone())
+    Some((mesh, skin.leaf_mats[0].clone(), skin.bark_mat.clone()))
+}
+
+/// Ensure a species' optional `OrganCard` skin (materials + wrapped foliage mesh) is cached.
+fn ensure_skin(
+    assets: &mut FloraAssets,
+    kit: &'static OrganCard,
+    plan: BodyPlan,
+    variant: usize,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) -> (Handle<Mesh>, Handle<StandardMaterial>, Option<Handle<StandardMaterial>>) {
+    ensure_skin_for(assets, kit.binomial, Some(kit), None, plan, variant, meshes, materials, images).expect("static kit")
+}
+
+/// Optional `FLORA` binomial for a rival.
+fn binomial_for(r: &Rival, w: &World) -> Option<&'static str> {
+    let flora_idx = w.species.get(r.species as usize)?.flora? as usize;
+    FLORA.get(flora_idx).map(|f| f.binomial)
 }
 
 fn is_fern_binomial(binomial: &str) -> bool {
@@ -511,11 +552,9 @@ fn sync_flora(
     sim: Res<Sim>,
     ticked: Res<DayTicked>,
     world_gen: Res<super::saves::WorldGen>,
-    look_res: Res<PaperLook>,
-    gaea: Res<GaeaView>,
-    veil: Res<PaperVeil>,
-    bloom_mode: Res<super::bloom_split::BloomMode>,
-    mut seen: Local<(u64, bool, bool, super::bloom_split::BloomMode)>,
+    (look_res, gaea, veil, bloom_mode): (Res<PaperLook>, Res<GaeaView>, Res<PaperVeil>, Res<super::bloom_split::BloomMode>),
+    mut custom_cache: ResMut<super::custom_tex::CustomOrganCache>,
+    mut seen: Local<(u64, bool, bool, super::bloom_split::BloomMode, u64)>,
     mut assets: ResMut<FloraAssets>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -526,10 +565,14 @@ fn sync_flora(
 ) {
     let on = look_res.0;
     let rf = gaea.rainforest;
-    let reset = seen.0 != world_gen.0 || seen.1 != on || seen.2 != rf;
+    let custom_changed = seen.4 != custom_cache.generation;
+    let reset = seen.0 != world_gen.0 || seen.1 != on || seen.2 != rf || custom_changed;
     let mode_changed = seen.3 != *bloom_mode;
     if reset || mode_changed {
-        *seen = (world_gen.0, on, rf, *bloom_mode);
+        *seen = (world_gen.0, on, rf, *bloom_mode, custom_cache.generation);
+        if custom_changed {
+            assets.skins.clear();
+        }
         if reset {
             for (_, sp) in assets.shown.drain() {
                 commands.entity(sp.root).despawn();
@@ -559,8 +602,14 @@ fn sync_flora(
     for r in w.rivals.iter().filter(|r| r.alive) {
         let plan = plan_for(r, w, rf);
         let variant = variant_for(r);
+        let binomial = binomial_for(r, w);
         let kit = kit_for(r, w);
-        let skin_key = kit.map(|k| k.binomial);
+        let custom_org = binomial.and_then(|b| {
+            let slug = crate::sim::custom::sanitize_slug(b);
+            custom_cache.get_or_reload(&slug, &mut images).cloned()
+        });
+        let has_skin = custom_org.as_ref().and_then(|o| o.leaf_handle.as_ref()).is_some() || kit.is_some();
+        let skin_key = if has_skin { binomial.or_else(|| kit.map(|k| k.binomial)) } else { None };
         let lk = look_for(r, w, &veil);
         let ground = super::scene::floor_at(w, r.x, r.z);
         let (wood_scale, fol_scale, bare) = plant_scales(r, plan);
@@ -590,9 +639,12 @@ fn sync_flora(
 
         if need_spawn {
             let fm = assets.frames[&(plan, variant)].clone();
-            let fol_mesh = if let Some(k) = kit {
-                let (card_mesh, _, _) = ensure_skin(&mut assets, k, plan, variant, &mut meshes, &mut materials, &mut images);
-                card_mesh
+            let fol_mesh = if let Some(b) = skin_key {
+                if let Some((card_mesh, _, _)) = ensure_skin_for(&mut assets, b, kit, custom_org.as_ref(), plan, variant, &mut meshes, &mut materials, &mut images) {
+                    card_mesh
+                } else {
+                    fm.foliage_unskinned
+                }
             } else {
                 fm.foliage_unskinned
             };

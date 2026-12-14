@@ -25,7 +25,7 @@ use crate::sim::custom::{
 };
 use crate::sim::genes::Gene;
 use crate::sim::preview::grow_preview;
-use crate::sim::species::{Habit, Pollination, Runners, Season, SeedTravel, SPECIES};
+use crate::sim::species::{standard_catalog, CatalogSpecies, Habit, Pollination, Runners, Season, SeedTravel, SPECIES};
 use crate::sim::World;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -56,8 +56,12 @@ struct StudioRoot;
 pub struct StudioState {
     pub plant: CustomPlant,
     pub env: CustomEnvironment,
-    /// 0 = Identity, 1 = Vectors & Form, 2 = Surface & Art, 3 = DNA (21), 4 = Environment.
+    /// 0 = Stock (43), 1 = Identity, 2 = Vectors & Form, 3 = Surface & Art, 4 = DNA (21), 5 = Level.
     pub tab: usize,
+    /// Cached list of all standard-lifestyle `FLORA` species (trees, palms, shrubs, herbs, ferns).
+    pub catalog: Vec<CatalogSpecies>,
+    /// Stock browser filter: 0 All, 1 Needs art, 2 Trees, 3 Palms, 4 Shrubs, 5 Herbs, 6 Ferns.
+    pub stock_filter: usize,
     pub preview_days: u32,
     pub preview_biome: Biome,
     /// 0 = Dawn, 1 = Noon, 2 = Dusk.
@@ -82,7 +86,9 @@ impl Default for StudioState {
         Self {
             plant: CustomPlant::clone_from_builtin(0),
             env: CustomEnvironment::from_biome(Biome::Rainforest),
-            tab: 1,
+            tab: 0,
+            catalog: standard_catalog(),
+            stock_filter: 0,
             preview_days: 180,
             preview_biome: Biome::Rainforest,
             preview_time: 1,
@@ -296,10 +302,12 @@ fn rebuild_ui(
                             });
                     }
 
-                    // 5 Inspector tabs.
-                    left.spawn(Node { column_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() })
+                    // 6 Inspector tabs.
+                    left.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() })
                         .with_children(|tabs| {
-                            for (i, lbl) in ["Identity", "Vectors", "Surface", "DNA (21)", "Level"].iter().enumerate() {
+                            let stock_lbl = format!("Stock ({})", st.catalog.len());
+                            let labels = [stock_lbl.as_str(), "Identity", "Vectors", "Surface", "DNA", "Level"];
+                            for (i, lbl) in labels.iter().enumerate() {
                                 let text = if st.tab == i { format!("[{lbl}]") } else { (*lbl).to_string() };
                                 tabs.spawn(button(text, Action::StudioTab(i), format!("{lbl} tab\nSwitch the Studio inspector to {lbl}.")));
                             }
@@ -311,10 +319,11 @@ fn rebuild_ui(
                             let area = wrap
                                 .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(7), min_height: px(0), padding: UiRect::right(px(4)), ..default() }, true))
                                 .with_children(|content| match st.tab {
-                                    0 => build_tab_identity(content, &st),
-                                    1 => build_tab_vectors(content, &st, &sim.0.player),
-                                    2 => build_tab_surface(content, &st, &cache),
-                                    3 => build_tab_dna(content, &st),
+                                    0 => build_tab_stock(content, &st, &cache),
+                                    1 => build_tab_identity(content, &st),
+                                    2 => build_tab_vectors(content, &st, &sim.0.player),
+                                    3 => build_tab_surface(content, &st, &cache),
+                                    4 => build_tab_dna(content, &st),
                                     _ => build_tab_environment(content, &st, &cache),
                                 })
                                 .id();
@@ -323,6 +332,65 @@ fn rebuild_ui(
                 });
             });
         });
+}
+
+/// Texture readiness status for any stock species so Franz can immediately see which species
+/// already have stock or custom textures and which ones still use generic 3D leaves/bark.
+pub fn species_art_badge(binomial: &str, habit: Habit, cache: &CustomOrganCache) -> (&'static str, Color, bool) {
+    let slug = crate::sim::custom::sanitize_slug(binomial);
+    if let Some(cp) = cache.registry.by_id(&slug) {
+        if cp.surface.leaf_texture.is_some() || cp.surface.bark_texture.is_some() {
+            return ("[Custom]", ON_GREEN, false);
+        }
+    }
+    let woody = matches!(habit, Habit::Tree | Habit::Palm | Habit::Shrub);
+    match super::organs::kit(binomial) {
+        Some(k) if !woody || k.bark.is_some() => ("[Art ready]", TEXT, false),
+        Some(_) => ("[Needs bark]", Color::srgb(0.95, 0.78, 0.35), true),
+        None if woody => ("[Needs leaf + bark]", Color::srgb(0.92, 0.45, 0.40), true),
+        None => ("[Needs leaf]", Color::srgb(0.92, 0.45, 0.40), true),
+    }
+}
+
+fn build_tab_stock(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &CustomOrganCache) {
+    let needs_count = st.catalog.iter().filter(|c| species_art_badge(c.binomial, c.habit, cache).2).count();
+    parent.spawn((
+        Text::new(format!("All {} standard species · {} need textures", st.catalog.len(), needs_count)),
+        font(TYPE_SMALL),
+        TextColor(MUTED),
+    ));
+
+    // Filter row: All | Needs art | Trees | Palms | Shrubs | Herbs | Ferns.
+    parent.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
+        for (i, lbl) in ["All", "Needs art", "Trees", "Palms", "Shrubs", "Herbs", "Ferns"].iter().enumerate() {
+            let text = if st.stock_filter == i { format!("[{lbl}]") } else { (*lbl).to_string() };
+            r.spawn(button(text, Action::StudioStockFilter(i), format!("Filter: {lbl}\nShow only {lbl} in the stock species browser.")));
+        }
+    });
+
+    for (i, cat) in st.catalog.iter().enumerate() {
+        let (badge, badge_col, needs_art) = species_art_badge(cat.binomial, cat.habit, cache);
+        let show = match st.stock_filter {
+            1 => needs_art,
+            2 => cat.habit == Habit::Tree,
+            3 => cat.habit == Habit::Palm,
+            4 => cat.habit == Habit::Shrub,
+            5 => cat.habit == Habit::Herb,
+            6 => cat.habit == Habit::Fern,
+            _ => true,
+        };
+        if !show {
+            continue;
+        }
+        let active = st.plant.binomial == cat.binomial;
+        let label = if active { format!("* {} ({})", cat.binomial, cat.common) } else { format!("{} ({})", cat.binomial, cat.common) };
+        let tip = format!("{}, {} ({:?})\n{}.\nArt status: {}. Click to open in Studio and customize or replace its textures.", cat.binomial, cat.common, cat.habit, cat.ways(), badge);
+        parent.spawn(Node { width: percent(100), column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+            r.spawn(button(label, Action::StudioPickStock(i), tip));
+            r.spawn(Node { flex_grow: 1.0, ..default() });
+            r.spawn((Text::new(badge), font(TYPE_SMALL), TextColor(badge_col)));
+        });
+    }
 }
 
 fn build_tab_identity(parent: &mut ChildSpawnerCommands, st: &StudioState) {
@@ -628,6 +696,21 @@ fn handle_actions(
                 st.tab = t;
                 st.editing_field = None;
                 st.ui_dirty = true;
+            }
+            Action::StudioStockFilter(f) => {
+                st.stock_filter = f;
+                st.ui_dirty = true;
+            }
+            Action::StudioPickStock(i) => {
+                if let Some(cat) = st.catalog.get(i).cloned() {
+                    let slug = crate::sim::custom::sanitize_slug(cat.binomial);
+                    st.plant = cache.registry.by_id(&slug).cloned().unwrap_or_else(|| CustomPlant::from_catalog(&cat));
+                    st.confirm_delete = false;
+                    st.survival.clear();
+                    st.ui_dirty = true;
+                    st.preview_dirty = true;
+                    show(format!("Loaded {} ({}). Switch to Surface to import leaf/bark textures.", cat.binomial, cat.common));
+                }
             }
             Action::StudioSelectPlant(i) => {
                 if let Some(cp) = cache.registry.plants.get(i).cloned() {

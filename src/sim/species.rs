@@ -321,6 +321,197 @@ pub fn closest(value: impl Fn(Gene) -> f32) -> usize {
     best.0
 }
 
+/// Special-lifestyle species saved for future expansion packs (carnivores, parasites, epiphytic
+/// orchids/bromeliads, climbing vanilla), plus retired species.
+pub const EXPANSION_ONLY: &[&str] = &[
+    "Coffea arabica",
+    "Aechmea fasciata",
+    "Nepenthes bicalcarata",
+    "Nepenthes ampullaria",
+    "Phalaenopsis amabilis",
+    "Cattleya labiata",
+    "Vanda coerulea",
+    "Oncidium varicosum",
+    "Paphiopedilum sanderianum",
+    "Vanilla planifolia",
+    "Drosera adelae",
+    "Drosera burmannii",
+    "Vriesea splendens",
+    "Neoregelia carolinae",
+    "Rafflesia arnoldii",
+    "Rhizanthes lowii",
+];
+
+/// One playable & editable standard-lifestyle species in the full catalog (all 43 standard `FLORA`
+/// species that fit the 6 seed-dispersal + runner mechanics).
+#[derive(Clone, Debug)]
+pub struct CatalogSpecies {
+    pub binomial: &'static str,
+    pub common: &'static str,
+    pub habit: Habit,
+    pub pollination: Pollination,
+    pub travel: SeedTravel,
+    pub runners: Runners,
+    pub season: Season,
+    /// Starter index in `SPECIES` if this is one of the 6 hand-tuned starters.
+    pub starter: Option<usize>,
+    /// Typical gene settings + ranges.
+    pub values: Vec<(Gene, f32, f32, f32)>,
+}
+
+impl CatalogSpecies {
+    pub fn typical(&self) -> Dna {
+        self.values.iter().fold(Dna::from_str(""), |d, &(g, t, _, _)| d.with(g, t))
+    }
+
+    pub fn random_dna(&self, rng: &mut impl rand::Rng) -> Dna {
+        let mut d = Dna::random(rng);
+        for &(g, t, lo, hi) in &self.values {
+            let spread = (hi - lo) * 0.38;
+            let v = (t + rng.random_range(-spread..=spread)).clamp(lo, hi);
+            d = d.with(g, v);
+        }
+        d
+    }
+
+    pub fn ways(&self) -> String {
+        let pol = match self.pollination {
+            Pollination::Insects => "pollinated by insects",
+            Pollination::Wind => "pollinated by the wind",
+            Pollination::Selfing => "its own pollen",
+            Pollination::Spores => "spores, no flowers",
+        };
+        let run = self.runners.row().map(|r| format!(", spreads by {}s", r.words.trim_start_matches("a ").trim_start_matches("an "))).unwrap_or_default();
+        format!("{pol}; seeds {}{run}", self.travel.row().words)
+    }
+}
+
+/// Build the full list of all 43 standard-lifestyle `FLORA` species (trees, palms, shrubs, herbs,
+/// and ferns) that fit Phloem's existing 6 seed-dispersal and runner rules.
+pub fn standard_catalog() -> Vec<CatalogSpecies> {
+    use super::flora::{FloraForm, FLORA};
+    let mut out = Vec::new();
+    for f in FLORA {
+        if EXPANSION_ONLY.contains(&f.binomial) {
+            continue;
+        }
+        if let Some(si) = by_binomial(f.binomial) {
+            let s = &SPECIES[si];
+            out.push(CatalogSpecies {
+                binomial: s.binomial,
+                common: s.common,
+                habit: s.habit,
+                pollination: s.pollination,
+                travel: s.travel,
+                runners: s.runners,
+                season: s.season,
+                starter: Some(si),
+                values: s.values.to_vec(),
+            });
+            continue;
+        }
+        let is_fern = matches!(f.binomial, "Pteris ensiformis" | "Asplenium nidus" | "Adiantum tenerum");
+        let habit = if is_fern {
+            Habit::Fern
+        } else {
+            match f.form {
+                FloraForm::Tree => Habit::Tree,
+                FloraForm::Palm => Habit::Palm,
+                FloraForm::Shrub => Habit::Shrub,
+                FloraForm::Herb | FloraForm::Understory => Habit::Herb,
+            }
+        };
+        let (pollination, travel, runners, season, values) = match f.binomial {
+            // Trees
+            "Hevea brasiliensis" => (Pollination::Insects, SeedTravel::Pods, Runners::None, Season::Growing, vec![
+                (WoodDensity, 0.50, 0.30, 0.72), (Leader, 0.78, 0.55, 0.96), (InternodeLength, 0.62, 0.40, 0.84),
+                (LeafSize, 0.55, 0.35, 0.78), (LeafLife, 0.55, 0.35, 0.78), (ReadyDefence, 0.72, 0.50, 0.92),
+            ]),
+            "Cariniana legalis" => (Pollination::Insects, SeedTravel::Wind, Runners::None, Season::Growing, vec![
+                (WoodDensity, 0.80, 0.60, 0.98), (Leader, 0.88, 0.68, 1.0), (Branching, 0.32, 0.12, 0.55),
+                (SeedNumber, 0.82, 0.60, 0.98), (LeafLife, 0.72, 0.50, 0.92), (ReserveMargin, 0.68, 0.45, 0.90),
+            ]),
+            "Couroupita guianensis" | "Lecythis pisonis" => (Pollination::Insects, SeedTravel::Drop, Runners::None, Season::Growing, vec![
+                (WoodDensity, 0.74, 0.52, 0.92), (Leader, 0.76, 0.54, 0.95), (SeedNumber, 0.20, 0.05, 0.42),
+                (LeafSize, 0.58, 0.36, 0.80), (LeafLife, 0.65, 0.42, 0.86), (ReserveMargin, 0.66, 0.44, 0.88),
+            ]),
+            "Macaranga gigantea" => (Pollination::Insects, SeedTravel::Animals, Runners::None, Season::Growing, vec![
+                (WoodDensity, 0.28, 0.10, 0.50), (InternodeLength, 0.75, 0.52, 0.95), (LeafSize, 0.90, 0.70, 1.0),
+                (LeafPower, 0.75, 0.52, 0.94), (LeafLife, 0.35, 0.15, 0.58), (ShadeStretch, 0.72, 0.48, 0.92),
+            ]),
+            "Spondias mombin" | "Anacardium occidentale" | "Annona muricata" | "Annona squamosa" | "Annona reticulata" | "Cananga odorata" => (
+                Pollination::Insects, SeedTravel::Animals, Runners::None, Season::AfterDry, vec![
+                    (WoodDensity, 0.56, 0.35, 0.78), (Leader, 0.58, 0.35, 0.80), (Branching, 0.58, 0.35, 0.82),
+                    (LeafSize, 0.56, 0.34, 0.78), (LeafLife, 0.68, 0.45, 0.88), (RootShare, 0.55, 0.32, 0.78),
+                    (SeedNumber, 0.35, 0.15, 0.58),
+                ],
+            ),
+            // Palms
+            "Socratea exorrhiza" | "Euterpe oleracea" | "Roystonea regia" => (
+                Pollination::Insects, SeedTravel::Water, Runners::None, Season::WetStart, vec![
+                    (Branching, 0.06, 0.0, 0.22), (Leader, 0.94, 0.76, 1.0), (LeafSize, 0.88, 0.68, 1.0),
+                    (LeafLife, 0.78, 0.56, 0.96), (WoodDensity, 0.62, 0.40, 0.84), (WaterCaution, 0.28, 0.10, 0.52),
+                ],
+            ),
+            "Licuala grandis" => (
+                Pollination::Insects, SeedTravel::Animals, Runners::None, Season::Growing, vec![
+                    (Branching, 0.10, 0.0, 0.28), (Leader, 0.72, 0.50, 0.92), (LeafSize, 0.82, 0.60, 0.98),
+                    (LeafLife, 0.80, 0.58, 0.96), (ShadeStretch, 0.25, 0.08, 0.48), (WoodDensity, 0.48, 0.28, 0.70),
+                ],
+            ),
+            // Shrubs
+            "Gardenia taitensis" | "Warszewiczia coccinea" => (
+                Pollination::Insects, SeedTravel::Animals, Runners::None, Season::Growing, vec![
+                    (WoodDensity, 0.48, 0.26, 0.70), (Branching, 0.70, 0.48, 0.90), (Leader, 0.42, 0.20, 0.65),
+                    (LeafSize, 0.52, 0.30, 0.74), (LeafLife, 0.66, 0.42, 0.88), (FloweringEagerness, 0.72, 0.48, 0.92),
+                ],
+            ),
+            // Ferns
+            "Pteris ensiformis" | "Asplenium nidus" | "Adiantum tenerum" => (
+                Pollination::Spores, SeedTravel::Wind, Runners::Rhizomes, Season::Growing, vec![
+                    (WoodDensity, 0.06, 0.0, 0.24), (InternodeLength, 0.22, 0.05, 0.44), (LeafSize, 0.46, 0.22, 0.70),
+                    (LeafLife, 0.58, 0.35, 0.80), (SeedNumber, 0.96, 0.78, 1.0), (Branching, 0.76, 0.52, 0.96),
+                    (Leader, 0.22, 0.05, 0.45), (ShadeStretch, 0.24, 0.06, 0.48),
+                ],
+            ),
+            // Tuberous giant arums
+            "Amorphophallus titanum" | "Amorphophallus gigas" => (
+                Pollination::Insects, SeedTravel::Animals, Runners::Corms, Season::WetStart, vec![
+                    (WoodDensity, 0.14, 0.02, 0.34), (LeafSize, 0.92, 0.72, 1.0), (ReserveMargin, 0.86, 0.66, 1.0),
+                    (RootShare, 0.72, 0.50, 0.92), (Branching, 0.20, 0.05, 0.42), (FloweringEagerness, 0.28, 0.10, 0.52),
+                ],
+            ),
+            // Monstera & Philodendrons (broad shade-loving aroids)
+            "Monstera deliciosa" | "Philodendron gloriosum" | "Philodendron verrucosum" | "Anthurium regale" => (
+                Pollination::Insects, SeedTravel::Animals, Runners::Stolons, Season::Growing, vec![
+                    (WoodDensity, 0.20, 0.05, 0.40), (LeafSize, 0.84, 0.62, 1.0), (LeafLife, 0.76, 0.54, 0.95),
+                    (ShadeStretch, 0.46, 0.24, 0.70), (Branching, 0.52, 0.30, 0.76), (ForagingReach, 0.70, 0.46, 0.92),
+                ],
+            ),
+            // Alocasia, Caladium, Calathea, Goeppertia (rhizomatous forest-floor herbs)
+            _ => (
+                Pollination::Insects, SeedTravel::Ants, Runners::Rhizomes, Season::Growing, vec![
+                    (WoodDensity, 0.12, 0.02, 0.30), (InternodeLength, 0.28, 0.10, 0.50), (LeafSize, 0.74, 0.50, 0.94),
+                    (LeafLife, 0.62, 0.40, 0.84), (ShadeStretch, 0.28, 0.10, 0.52), (Branching, 0.64, 0.40, 0.86),
+                    (RootShare, 0.54, 0.32, 0.78), (ReserveMargin, 0.60, 0.38, 0.82),
+                ],
+            ),
+        };
+        out.push(CatalogSpecies {
+            binomial: f.binomial,
+            common: f.common,
+            habit,
+            pollination,
+            travel,
+            runners,
+            season,
+            starter: None,
+            values,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,6 +560,19 @@ mod tests {
                     assert!(v >= lo - 0.02 && v <= hi + 0.02, "{} {g:?}: {v} not in {lo}..{hi}", s.binomial);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn standard_catalog_covers_all_non_expansion_flora() {
+        let cat = standard_catalog();
+        assert!(cat.len() >= 40, "expected >=40 standard species, got {}", cat.len());
+        for s in &cat {
+            assert!(!EXPANSION_ONLY.contains(&s.binomial), "{} should be expansion-only", s.binomial);
+            assert!(!s.ways().is_empty());
+        }
+        for starter in SPECIES {
+            assert!(cat.iter().any(|c| c.binomial == starter.binomial), "missing starter {}", starter.binomial);
         }
     }
 }
