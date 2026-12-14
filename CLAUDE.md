@@ -1,10 +1,11 @@
 # CLAUDE.md - Phloem (Claude only)
 
 Only Claude edits this file. Other AIs: do not edit it; tell Franz if you need something changed here.
-A copy is kept in workspace\claude-md-backup\CLAUDE.md (git-ignored).
+
 
 ## Read first
-AGENTS.md (the rules for everyone), then README.md, VISION.md, ROADMAP.md, ART_HANDOFF.md and the end of WORKLOG.md.
+AGENTS.md (the rules for everyone), then README.md, VISION.md, ROADMAP.md, and the end of WORKLOG.md.
+Only read ART_HANDOFF.md when explicitly working on art, cutouts, or textures.
 How to build, check and hand back: Workflow.md.
 
 Open rainforest work (bare trunks, floating storm log, dry-season brown, smoke-test fix, balance proposal): HANDOFF_RAINFOREST.md.
@@ -18,6 +19,7 @@ Open rainforest work (bare trunks, floating storm log, dry-season brown, smoke-t
 - Keep each file's line endings: the index is LF, many working files are CRLF.
 - Every change that the player can see updates the Guide (src/game/guide_text.rs) in the same change, plus a "What's new" line for the version in Cargo.toml.
 - Saves must keep loading: new saved fields get `#[serde(default)]`.
+- Simulation shapes first, art is optional: follow the 3-layer plant model and art boundary in AGENTS.md. Never require or generate cutout art to add or test plant forms.
 - Do not edit another AI's named file (such as a GEMINI.md or CODEX.md).
 - Commit messages start with [Claude]. Record each piece of work in WORKLOG.md, tagged [Claude], and say which shell was used.
 - After three failed test runs on the same problem: stop, save the work, and ask Franz.
