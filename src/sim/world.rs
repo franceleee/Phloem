@@ -153,6 +153,10 @@ pub struct World {
     /// Aerial dust/raindrop nitrogen catch, carnivorous traps, and root parasitism state.
     #[serde(default)]
     pub lifestyles: super::lifestyles::Lifestyles,
+    /// The hard things lying on the ground (rocks, logs, stumps, mounds...), see space.rs. Not
+    /// saved: made again from the seed and the soil.
+    #[serde(skip)]
+    pub ground: Vec<super::space::GroundThing>,
 }
 
 /// How hard one neighbour has pressed on your plant lately: running averages of the shade it
@@ -320,7 +324,9 @@ impl World {
             seed_bank: Vec::new(),
             lineage: Default::default(),
             lifestyles: Default::default(),
+            ground: Vec::new(),
         };
+        w.refresh_ground();
         w.populate();
         w.player.season_rest = biome.params().climate.rest;
         w.player.refresh_geometry();
@@ -428,17 +434,16 @@ impl World {
             if d < 1.2 {
                 continue; // the clearing the player starts in
             }
-            let Some((cx, cz)) = self.soil.cell_at(x, z) else { continue };
-            if self.soil.rock[self.soil.idx(cx, cz)] && self.rng.random::<f32>() < 0.8 {
-                continue;
-            }
             let sp = self.rng.random_range(0..self.species.len());
             let dna = self.species[sp].dna.mutated(0.03, &mut self.rng);
             // Older plants further from the clearing.
             let age = if self.rng.random::<f32>() < 0.4 { 0.0 } else { self.rng.random_range(0.3..(1.0 + d * 1.6)) };
-            let id = self.next_id;
+            let mut r = self.new_rival(self.next_id, sp as u32, x, z, dna, age);
+            // Plants take up room: none inside another, on rock or on a log (space.rs).
+            if !self.fits_new(&r) {
+                continue;
+            }
             self.next_id += 1;
-            let mut r = self.new_rival(id, sp as u32, x, z, dna, age);
             r.last_update = 0;
             self.rivals.push(r);
             placed += 1;
@@ -687,6 +692,17 @@ impl World {
         self.rest_warning();
         if self.gaea.rivals {
             self.reproduce();
+        }
+        // A trunk that has grown up to a rock or log grows no taller; neighbours that have grown
+        // into each other: the smaller one dies (self-thinning). See space.rs.
+        self.hold_at_ground();
+        for (x, z, hgt, line) in self.thin_out() {
+            if hgt >= 3.0 {
+                self.soil.add_wood_pulse(x, z, hgt);
+            }
+            if line {
+                self.lineage.died += 1;
+            }
         }
         // Season change notes. The first dry season explains the plant's dry rest.
         let season = c.season();
@@ -1196,14 +1212,13 @@ impl World {
             if self.rng.random::<f32>() > gl * 0.6 {
                 continue;
             }
-            let pd = ((nx - self.player.origin.x).powi(2) + (nz - self.player.origin.z).powi(2)).sqrt();
-            if pd < 0.15 {
+            let child = dna.mutated(0.02, &mut self.rng);
+            let mut r = self.new_rival(self.next_id, sp, nx, nz, child, 0.0);
+            // No seedling comes up inside a trunk, on a rock or log, or against your plant.
+            if !self.fits_new(&r) {
                 continue;
             }
-            let child = dna.mutated(0.02, &mut self.rng);
-            let id = self.next_id;
             self.next_id += 1;
-            let mut r = self.new_rival(id, sp, nx, nz, child, 0.0);
             r.last_update = self.climate.day;
             self.rivals.push(r);
             made += 1;
@@ -1518,7 +1533,8 @@ mod tests {
         let o = w.player.origin;
         let k = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
         let r = &mut w.rivals[k];
-        r.x = o.x + 0.2;
+        // Close, but with room for its trunk beside your plant's (space.rs).
+        r.x = o.x + 0.7;
         r.z = o.z;
         r.height = w.player.height() + 4.0;
         r.crown_r = 1.5;
@@ -1547,7 +1563,8 @@ mod tests {
         let o = w.player.origin;
         let k = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
         let r = &mut w.rivals[k];
-        r.x = o.x + 0.2;
+        // Close, but with room for its trunk beside your plant's (space.rs).
+        r.x = o.x + 0.7;
         r.z = o.z;
         r.height = w.player.height() + 4.0;
         r.crown_r = 1.5;

@@ -16,12 +16,65 @@ pub struct CrittersPlugin;
 
 impl Plugin for CrittersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_snails, spawn_slime, spawn_ants, spawn_butterflies, spawn_birds))
+        app.init_resource::<Spots>()
+            .init_resource::<SnailPaths>()
+            .add_systems(Startup, (spawn_snails, spawn_slime, spawn_ants, spawn_butterflies, spawn_birds))
             .add_systems(Update, (crawl_snails, lay_slime, walk_ants, fly_butterflies, fly_birds, beat_wings, report_showcase).chain());
     }
 }
 
 type Buf = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>);
+
+/// Where the animals sit (or are about to land) right now, each with the room it takes. Each
+/// kind writes its own list every frame; before one settles it checks every list, so no two
+/// animals sit in one spot (birds on a crown, butterflies on a flower, snails on a leaf).
+#[derive(Resource, Default)]
+pub(super) struct Spots {
+    snails: Vec<(Vec3, f32)>,
+    butterflies: Vec<(Vec3, f32)>,
+    birds: Vec<(Vec3, f32)>,
+}
+
+impl Spots {
+    /// Pairs of animals sitting in each other right now (the smoke test wants none), each as
+    /// "kind-kind at (x, y, z)".
+    pub(super) fn crowded(&self) -> Vec<String> {
+        let tag = |name: &'static str, l: &Vec<(Vec3, f32)>| l.iter().map(move |s| (name, *s)).collect::<Vec<_>>();
+        let all: Vec<(&str, (Vec3, f32))> = [tag("snail", &self.snails), tag("butterfly", &self.butterflies), tag("bird", &self.birds)].concat();
+        let mut out = Vec::new();
+        for (k, a) in all.iter().enumerate() {
+            for b in &all[k + 1..] {
+                if a.1 .0.distance(b.1 .0) < a.1 .1 + b.1 .1 - 1e-4 {
+                    out.push(format!("{}-{} at {:.2}", a.0, b.0, a.1 .0));
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a spot of radius `r` is clear of the animals of the other kinds.
+    fn clear_of_others(&self, p: Vec3, r: f32, mine: Kind) -> bool {
+        let lists = [(Kind::Snail, &self.snails), (Kind::Butterfly, &self.butterflies), (Kind::Bird, &self.birds)];
+        lists.iter().filter(|(k, _)| *k != mine).all(|(_, l)| clear_of(l, p, r))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Snail,
+    Butterfly,
+    Bird,
+}
+
+/// Whether a spot of radius `r` keeps clear of every spot in a list.
+fn clear_of(list: &[(Vec3, f32)], p: Vec3, r: f32) -> bool {
+    list.iter().all(|(q, qr)| q.distance(p) >= r + qr)
+}
+
+/// Room each animal takes where it sits (about half its drawn length or span), m.
+const SNAIL_ROOM: f32 = 0.05;
+const BUTTERFLY_ROOM: f32 = 0.045;
+const BIRD_ROOM: f32 = 0.13;
 
 /// Smoke test only: one of each animal posed round your plant for a close shot.
 #[derive(Resource)]
@@ -112,7 +165,6 @@ const SNAIL_ARRIVE: f32 = 0.3;
 #[derive(Component)]
 struct Snail {
     k: usize,
-    angle: f32,
     phase: f32,
 }
 
@@ -182,8 +234,7 @@ fn spawn_snails(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
     // Shiny, damp skin and shell.
     let mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.35, double_sided: true, cull_mode: None, ..default() });
     for k in 0..SNAIL_COUNT {
-        let angle = k as f32 / SNAIL_COUNT as f32 * std::f32::consts::TAU + 0.4;
-        commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::default().with_scale(Vec3::ZERO), bevy::light::NotShadowCaster, Snail { k, angle, phase: k as f32 * 1.7 }));
+        commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::default().with_scale(Vec3::ZERO), bevy::light::NotShadowCaster, Snail { k, phase: snail_phase(k) }));
     }
 }
 
@@ -217,8 +268,9 @@ fn snail_path_point(w: &crate::sim::world::World, angle: f32, phase: f32, d: f32
 }
 
 #[allow(clippy::too_many_arguments)]
-fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, ribs: Res<super::plant_render::LeafRibs>, show: Option<Res<CritterShowcase>>, mut q: Query<(&mut Transform, &Snail)>) {
+fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, ribs: Res<super::plant_render::LeafRibs>, show: Option<Res<CritterShowcase>>, mut paths: ResMut<SnailPaths>, mut spots: ResMut<Spots>, mut q: Query<(&mut Transform, &Snail)>) {
     let w = &sim.0;
+    spots.snails.clear();
     if show.is_some() {
         // One on the ground, one on the leaf closest to the camera's side.
         let leaf = ribs.0.iter().max_by(|a, b| (a.base.x + a.base.z).partial_cmp(&(b.base.x + b.base.z)).unwrap_or(std::cmp::Ordering::Equal));
@@ -236,6 +288,9 @@ fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Re
         return;
     }
     let here = w.hazards.current.as_ref().filter(|h| h.kind == crate::sim::events::HazardKind::Grazers);
+    if let Some(h) = here {
+        paths.plan(w, h.start);
+    }
     let t = time.elapsed_secs();
     let p = &w.player;
     let put_off = (1.0 - 0.8 * p.defence_now()) * if p.ants_active() { 0.25 } else { 1.0 };
@@ -255,7 +310,9 @@ fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Re
         };
         let f = snail_progress(w.climate.day, clock.hour(), h.start, h.days).clamp(0.0, 1.0);
         let creep = 1.0 + (t * 1.3 + s.phase).sin() * 0.06; // the foot stretches as it glides
-        let on_leaf = (f >= SNAIL_ARRIVE && p.alive && p.leaf_count() > 1).then(|| low.get(s.k % low.len().max(1))).flatten();
+        // One snail to a leaf: the first ones climb the lowest leaves; any more wait apart on the
+        // ground round the stem (two never sit in one spot).
+        let on_leaf = (f >= SNAIL_ARRIVE && p.alive && p.leaf_count() > 1).then(|| low.get(s.k)).flatten();
         if let Some(rib) = on_leaf {
             // On the leaf it is eating, on the blade beside the midrib, head toward the edge.
             let edge = rib.side * if s.k % 2 == 0 { 1.0 } else { -1.0 };
@@ -265,17 +322,81 @@ fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Re
             let head = (edge + rib.dir * 0.5).normalize_or(Vec3::Z);
             tf.rotation = Transform::IDENTITY.looking_to(-head, up).rotation;
             tf.scale = Vec3::new(SNAIL_LEN, SNAIL_LEN, SNAIL_LEN * creep);
+            spots.snails.push((tf.translation, SNAIL_ROOM));
             continue;
         }
-        // Crawling in over the ground (or, with nothing in reach, waiting round the stem).
-        let d = snail_distance(f).max(if f >= SNAIL_ARRIVE { 0.18 + 0.06 * (t * 0.2 + s.phase).sin() } else { 0.0 });
-        let here_pt = snail_path_point(w, s.angle, s.phase, d);
-        let ahead = snail_path_point(w, s.angle, s.phase, (d - 0.05).max(0.05));
+        // Crawling in over the ground (or, with nothing in reach, waiting round the stem), on a
+        // path clear of rocks, logs and trunks.
+        let angle = paths.angles[s.k];
+        let d = snail_distance(f).max(if f >= SNAIL_ARRIVE { SNAIL_WAIT + 0.03 * (t * 0.2 + s.phase).sin() } else { 0.0 });
+        let here_pt = snail_path_point(w, angle, s.phase, d);
+        let ahead = snail_path_point(w, angle, s.phase, (d - 0.05).max(0.05));
         let toward = Vec3::new(ahead.x - here_pt.x, 0.0, ahead.z - here_pt.z).normalize_or(Vec3::Z);
         tf.translation = here_pt;
         tf.rotation = Quat::from_rotation_y(toward.x.atan2(toward.z));
         // In Below, none crawl on the ground that is cut away.
         tf.scale = if cut.removes(tf.translation) { Vec3::ZERO } else { Vec3::new(SNAIL_LEN, SNAIL_LEN, SNAIL_LEN * creep) };
+        spots.snails.push((tf.translation, SNAIL_ROOM));
+    }
+}
+
+/// How far from the stem snails with no leaf of their own wait, m.
+const SNAIL_WAIT: f32 = 0.2;
+
+/// The bearing each snail crawls in on for the current visit: near its own share of the circle,
+/// turned until the whole path is clear of rocks, logs and trunks, and far enough from the
+/// others' that two never wait in one spot.
+#[derive(Resource)]
+struct SnailPaths {
+    start: Option<u32>,
+    angles: [f32; SNAIL_COUNT],
+}
+
+impl Default for SnailPaths {
+    fn default() -> Self {
+        Self { start: None, angles: std::array::from_fn(|k| snail_home_angle(k)) }
+    }
+}
+
+fn snail_phase(k: usize) -> f32 {
+    k as f32 * 1.7
+}
+
+fn snail_home_angle(k: usize) -> f32 {
+    k as f32 / SNAIL_COUNT as f32 * std::f32::consts::TAU + 0.4
+}
+
+impl SnailPaths {
+    fn plan(&mut self, w: &crate::sim::world::World, start: u32) {
+        if self.start == Some(start) {
+            return;
+        }
+        self.start = Some(start);
+        let clear = |a: f32, phase: f32| -> bool {
+            let mut d = SNAIL_WAIT;
+            while d <= SNAIL_START {
+                let pt = snail_path_point(w, a, phase, d);
+                if !w.clear_of_ground(pt.x, pt.z, SNAIL_ROOM) || !w.clear_of_plants(pt.x, pt.z, SNAIL_ROOM, None) {
+                    return false;
+                }
+                d += 0.08;
+            }
+            true
+        };
+        // Bearings at least this far apart (radians): about two snail lengths where they wait.
+        let apart = 2.5 * SNAIL_ROOM / SNAIL_WAIT;
+        let mut chosen: Vec<f32> = Vec::new();
+        for k in 0..SNAIL_COUNT {
+            let home = snail_home_angle(k);
+            let free = |a: f32, chosen: &[f32]| chosen.iter().all(|c| ((a - c + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI).abs() >= apart);
+            let a = (0..24)
+                .map(|i| home + if i % 2 == 0 { 1.0 } else { -1.0 } * (i / 2) as f32 * 0.13)
+                .find(|&a| free(a, &chosen) && clear(a, snail_phase(k)))
+                .or_else(|| (0..24).map(|i| home + if i % 2 == 0 { 1.0 } else { -1.0 } * (i / 2) as f32 * 0.13).find(|&a| free(a, &chosen)))
+                .unwrap_or(home);
+            self.angles[k] = a;
+            chosen.push(a);
+        }
     }
 }
 
@@ -304,10 +425,12 @@ struct SlimeState {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn lay_slime(
     sim: Res<Sim>,
     clock: Res<Clock>,
     cut: Res<super::below::GroundCut>,
+    paths: Res<SnailPaths>,
     mut state: Local<SlimeState>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -339,8 +462,7 @@ fn lay_slime(
         let reached = snail_distance(f);
         let col = lin(Color::WHITE);
         for k in 0..snails_shown(strength, put_off) {
-            let angle = k as f32 / SNAIL_COUNT as f32 * std::f32::consts::TAU + 0.4;
-            let phase = k as f32 * 1.7;
+            let (angle, phase) = (paths.angles[k], snail_phase(k));
             let mut d = SNAIL_START;
             let mut prev: Option<(Vec3, Vec3)> = None;
             while d > reached {
@@ -420,7 +542,8 @@ fn spawn_ants(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mate
             MeshMaterial3d(mat.clone()),
             Transform::default().with_scale(Vec3::ZERO),
             bevy::light::NotShadowCaster,
-            Ant { node: usize::MAX, t: hash01(seed, 1), way: if k % 2 == 0 { 1.0 } else { -1.0 }, around: hash01(seed, 2) * std::f32::consts::TAU, seed, hops: 0 },
+            // Each walks its own line round the stem (evenly spread), so two on one stem pass side by side.
+            Ant { node: usize::MAX, t: hash01(seed, 1), way: if k % 2 == 0 { 1.0 } else { -1.0 }, around: (k as f32 + 0.5) / ANT_COUNT as f32 * std::f32::consts::TAU, seed, hops: 0 },
         ));
     }
 }
@@ -475,7 +598,10 @@ fn walk_ants(time: Res<Time<Real>>, sim: Res<Sim>, ribs: Res<super::plant_render
                 let (p0, p1, p2) = (r.point(0.05), r.point(0.5), r.point(0.92));
                 let (from, to) = if a.t < 0.5 { (p0, p1) } else { (p1, p2) };
                 let local = if a.t < 0.5 { a.t * 2.0 } else { a.t * 2.0 - 1.0 };
-                let at = from.lerp(to, local.clamp(0.0, 1.0)) + up * 0.003;
+                // Each patroller keeps to its own lane beside the midrib, so two on one leaf pass
+                // side by side instead of through each other.
+                let lane = (a.around.sin() * 0.6 + 0.2 * a.around.cos().signum()) * r.len * 0.12;
+                let at = from.lerp(to, local.clamp(0.0, 1.0)) + up * 0.003 + r.side * lane;
                 let len = p0.distance(p1) + p1.distance(p2);
                 let speed = if ph.pests > 0.05 { 0.012 } else { 0.035 };
                 a.t += a.way * speed * dt / len.max(0.005);
@@ -708,8 +834,9 @@ fn flower_spots(sim: &Sim, wild: &Query<(&GlobalTransform, &super::scene::Flower
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, show: Option<Res<CritterShowcase>>, wild: Query<(&GlobalTransform, &super::scene::Flower)>, mut q: Query<(&mut Transform, &mut Butterfly, &mut Flap)>) {
+fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, show: Option<Res<CritterShowcase>>, wild: Query<(&GlobalTransform, &super::scene::Flower)>, mut spots_now: ResMut<Spots>, mut q: Query<(&mut Transform, &mut Butterfly, &mut Flap)>) {
     let c = &sim.0.climate;
+    spots_now.butterflies.clear();
     if show.is_some() {
         for (k, (mut tf, _, mut flap)) in q.iter_mut().enumerate() {
             let poses = [(-0.2, 0.2, 0.12, 0.2), (-0.1, 0.06, 0.28, 1.3), (0.05, 0.3, -0.2, -0.3)];
@@ -730,6 +857,8 @@ fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, show
     let dt = time.delta_secs().min(0.1);
     let spots = if out { flower_spots(&sim, &wild) } else { Vec::new() };
     let ants = sim.0.player.ants_active();
+    // The flowers taken: one butterfly to a flower (by its seed, so it does not block itself).
+    let mut busy: Vec<(u32, Vec3)> = q.iter().filter(|(_, b, _)| matches!(b.mood, Mood::ToFlower | Mood::Sitting)).map(|(_, b, _)| (b.seed, b.target)).collect();
     for (mut tf, mut b, mut flap) in &mut q {
         if !out {
             if tf.scale != Vec3::ZERO {
@@ -750,6 +879,11 @@ fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, show
                         if *yours && ants && hash01(b.seed, b.picks * 7 + k as u32) < 0.65 {
                             continue;
                         }
+                        // Taken by another butterfly (or a bird sits there): choose another.
+                        let seed = b.seed;
+                        if busy.iter().any(|(o, t)| *o != seed && t.distance(*s) < 2.0 * BUTTERFLY_ROOM) || !spots_now.clear_of_others(*s, BUTTERFLY_ROOM, Kind::Butterfly) {
+                            continue;
+                        }
                         let d = s.distance(b.home) + hash01(b.seed, b.picks * 13 + k as u32) * 3.0 - if *yours { 1.5 } else { 0.0 };
                         if best.is_none_or(|(bd, _)| d < bd) {
                             best = Some((d, *s));
@@ -759,12 +893,21 @@ fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, show
                         b.target = s;
                         b.mood = Mood::ToFlower;
                         b.left = 12.0;
+                        let seed = b.seed;
+                        busy.retain(|(o, _)| *o != seed);
+                        busy.push((seed, s));
+                    } else {
+                        b.left = 2.0; // every flower taken: look again in a moment
                     }
                 }
                 _ => {
                     let a = r * std::f32::consts::TAU;
-                    b.target = b.home + Vec3::new(a.cos() * b.range, hash01(b.seed, b.picks + 50) * 0.6 - 0.2, a.sin() * b.range);
+                    let to = b.home + Vec3::new(a.cos() * b.range, hash01(b.seed, b.picks + 50) * 0.6 - 0.2, a.sin() * b.range);
+                    // Never a spot inside a trunk or a rock: then back toward home instead.
+                    b.target = if sim.0.clear_of_plants(to.x, to.z, BUTTERFLY_ROOM, None) && (to.y > 0.5 || sim.0.clear_of_ground(to.x, to.z, BUTTERFLY_ROOM)) { to } else { b.home };
                     b.mood = Mood::Wander;
+                    let seed = b.seed;
+                    busy.retain(|(o, _)| *o != seed);
                     b.left = 2.0 + 3.0 * hash01(b.seed, b.picks + 90);
                 }
             }
@@ -795,6 +938,9 @@ fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, show
         tf.translation = b.pos;
         tf.rotation = Quat::from_rotation_y(heading.x.atan2(heading.z));
         tf.scale = Vec3::splat(BUTTERFLY_SIZE);
+        if matches!(b.mood, Mood::ToFlower | Mood::Sitting) {
+            spots_now.butterflies.push((b.target, BUTTERFLY_ROOM));
+        }
     }
 }
 
@@ -913,32 +1059,70 @@ fn spawn_birds(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
     }
 }
 
+/// A place a bird can land: a spot (the top of a crown, a fruit, your plant's tip) and how far
+/// round it birds may spread (a crown holds several, each on its own part of it).
+#[derive(Clone, Copy)]
+struct Perch {
+    top: Vec3,
+    /// Crown radius birds spread over (0: a single point, birds sit beside it).
+    spread: f32,
+    /// Crown half-depth: how far the crown's surface falls away from the top toward its edge.
+    fall: f32,
+}
+
 /// Where birds land: the crowns of the taller neighbours, the top of your plant once it is tall
-/// enough to hold one, your ripe fruit when animals carry its seeds, and open ground.
-fn perches(w: &crate::sim::world::World) -> Vec<(Vec3, bool)> {
+/// enough to hold one, your ripe fruit when animals carry its seeds (listed several times, so
+/// fruit is a likely pick).
+fn perches(w: &crate::sim::world::World) -> Vec<Perch> {
     let mut out = Vec::new();
     for r in w.rivals.iter().filter(|r| r.alive && r.height > 1.5) {
         let y = super::scene::floor_at(w, r.x, r.z) + r.height * 0.97;
-        out.push((Vec3::new(r.x, y, r.z), false));
+        out.push(Perch { top: Vec3::new(r.x, y, r.z), spread: r.crown_r * 0.45, fall: r.crown_depth() * 0.5 });
     }
     let p = &w.player;
     if p.alive {
         if p.kind().travel == crate::sim::species::SeedTravel::Animals {
             for f in p.flowers.iter().filter(|f| f.stage == crate::sim::bloom::Stage::Ripe) {
                 if let Some(ph) = p.phytomers.get(f.node) {
-                    // Several entries so the fruit is a likely pick.
                     for _ in 0..4 {
-                        out.push((ph.top() + Vec3::Y * 0.03, false));
+                        out.push(Perch { top: ph.top() + Vec3::Y * 0.03, spread: 0.0, fall: 0.0 });
                     }
                 }
             }
         }
         if p.height() > 1.2 {
             let top = p.living().map(|(_, ph)| ph.top()).fold(p.origin, |a, b| if b.y > a.y { b } else { a });
-            out.push((top + Vec3::Y * 0.02, false));
+            out.push(Perch { top: top + Vec3::Y * 0.02, spread: 0.0, fall: 0.0 });
         }
     }
     out
+}
+
+/// The spot on a perch for one try (`u`, `v` in 0..1): on a crown, somewhere on its upper
+/// surface; by a fruit or a tip, just beside it (a bird does not sit inside the fruit).
+fn perch_spot(pc: &Perch, u: f32, v: f32) -> Vec3 {
+    let a = u * std::f32::consts::TAU;
+    if pc.spread > 0.0 {
+        let f = v.sqrt() * 0.95;
+        let d = f * pc.spread;
+        // The crown's top surface drops away toward its edge (an ellipsoid's).
+        let drop = pc.fall * (1.0 - (1.0 - (f * 0.45).powi(2)).sqrt());
+        pc.top + Vec3::new(a.cos() * d, -drop, a.sin() * d)
+    } else {
+        pc.top + Vec3::new(a.cos(), 0.0, a.sin()) * (BIRD_ROOM * 0.6)
+    }
+}
+
+/// Whether a bird can stand on the ground here: not on a rock, a log or a trunk, nor in a clump
+/// of ground plants.
+fn ground_free(w: &crate::sim::world::World, soft: &super::room::SoftRoom, p: Vec3) -> bool {
+    // While snails are crawling in, the ground round your stem is theirs.
+    let snails = w.hazards.current.as_ref().is_some_and(|h| h.kind == crate::sim::events::HazardKind::Grazers);
+    let o = w.player.origin;
+    if snails && (p.x - o.x).hypot(p.z - o.z) < SNAIL_START + 0.3 {
+        return false;
+    }
+    w.clear_of_ground(p.x, p.z, BIRD_ROOM) && w.clear_of_plants(p.x, p.z, BIRD_ROOM, None) && soft.0.iter().all(|&(x, z, r, _, _)| (x - p.x).hypot(z - p.z) >= r + BIRD_ROOM * 0.5)
 }
 
 fn ground_spot(w: &crate::sim::world::World, seed: u32, k: u32) -> Vec3 {
@@ -950,8 +1134,9 @@ fn ground_spot(w: &crate::sim::world::World, seed: u32, k: u32) -> Vec3 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, show: Option<Res<CritterShowcase>>, mut q: Query<(&mut Transform, &mut Bird, &mut Flap)>) {
+fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, show: Option<Res<CritterShowcase>>, soft: Res<super::room::SoftRoom>, mut spots_now: ResMut<Spots>, mut q: Query<(&mut Transform, &mut Bird, &mut Flap)>) {
     let w = &sim.0;
+    spots_now.birds.clear();
     if show.is_some() {
         for (k, (mut tf, _, mut flap)) in q.iter_mut().enumerate() {
             let poses = [(0.05, 0.0, 0.42, -0.35, 0.55, 2.6), (0.42, 0.35, 0.0, 0.7, 1.0, 1.2)];
@@ -972,6 +1157,9 @@ fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<s
     let t = time.elapsed_secs();
     let dt = time.delta_secs().min(0.1);
     let spots = if out { perches(w) } else { Vec::new() };
+    // Where the other birds sit or are heading: none lands within a bird's room of another.
+    let mut busy: Vec<(u32, Vec3)> = q.iter().filter(|(_, b, _)| matches!(b.flight, Flight::ToPerch | Flight::Perched)).map(|(_, b, _)| (b.seed, b.target)).collect();
+    let free = |busy: &[(u32, Vec3)], seed: u32, p: Vec3, spots_now: &Spots| busy.iter().all(|(o, t)| *o == seed || t.distance(p) >= 2.0 * BIRD_ROOM) && spots_now.clear_of_others(p, BIRD_ROOM, Kind::Bird);
     for (mut tf, mut b, mut flap) in &mut q {
         if !out {
             if tf.scale != Vec3::ZERO {
@@ -995,16 +1183,32 @@ fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<s
                 if b.left <= 0.0 {
                     b.picks += 1;
                     let r = hash01(b.seed, b.picks);
-                    if r < 0.45 && !spots.is_empty() {
-                        b.target = spots[(hash01(b.seed, b.picks + 3) * 997.0) as usize % spots.len()].0;
-                        b.ground = false;
-                        b.flight = Flight::ToPerch;
-                    } else if r < 0.7 {
-                        b.target = ground_spot(w, b.seed, b.picks * 5);
-                        b.ground = true;
-                        b.flight = Flight::ToPerch;
-                    } else {
-                        b.left = 6.0 + 12.0 * hash01(b.seed, b.picks + 9);
+                    // A few tries for a free spot; with none, it keeps soaring a while.
+                    let seed = b.seed;
+                    let mut pick: Option<(Vec3, bool)> = None;
+                    for k in 0..8u32 {
+                        let (spot, ground) = if r < 0.45 && !spots.is_empty() {
+                            let pc = &spots[(hash01(seed, b.picks * 11 + k + 3) * 997.0) as usize % spots.len()];
+                            (perch_spot(pc, hash01(seed, b.picks * 13 + k), hash01(seed, b.picks * 17 + k)), false)
+                        } else if r < 0.7 {
+                            (ground_spot(w, seed, b.picks * 5 + k * 2), true)
+                        } else {
+                            break;
+                        };
+                        if free(&busy, seed, spot, &spots_now) && (!ground || ground_free(w, &soft, spot)) {
+                            pick = Some((spot, ground));
+                            break;
+                        }
+                    }
+                    match pick {
+                        Some((spot, ground)) => {
+                            b.target = spot;
+                            b.ground = ground;
+                            b.flight = Flight::ToPerch;
+                            busy.retain(|(o, _)| *o != seed);
+                            busy.push((seed, spot));
+                        }
+                        None => b.left = 6.0 + 12.0 * hash01(b.seed, b.picks + 9),
                     }
                 }
             }
@@ -1042,12 +1246,21 @@ fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<s
                     b.heading = Quat::from_rotation_y(look * 0.8) * b.heading;
                 }
                 if b.ground && (t * 0.6 + b.phase).sin() > 0.95 {
+                    // A hop, only onto free ground (never into another bird, a rock or a trunk).
                     let hop = Quat::from_rotation_y(look) * Vec3::Z * 0.004;
-                    b.target = Vec3::new(b.target.x + hop.x, b.target.y, b.target.z + hop.z);
-                    b.target.y = super::scene::floor_at(w, b.target.x, b.target.z);
+                    let mut next = Vec3::new(b.target.x + hop.x, b.target.y, b.target.z + hop.z);
+                    next.y = super::scene::floor_at(w, next.x, next.z);
+                    if free(&busy, b.seed, next, &spots_now) && ground_free(w, &soft, next) {
+                        b.target = next;
+                        let seed = b.seed;
+                        busy.retain(|(o, _)| *o != seed);
+                        busy.push((seed, next));
+                    }
                 }
                 if b.left <= 0.0 {
                     b.flight = Flight::Home;
+                    let seed = b.seed;
+                    busy.retain(|(o, _)| *o != seed);
                 }
             }
         }
@@ -1056,6 +1269,9 @@ fn fly_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<s
         tf.translation = b.pos + if b.flight == Flight::Perched { Vec3::Y * (0.3 * BIRD_SIZE) } else { Vec3::ZERO };
         tf.rotation = Quat::from_rotation_y(b.heading.x.atan2(b.heading.z)) * Quat::from_rotation_x(peck) * Quat::from_rotation_z(bank);
         tf.scale = if b.ground && b.flight == Flight::Perched && cut.removes(b.pos) { Vec3::ZERO } else { Vec3::splat(BIRD_SIZE) };
+        if matches!(b.flight, Flight::ToPerch | Flight::Perched) {
+            spots_now.birds.push((b.target, BIRD_ROOM));
+        }
     }
 }
 

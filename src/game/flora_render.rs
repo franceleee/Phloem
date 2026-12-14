@@ -40,7 +40,7 @@ impl Plugin for FloraRenderPlugin {
                 Update,
                 (
                     sync_flora,
-                    place_understory_3d,
+                    place_understory_3d.after(super::props::place_props),
                     veil_flora.after(sync_flora),
                     sway_flora.after(sync_flora).after(place_understory_3d),
                     cutaway_flora.after(sync_flora),
@@ -922,7 +922,9 @@ fn place_understory_3d(
     mut images: ResMut<Assets<Image>>,
     old: Query<Entity, With<FloraUnderstory>>,
     mut seen: Local<(u64, bool, bool)>,
+    mut soft: ResMut<super::room::SoftRoom>,
 ) {
+    use super::room::{Footprint, Overgrown, Placer};
     let on = look_res.0 && gaea.rainforest;
     let key = (world_gen.0, on, gaea.rainforest);
     if *seen == key {
@@ -932,6 +934,7 @@ fn place_understory_3d(
     for e in &old {
         commands.entity(e).despawn();
     }
+    soft.clear(Placer::Understory);
     if !on {
         return;
     }
@@ -985,6 +988,11 @@ fn place_understory_3d(
             let ground = super::scene::floor_at(w, px, pz);
             let yaw = rng.random_range(0.0..TAU);
             let phase = rng.random_range(0.0..TAU);
+            // Its clump of stems takes room of its own: not in a rock, a log, a trunk or another clump.
+            let room = rad * UNDERSTORY_CLUMP;
+            if !soft.take(w, px, pz, room, Some(true), true, Placer::Understory) {
+                continue;
+            }
 
             let fm = assets.frames[&(plan, variant)].clone();
             let (fol_mesh, fol_mat) = if let Some(kit) = organs::kit(flora.binomial) {
@@ -1001,6 +1009,8 @@ fn place_understory_3d(
                     Visibility::Inherited,
                     FloraUnderstory { yaw, height, phase },
                     super::below::Decor(Vec3::new(px, 0.0, pz)),
+                    Footprint(room, Some(true)),
+                    Overgrown::default(),
                 ))
                 .id();
             commands.spawn((
@@ -1027,6 +1037,10 @@ fn place_understory_3d(
         }
     }
 }
+
+/// The clump of stems at the foot of an understory plant, as a share of its drawn radius (its
+/// leaves reach further and may lie among others).
+const UNDERSTORY_CLUMP: f32 = 0.45;
 
 /// Flat unit-radius disc on the ground for soft contact shadows.
 fn shadow_disc() -> Mesh {

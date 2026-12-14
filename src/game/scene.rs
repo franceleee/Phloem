@@ -112,6 +112,7 @@ fn spawn_scene(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mode: Res<MapMode>,
+    mut soft: ResMut<super::room::SoftRoom>,
 ) {
     let w = &sim.0;
     // Sun: one shadow cascade fitted to what the camera sees (it sits 60 m from its focus, so
@@ -167,7 +168,7 @@ fn spawn_scene(
     let puddle_mesh = meshes.add(puddle_mesh());
     let puddle_mat = materials.add(StandardMaterial { base_color: pal::PUDDLE, perceptual_roughness: 0.06, reflectance: 0.7, ..default() });
     let assets = DecorAssets { blade, fern, rock_mesh, rock_mat, log_mat, dew_mesh, dew_mat, mushroom_mesh, mushroom_mat, flower_mesh, log_mesh, puddle_mesh, puddle_mat, flower_mats };
-    spawn_decor(&mut commands, w, &assets, &cover_mats);
+    spawn_decor(&mut commands, w, &assets, &cover_mats, &mut soft);
     commands.insert_resource(assets);
     commands.insert_resource(GroundCover { mats: cover_mats, tints: [Color::WHITE; 4] });
 }
@@ -226,9 +227,12 @@ pub struct Dew {
 }
 
 /// Grass, fern tufts, logs, pools, flowers, mushrooms and rocks for a world, tuned per biome.
-fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, cover_mats: &[Handle<StandardMaterial>]) {
+fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, cover_mats: &[Handle<StandardMaterial>], soft: &mut super::room::SoftRoom) {
+    use super::room::{Footprint, Overgrown, Placer};
     use crate::sim::biome::Biome;
+    use crate::sim::space::Thing;
     let biome = w.biome();
+    soft.clear(Placer::Scene);
     let (blade, fern, rock_mesh, rock_mat) = (&a.blade, &a.fern, &a.rock_mesh, &a.rock_mat);
     let mut crng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x6A55);
     let po = w.player.origin;
@@ -265,52 +269,77 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                     _ => if is_fern { crng.random_range(0.12..0.3) } else { crng.random_range(0.06..0.16) },
                 };
                 let yaw = crng.random_range(0.0..6.28);
+                let mat = cover_mats[crng.random_range(0..4)].clone();
+                let dew = crng.random::<f32>() < 0.35;
+                let (size, tx, ty, tz, dphase) = (crng.random_range(0.006..0.011), crng.random_range(-0.3..0.3), crng.random_range(0.5..0.85), crng.random_range(-0.3..0.3), crng.random_range(0.0..6.28));
+                // Low cover may grow among the clumps, but not out of a rock, a log or a trunk.
+                let r = s * if is_fern { TUFT_FERN_R } else { TUFT_BLADE_R };
+                if !soft.take(w, px, pz, r * 0.8, None, false, Placer::Scene) {
+                    continue;
+                }
                 commands.spawn((
                     Decor(Vec3::new(px, 0.0, pz)),
                     Mesh3d(if is_fern { fern.clone() } else { blade.clone() }),
-                    MeshMaterial3d(cover_mats[crng.random_range(0..4)].clone()),
-                    Transform::from_xyz(px, w.soil.height[i], pz).with_scale(Vec3::splat(s)).with_rotation(Quat::from_rotation_y(yaw)),
+                    MeshMaterial3d(mat),
+                    Transform::from_xyz(px, floor_at(w, px, pz), pz).with_scale(Vec3::splat(s)).with_rotation(Quat::from_rotation_y(yaw)),
                     bevy::light::NotShadowCaster,
                     Tuft { yaw, phase: px * 1.3 + pz * 0.7 },
+                    Footprint(r, None),
+                    Overgrown::default(),
                 ));
                 // Now and then a dew drop near the tuft's tip (shown on damp mornings only).
-                if crng.random::<f32>() < 0.35 {
-                    let size = crng.random_range(0.006..0.011);
-                    let tip = Vec3::new(px + crng.random_range(-0.3..0.3) * s, w.soil.height[i] + s * crng.random_range(0.5..0.85), pz + crng.random_range(-0.3..0.3) * s);
+                if dew {
+                    let tip = Vec3::new(px + tx * s, floor_at(w, px, pz) + s * ty, pz + tz * s);
                     commands.spawn((
                         Decor(Vec3::new(px, 0.0, pz)),
                         Mesh3d(a.dew_mesh.clone()),
                         MeshMaterial3d(a.dew_mat.clone()),
                         Transform::from_translation(tip).with_scale(Vec3::ZERO),
                         bevy::light::NotShadowCaster,
-                        Dew { size, phase: crng.random_range(0.0..6.28) },
+                        Dew { size, phase: dphase },
+                        Footprint(r, None),
+                        Overgrown::default(),
                     ));
                 }
             }
         }
     }
-    // Fallen logs here and there in the shade, and puddle hollows in the dampest low spots.
-    let mut lrng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x1065);
+    // The hard things on the ground, exactly where the simulation keeps them (space.rs): stones
+    // and fallen logs here; boulders, stumps, mounds, ridges and branches in props.rs.
+    for t in &w.ground {
+        let (x, z) = (t.x, t.z);
+        let rot = Quat::from_rotation_y(t.yaw);
+        match t.kind {
+            Thing::Rock | Thing::Cobble => {
+                let s = t.scale[2];
+                commands.spawn((
+                    Decor(Vec3::new(x, 0.0, z)),
+                    Mesh3d(rock_mesh.clone()),
+                    MeshMaterial3d(rock_mat.clone()),
+                    super::props::Edged,
+                    Transform::from_xyz(x, floor_at(w, x, z) + s * 0.25, z).with_scale(Vec3::from_array(t.scale)).with_rotation(rot),
+                ));
+            }
+            Thing::Log => {
+                commands.spawn((
+                    Decor(Vec3::new(x, 0.0, z)),
+                    Mesh3d(a.log_mesh.clone()),
+                    MeshMaterial3d(a.log_mat.clone()), // furrowed bark over the log's vertex colours
+                    super::props::Edged,
+                    Transform::from_xyz(x, floor_at(w, x, z) + t.r * 0.8, z).with_scale(Vec3::from_array(t.scale)).with_rotation(rot),
+                ));
+            }
+            _ => {}
+        }
+    }
+    // Puddle hollows in the dampest low spots (a puddle may lie against a log or a rock).
+    let mut lrng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x1065 ^ 0x9D1E);
     for z in 1..GRID - 1 {
         for x in 1..GRID - 1 {
             let i = w.soil.idx(x, z);
             let (cx, cz) = w.soil.cell_centre(x, z);
             if w.soil.rock[i] || (cx - po.x).powi(2) + (cz - po.z).powi(2) < 1.2 * 1.2 {
                 continue;
-            }
-            let log_ok = !matches!(biome, Biome::Desert | Biome::Alpine);
-            if log_ok && w.ground_light[i] < 0.6 && lrng.random::<f32>() < 0.012 {
-                let len = lrng.random_range(0.7..1.6);
-                let r = lrng.random_range(0.05..0.1);
-                commands.spawn((
-                    Decor(Vec3::new(cx, 0.0, cz)),
-                    Mesh3d(a.log_mesh.clone()),
-                    MeshMaterial3d(a.log_mat.clone()), // furrowed bark over the log's vertex colours
-                    super::props::Edged,
-                    Transform::from_xyz(cx, w.soil.height[i] + r * 0.8, cz)
-                        .with_scale(Vec3::new(len, r, r))
-                        .with_rotation(Quat::from_rotation_y(lrng.random_range(0.0..std::f32::consts::PI))),
-                ));
             }
             let (puddle_cap, puddle_chance, puddle_min, puddle_max) = match biome {
                 Biome::Desert => (999.0, 0.0, 0.0, 0.0),
@@ -332,7 +361,8 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
             }
         }
     }
-    // Wildflowers in patches on sunny, open cells (sized 0 until they bloom).
+    // Wildflowers in patches on sunny, open cells (sized 0 until they bloom): each flower on its
+    // own spot, none inside a rock, a log, a trunk or another flower.
     let mut frng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0xF1A0);
     for z in 0..GRID {
         for x in 0..GRID {
@@ -348,14 +378,21 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
             let mat = a.flower_mats[frng.random_range(0..a.flower_mats.len())].clone();
             let timing = frng.random::<f32>();
             for _ in 0..frng.random_range(2..7) {
-                let p = Vec3::new(cx + frng.random_range(-0.24..0.24), w.soil.height[i], cz + frng.random_range(-0.24..0.24));
+                let (fx, fz) = (cx + frng.random_range(-0.24..0.24), cz + frng.random_range(-0.24..0.24));
+                let (yaw, size) = (frng.random_range(0.0..6.28), frng.random_range(0.1..0.18));
+                if !soft.take(w, fx, fz, size * FLOWER_R, None, true, Placer::Scene) {
+                    continue;
+                }
+                let p = Vec3::new(fx, floor_at(w, fx, fz), fz);
                 commands.spawn((
                     Decor(Vec3::new(p.x, 0.0, p.z)),
                     Mesh3d(a.flower_mesh.clone()),
                     MeshMaterial3d(mat.clone()),
-                    Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(frng.random_range(0.0..6.28))),
+                    Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(yaw)),
                     bevy::light::NotShadowCaster,
-                    Flower { size: frng.random_range(0.1..0.18), timing },
+                    Flower { size, timing },
+                    Footprint(size * FLOWER_R, None),
+                    Overgrown::default(),
                 ));
             }
         }
@@ -374,58 +411,33 @@ fn spawn_decor(commands: &mut Commands, w: &crate::sim::World, a: &DecorAssets, 
                     continue;
                 }
                 for _ in 0..mrng.random_range(1..5) {
-                    let p = Vec3::new(cx + mrng.random_range(-0.2..0.2), w.soil.height[i], cz + mrng.random_range(-0.2..0.2));
+                    let (mx, mz) = (cx + mrng.random_range(-0.2..0.2), cz + mrng.random_range(-0.2..0.2));
+                    let (yaw, size) = (mrng.random_range(0.0..6.28), mrng.random_range(0.025..0.06));
+                    if !soft.take(w, mx, mz, size * MUSHROOM_R, None, true, Placer::Scene) {
+                        continue;
+                    }
+                    let p = Vec3::new(mx, floor_at(w, mx, mz), mz);
                     commands.spawn((
                         Decor(Vec3::new(p.x, 0.0, p.z)),
                         Mesh3d(a.mushroom_mesh.clone()),
                         MeshMaterial3d(a.mushroom_mat.clone()),
-                        Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(mrng.random_range(0.0..6.28))),
+                        Transform::from_translation(p).with_scale(Vec3::ZERO).with_rotation(Quat::from_rotation_y(yaw)),
                         bevy::light::NotShadowCaster,
-                        Mushroom { size: mrng.random_range(0.025..0.06) },
+                        Mushroom { size },
+                        Footprint(size * MUSHROOM_R, None),
+                        Overgrown::default(),
                     ));
                 }
             }
         }
     }
-    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0xA11CE);
-    for z in 0..GRID {
-        for x in 0..GRID {
-            let i = w.soil.idx(x, z);
-            let (cx, cz) = w.soil.cell_centre(x, z);
-            if (cx - po.x).powi(2) + (cz - po.z).powi(2) < 0.7 * 0.7 {
-                continue;
-            }
-            let spawn_rock = if w.soil.rock[i] {
-                let skip = match biome {
-                    Biome::Desert | Biome::Alpine => 0.28,
-                    _ => 0.55,
-                };
-                rng.random::<f32>() >= skip
-            } else {
-                // Scattered sandstone cobbles in Desert and scree stones in Alpine.
-                matches!(biome, Biome::Desert | Biome::Alpine) && rng.random::<f32>() < 0.045
-            };
-            if !spawn_rock {
-                continue;
-            }
-            let s = match biome {
-                Biome::Desert => rng.random_range(0.10..0.30),
-                Biome::Alpine => rng.random_range(0.08..0.26),
-                _ => rng.random_range(0.08..0.24),
-            };
-            let jitter = Vec3::new(rng.random_range(-0.15..0.15), 0.0, rng.random_range(-0.15..0.15));
-            commands.spawn((
-                Decor(Vec3::new(cx, 0.0, cz) + jitter),
-                Mesh3d(rock_mesh.clone()),
-                MeshMaterial3d(rock_mat.clone()),
-                super::props::Edged,
-                Transform::from_translation(Vec3::new(cx, w.soil.height[i] + s * 0.25, cz) + jitter)
-                    .with_scale(Vec3::new(s * rng.random_range(0.9..1.5), s * 0.6, s))
-                    .with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))),
-            ));
-        }
-    }
 }
+
+/// Unit sizes of the small decor (radius at scale 1, from their meshes; a test checks them).
+const TUFT_BLADE_R: f32 = 0.83;
+const TUFT_FERN_R: f32 = 1.03;
+const FLOWER_R: f32 = 0.35;
+const MUSHROOM_R: f32 = 0.5;
 
 /// Another world was loaded: new ground, walls, tufts and rocks, and the season's grass colour.
 #[allow(clippy::too_many_arguments)]
@@ -440,6 +452,7 @@ pub(super) fn regen_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<Decor>>,
     mut ticked: ResMut<DayTicked>,
+    mut soft: ResMut<super::room::SoftRoom>,
 ) {
     if *seen == world_gen.0 {
         return;
@@ -449,7 +462,7 @@ pub(super) fn regen_scene(
     for e in &old {
         commands.entity(e).despawn();
     }
-    spawn_decor(&mut commands, &sim.0, &assets, &cover.mats);
+    spawn_decor(&mut commands, &sim.0, &assets, &cover.mats, &mut soft);
     if let Some(mut m) = meshes.get_mut(&state.walls) {
         *m = walls_mesh(&sim, &state.cut);
     }
@@ -1291,6 +1304,23 @@ fn update_sun(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sizes the spacing uses still cover the meshes as drawn.
+    #[test]
+    fn small_decor_sizes_cover_their_meshes() {
+        let r = |m: Mesh| -> f32 {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no positions") };
+            ps.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max)
+        };
+        assert!(r(tuft_mesh(false)) <= TUFT_BLADE_R + 1e-3);
+        assert!(r(tuft_mesh(true)) <= TUFT_FERN_R + 1e-3);
+        assert!(r(flower_mesh()) <= FLOWER_R + 1e-3);
+        assert!(r(mushroom_mesh()) <= MUSHROOM_R + 1e-3);
+        let rock = r(rock_mesh());
+        assert!(rock <= crate::sim::space::ROCK_R + 1e-3, "rock {rock}");
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = log_mesh().attribute(Mesh::ATTRIBUTE_POSITION).cloned() else { panic!() };
+        assert!(ps.iter().all(|p| p[0].abs() <= 0.5 + 1e-4 && p[1].hypot(p[2]) <= 1.0 + 1e-3), "a log is 1 long and 1 thick at scale 1");
+    }
 
     #[test]
     fn the_cut_clips_ground_triangles_along_the_plane() {

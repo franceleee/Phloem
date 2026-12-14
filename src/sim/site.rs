@@ -72,7 +72,7 @@ impl World {
         for cz in 1..s.nz - 1 {
             for cx in 1..s.nx - 1 {
                 let (x, z) = s.cell_centre(cx, cz);
-                if x.abs() > 4.5 || z.abs() > 4.5 || s.rock[s.idx(cx, cz)] {
+                if x.abs() > 4.5 || z.abs() > 4.5 || s.rock[s.idx(cx, cz)] || !self.clear_of_ground(x, z, 0.1) {
                     continue;
                 }
                 let mut nearest = f32::MAX;
@@ -82,7 +82,8 @@ impl World {
                 let mut edge = 0.0f32;
                 for r in self.rivals.iter().filter(|r| r.alive) {
                     let d = ((r.x - x).powi(2) + (r.z - z).powi(2)).sqrt();
-                    nearest = nearest.min(d);
+                    // Distance to the edge of its trunk, not its middle (a big trunk is wide).
+                    nearest = nearest.min(d - r.room());
                     if r.height > 1.0 && d < r.crown_r {
                         shade += 1.0;
                         edge = edge.max(d / r.crown_r);
@@ -116,10 +117,14 @@ impl World {
         self.player = super::plant::Plant::new(dna, origin);
         self.player.season_rest = self.biome().params().climate.rest;
         self.player.refresh_geometry();
-        self.rivals.retain(|r| ((r.x - x).powi(2) + (r.z - z).powi(2)).sqrt() >= SEED_ROOM);
+        self.rivals.retain(|r| (r.x - x).hypot(r.z - z) >= SEED_ROOM.max(r.room() + 0.05));
         self.site = site;
         self.explored = vec![false; super::world::GRID * super::world::GRID];
         self.explore_step();
+        // The ground round the new spot is laid again (a clearing round the seed), and any
+        // neighbour now on a rock or log moves off it.
+        self.refresh_ground();
+        self.settle_plants();
         self.version += 1;
         true
     }

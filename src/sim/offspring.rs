@@ -33,8 +33,6 @@ const WAKE_MOISTURE: f32 = 0.3;
 const BANK_MAX: usize = 300;
 /// Sugar for one spore batch's worth of spores, g C each.
 const SPORE_COST: f32 = 0.02;
-/// Seedlings closer than this to a living trunk mostly fail, m.
-const CROWDED: f32 = 0.25;
 
 /// A seed (or spore) lying in the soil.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
@@ -343,10 +341,6 @@ impl World {
             if s.spore {
                 chance *= 0.3;
             }
-            let crowded = (s.x - p.x).hypot(s.z - p.z) < 0.3 || self.rivals.iter().any(|r| r.alive && r.height > 0.3 && (r.x - s.x).hypot(r.z - s.z) < CROWDED);
-            if crowded {
-                chance *= 0.2;
-            }
             if alive >= MAX_RIVALS || self.rng.random::<f32>() > chance {
                 self.lineage.lost += 1;
                 continue;
@@ -356,6 +350,11 @@ impl World {
             let id = self.next_id;
             self.next_id += 1;
             let mut r = Rival::new_as(form, id, sp, s.x, s.z, s.dna.clone(), 0.0);
+            // A seed against a trunk, on a rock or log, or by your plant's foot has no room (space.rs).
+            if !self.fits_new(&r) {
+                self.lineage.lost += 1;
+                continue;
+            }
             r.last_update = day;
             r.lineage = Some(Lineage { generation: s.generation, mother: s.mother, born: day, runner: false, species: s.species });
             self.rivals.push(r);
@@ -477,14 +476,14 @@ impl World {
         if self.soil.rock[self.soil.idx(cx, cz)] {
             return None;
         }
-        let p = self.player.origin;
-        if (nx - p.x).hypot(nz - p.z) < 0.3 || self.rivals.iter().any(|r| r.alive && (r.x - nx).hypot(r.z - nz) < CROWDED * 0.6) {
-            return None;
-        }
         let sp = self.lineage_species(k);
         let id = self.next_id;
         self.next_id += 1;
         let mut r = Rival::new_as(form_of(SPECIES[k].habit), id, sp, nx, nz, dna.clone(), row.start_age);
+        // Only where it has room (space.rs).
+        if !self.fits_new(&r) {
+            return None;
+        }
         r.last_update = self.climate.day;
         r.lineage = Some(Lineage { generation, mother: parent, born: self.climate.day, runner: true, species: k as u16 });
         self.rivals.push(r);
@@ -603,13 +602,13 @@ impl World {
             if self.soil.rock[cell] || self.soil.moisture(cell) <= 0.12 {
                 continue;
             }
-            if self.rivals.iter().any(|r| r.alive && (r.x - nx).hypot(r.z - nz) < CROWDED * 0.6) {
+            let sp = self.lineage_species(k);
+            let mut r = Rival::new_as(form_of(SPECIES[k].habit), self.next_id, sp, nx, nz, dna.clone(), 0.25);
+            // Only where it has room (space.rs).
+            if !self.fits_new(&r) {
                 continue;
             }
-            let sp = self.lineage_species(k);
-            let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new_as(form_of(SPECIES[k].habit), id, sp, nx, nz, dna, 0.25);
             r.last_update = self.climate.day;
             r.lineage = Some(Lineage { generation: self.lineage.current_gen, mother: 0, born: self.climate.day, runner: true, species: k as u16 });
             self.rivals.push(r);
@@ -617,6 +616,7 @@ impl World {
             self.log(format!("The pruned branch took root as a cutting {d:.1} m away (your plant's own DNA, starting more mature)."));
             return (true, Some(d));
         }
+        self.log("The pruned branch found no free, damp ground to root in nearby: trunks, rocks and logs leave no room there.".to_string());
         (true, None)
     }
 }

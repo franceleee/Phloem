@@ -36,7 +36,7 @@ const AROID_FORMS: usize = 5;
 const PITCHER_FORMS: usize = 4;
 
 #[derive(Resource)]
-struct PropAssets {
+pub(super) struct PropAssets {
     mat: Handle<StandardMaterial>,
     /// The cream die-cut edge round stone and wood props in the paper look.
     edge_mat: Handle<StandardMaterial>,
@@ -847,7 +847,7 @@ fn liana_mesh() -> Mesh {
 // ---------------------------------------------------------------- placement
 
 #[allow(clippy::too_many_arguments)]
-fn put(commands: &mut Commands, mat: &Handle<StandardMaterial>, mesh: &Handle<Mesh>, p: Vec3, scale: Vec3, yaw: f32, only: Option<bool>, shadow: bool, sway: bool) {
+fn put(commands: &mut Commands, mat: &Handle<StandardMaterial>, mesh: &Handle<Mesh>, p: Vec3, scale: Vec3, yaw: f32, only: Option<bool>, shadow: bool, sway: bool) -> Entity {
     let mut e = commands.spawn((
         Decor(Vec3::new(p.x, 0.0, p.z)),
         Prop { only, scale },
@@ -861,18 +861,49 @@ fn put(commands: &mut Commands, mat: &Handle<StandardMaterial>, mesh: &Handle<Me
     if sway {
         e.insert(Tuft { yaw, phase: p.x * 1.1 + p.z * 0.9 });
     }
+    e.id()
 }
 
-/// Place both biomes' props for the current world (once per world).
-fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut seen: Local<Option<u64>>, assets: Option<Res<PropAssets>>) {
+/// Place both biomes' props for the current world (once per world). The hard ones (boulders,
+/// stumps, mounds, root ridges, fallen branches) are the simulation's own ground things
+/// (space.rs); the leafy ones each take a free spot (room.rs): none inside a rock, a trunk or
+/// another clump.
+pub(super) fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut seen: Local<Option<u64>>, assets: Option<Res<PropAssets>>, mut soft: ResMut<super::room::SoftRoom>) {
+    use super::room::{Footprint, Overgrown, Placer};
+    use crate::sim::space::Thing;
     if *seen == Some(wg.0) {
         return;
     }
     let Some(a) = assets else { return };
     *seen = Some(wg.0);
     let w = &sim.0;
+    soft.clear(Placer::Props);
+    for t in &w.ground {
+        let (mat, mesh, shadow) = match t.kind {
+            Thing::Boulder => (&a.stone_mat, &a.boulder, true),
+            Thing::Stump => (&a.bark_mat, &a.stump, true),
+            Thing::Anthill => (&a.stone_mat, &a.anthill, false),
+            Thing::TermiteMound => (&a.stone_mat, &a.termite, true),
+            Thing::RootRidge => (&a.bark_mat, &a.ridge, true),
+            Thing::Branch => (&a.bark_mat, &a.branch, false),
+            Thing::Rock | Thing::Cobble | Thing::Log => continue, // drawn by scene.rs
+        };
+        let p = Vec3::new(t.x, super::scene::floor_at(w, t.x, t.z), t.z);
+        put(&mut commands, mat, mesh, p, Vec3::from_array(t.scale), t.yaw, t.only, shadow, false);
+    }
     let po = w.player.origin;
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(w.seed ^ 0x9209);
+    // A leafy prop of unit radius `unit` at scale `s`: put down if it has room. Clumps keep out of
+    // each other; low cover (pebbles, clover, fallen fronds, lianas on the ground) only out of
+    // rocks and trunks.
+    #[allow(clippy::too_many_arguments)]
+    let leafy = |commands: &mut Commands, soft: &mut super::room::SoftRoom, mat: &Handle<StandardMaterial>, mesh: &Handle<Mesh>, p: Vec3, s: Vec3, yaw: f32, only: Option<bool>, unit: f32, clump: bool, sway: bool| {
+        let r = unit * s.x.max(s.z);
+        if soft.take(w, p.x, p.z, r, only, clump, Placer::Props) {
+            let e = put(commands, mat, mesh, Vec3::new(p.x, super::scene::floor_at(w, p.x, p.z), p.z), s, yaw, only, false, sway);
+            commands.entity(e).insert((Footprint(r, only), Overgrown::default()));
+        }
+    };
     for z in 0..crate::sim::world::GRID {
         for x in 0..crate::sim::world::GRID {
             let i = w.soil.idx(x, z);
@@ -884,16 +915,11 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
             let spot = |rng: &mut rand_chacha::ChaCha8Rng, s: f32| Vec3::new(cx + rng.random_range(-s..s), h, cz + rng.random_range(-s..s));
             let yaw = |rng: &mut rand_chacha::ChaCha8Rng| rng.random_range(0.0..TAU);
             if w.soil.rock[i] {
-                // Rocks gather boulders and pebbles, in both biomes.
-                if rng.random::<f32>() < 0.3 {
-                    let s = rng.random_range(0.2..0.4);
-                    let (p, y) = (spot(&mut rng, 0.12), yaw(&mut rng));
-                    put(&mut commands, &a.stone_mat, &a.boulder, p, Vec3::new(s, s * 0.7, s), y, None, true, false);
-                }
+                // Pebbles gather among the boulders, in both biomes.
                 if rng.random::<f32>() < 0.5 {
                     let s = rng.random_range(0.15..0.3);
                     let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                    put(&mut commands, &a.stone_mat, &a.pebbles, p, Vec3::splat(s), y, None, false, false);
+                    leafy(&mut commands, &mut soft, &a.stone_mat, &a.pebbles, p, Vec3::splat(s), y, None, PEBBLES_R, false, false);
                 }
                 continue;
             }
@@ -901,65 +927,46 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
                 continue;
             }
             // Woodland.
-            if near2 > 1.2 * 1.2 && rng.random::<f32>() < 0.012 {
-                let s = rng.random_range(0.1..0.2);
-                let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.bark_mat, &a.stump, p, Vec3::new(s, s * rng.random_range(0.7..1.3), s), y, Some(false), true, false);
-            }
-            if light > 0.6 && moist < 28.0 && rng.random::<f32>() < 0.02 {
-                let s = rng.random_range(0.08..0.15);
-                let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.stone_mat, &a.anthill, p, Vec3::new(s, s, s), y, Some(false), false, false);
-            }
             if rng.random::<f32>() < 0.03 {
                 let s = rng.random_range(0.12..0.25);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.stone_mat, &a.pebbles, p, Vec3::splat(s), y, Some(false), false, false);
+                leafy(&mut commands, &mut soft, &a.stone_mat, &a.pebbles, p, Vec3::splat(s), y, Some(false), PEBBLES_R, false, false);
             }
             if light > 0.5 && rng.random::<f32>() < 0.1 {
                 for _ in 0..rng.random_range(1..4) {
                     let s = rng.random_range(0.22..0.4);
                     let (p, y) = (spot(&mut rng, 0.22), yaw(&mut rng));
-                    put(&mut commands, &a.mat, &a.seed_grass, p, Vec3::splat(s), y, Some(false), false, true);
+                    leafy(&mut commands, &mut soft, &a.mat, &a.seed_grass, p, Vec3::splat(s), y, Some(false), SEED_GRASS_R, true, true);
                 }
             }
             if moist > 20.0 && rng.random::<f32>() < 0.1 {
                 let s = rng.random_range(0.12..0.2);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.clover, p, Vec3::splat(s), y, Some(false), false, false);
-            }
-            if rng.random::<f32>() < 0.02 {
-                let (s, p, y) = (rng.random_range(0.5..1.0), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.bark_mat, &a.branch, p, Vec3::splat(s), y, Some(false), false, false);
+                leafy(&mut commands, &mut soft, &a.mat, &a.clover, p, Vec3::splat(s), y, Some(false), CLOVER_R, false, false);
             }
             if light > 0.5 && rng.random::<f32>() < 0.025 {
                 let (s, p, y) = (rng.random_range(0.25..0.45), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.thistle, p, Vec3::splat(s), y, Some(false), false, true);
+                leafy(&mut commands, &mut soft, &a.mat, &a.thistle, p, Vec3::splat(s), y, Some(false), THISTLE_R, true, true);
             }
             if moist > 24.0 && light < 0.7 && rng.random::<f32>() < 0.012 {
                 let (s, p, y) = (rng.random_range(0.2..0.32), spot(&mut rng, 0.1), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.toadstools, p, Vec3::splat(s), y, Some(false), false, false);
+                leafy(&mut commands, &mut soft, &a.mat, &a.toadstools, p, Vec3::splat(s), y, Some(false), TOADSTOOLS_R, true, false);
             }
             if moist > 24.0 && rng.random::<f32>() < 0.04 {
                 let (s, p, y) = (rng.random_range(0.25..0.4), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.fiddleheads, p, Vec3::splat(s), y, Some(false), false, true);
-            }
-            if light < 0.6 && rng.random::<f32>() < 0.004 {
-                let s = rng.random_range(0.2..0.35);
-                let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                put(&mut commands, &a.stone_mat, &a.boulder, p, Vec3::new(s, s * 0.7, s), y, Some(false), true, false);
+                leafy(&mut commands, &mut soft, &a.mat, &a.fiddleheads, p, Vec3::splat(s), y, Some(false), FIDDLEHEADS_R, true, true);
             }
             // Rainforest.
             if light < 0.7 && rng.random::<f32>() < 0.07 {
                 let s = rng.random_range(0.14..0.28);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.bromeliad, p, Vec3::splat(s), y, Some(true), false, true);
+                leafy(&mut commands, &mut soft, &a.mat, &a.bromeliad, p, Vec3::splat(s), y, Some(true), BROMELIAD_R, true, true);
             }
             if moist > 20.0 && rng.random::<f32>() < 0.07 {
                 let s = rng.random_range(0.22..0.42);
                 let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
                 let v = rng.random_range(0..AROID_FORMS);
-                put(&mut commands, &a.mat, &a.aroids[v], p, Vec3::splat(s), y, Some(true), false, true);
+                leafy(&mut commands, &mut soft, &a.mat, &a.aroids[v], p, Vec3::splat(s), y, Some(true), AROID_R, true, true);
             }
             if moist > 26.0 && rng.random::<f32>() < 0.04 {
                 // One form per patch, as a real clump would be.
@@ -967,55 +974,66 @@ fn place_props(mut commands: Commands, sim: Res<Sim>, wg: Res<WorldGen>, mut see
                 for _ in 0..rng.random_range(1..4) {
                     let s = rng.random_range(0.15..0.26);
                     let (p, y) = (spot(&mut rng, 0.2), yaw(&mut rng));
-                    put(&mut commands, &a.mat, &a.pitchers[v], p, Vec3::splat(s), y, Some(true), false, false);
+                    leafy(&mut commands, &mut soft, &a.mat, &a.pitchers[v], p, Vec3::splat(s), y, Some(true), PITCHER_R, true, false);
                 }
-            }
-            if near2 > 1.2 * 1.2 && rng.random::<f32>() < 0.008 {
-                let s = rng.random_range(0.15..0.28);
-                let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                put(&mut commands, &a.stone_mat, &a.termite, p, Vec3::splat(s), y, Some(true), true, false);
             }
             if light < 0.7 && rng.random::<f32>() < 0.03 {
                 let (s, p, y) = (rng.random_range(0.2..0.35), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.orchid, p, Vec3::splat(s), y, Some(true), false, true);
+                leafy(&mut commands, &mut soft, &a.mat, &a.orchid, p, Vec3::splat(s), y, Some(true), ORCHID_R, true, true);
             }
             if rng.random::<f32>() < 0.03 {
                 let (s, p, y) = (rng.random_range(0.5..0.9), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.frond, p, Vec3::splat(s), y, Some(true), false, false);
+                leafy(&mut commands, &mut soft, &a.mat, &a.frond, p, Vec3::splat(s), y, Some(true), FROND_R, false, false);
             }
             if rng.random::<f32>() < 0.012 {
                 let (s, p, y) = (rng.random_range(0.4..0.7), spot(&mut rng, 0.2), yaw(&mut rng));
-                put(&mut commands, &a.mat, &a.liana, p, Vec3::splat(s), y, Some(true), false, false);
-            }
-            if light < 0.7 && rng.random::<f32>() < 0.03 {
-                let len = rng.random_range(0.5..1.2);
-                let hs = rng.random_range(0.12..0.2);
-                let (p, y) = (spot(&mut rng, 0.15), yaw(&mut rng));
-                put(&mut commands, &a.bark_mat, &a.ridge, p, Vec3::new(len, hs * 2.0, hs * 2.0), y, Some(true), true, false);
+                leafy(&mut commands, &mut soft, &a.mat, &a.liana, p, Vec3::splat(s), y, Some(true), LIANA_R, false, false);
             }
         }
     }
 }
+
+/// Unit sizes of the leafy props (radius at scale 1, from their meshes; a test checks them).
+const PEBBLES_R: f32 = 0.81;
+const SEED_GRASS_R: f32 = 0.36;
+const CLOVER_R: f32 = 0.91;
+const THISTLE_R: f32 = 0.45;
+const TOADSTOOLS_R: f32 = 0.95;
+const FIDDLEHEADS_R: f32 = 0.3;
+const BROMELIAD_R: f32 = 1.09;
+const AROID_R: f32 = 0.92;
+const PITCHER_R: f32 = 0.74;
+const ORCHID_R: f32 = 0.62;
+const FROND_R: f32 = 0.53;
+const LIANA_R: f32 = 0.93;
 
 /// Smoke test only: inserted to set a ring of every aroid and pitcher plant form round the
 /// player's plant, so they get a close-up shot. Removed again once placed.
 #[derive(Resource)]
 pub struct PropShowcase;
 
-fn showcase(mut commands: Commands, sc: Option<Res<PropShowcase>>, sim: Res<Sim>, assets: Option<Res<PropAssets>>) {
+fn showcase(mut commands: Commands, sc: Option<Res<PropShowcase>>, sim: Res<Sim>, assets: Option<Res<PropAssets>>, mut soft: ResMut<super::room::SoftRoom>) {
     if sc.is_none() {
         return;
     }
     let Some(a) = assets else { return };
     commands.remove_resource::<PropShowcase>();
     let o = sim.0.player.origin;
-    let forms: Vec<(&Handle<Mesh>, f32)> = a.pitchers.iter().map(|m| (m, 0.5)).chain(a.aroids.iter().map(|m| (m, 0.6))).collect();
+    let forms: Vec<(&Handle<Mesh>, f32, f32)> = a.pitchers.iter().map(|m| (m, 0.5, PITCHER_R)).chain(a.aroids.iter().map(|m| (m, 0.6, AROID_R))).collect();
     let n = forms.len();
-    for (i, (m, s)) in forms.into_iter().enumerate() {
+    for (i, (m, s, unit)) in forms.into_iter().enumerate() {
+        // Round the plant, each on its own free spot (stepping out along its bearing if a rock,
+        // a trunk or another clump is in the way).
         let ang = i as f32 / n as f32 * TAU;
-        let (x, z) = (o.x + ang.cos() * 1.0, o.z + ang.sin() * 1.0);
-        let p = Vec3::new(x, sim.0.soil.ground_height(x, z), z);
-        put(&mut commands, &a.mat, m, p, Vec3::splat(s), ang, Some(true), false, false);
+        for k in 0..12 {
+            let d = 1.7 + k as f32 * 0.15;
+            let (x, z) = (o.x + ang.cos() * d, o.z + ang.sin() * d);
+            if soft.take(&sim.0, x, z, unit * s, Some(true), true, super::room::Placer::Props) {
+                let p = Vec3::new(x, super::scene::floor_at(&sim.0, x, z), z);
+                put(&mut commands, &a.mat, m, p, Vec3::splat(s), ang, Some(true), false, false);
+                break;
+            }
+        }
     }
 }
 
@@ -1119,5 +1137,31 @@ mod tests {
             assert!(lo.y > -0.05 && hi.y < 1.9, "{name}: height {} to {}", lo.y, hi.y);
             assert!(lo.x > -1.6 && hi.x < 1.6 && lo.z > -1.6 && hi.z < 1.6, "{name}: spread {lo} {hi}");
         }
+    }
+
+    /// The sizes the spacing uses (here and in sim/space.rs) still cover the meshes as drawn.
+    #[test]
+    fn spacing_sizes_cover_the_props() {
+        use crate::sim::space as sp;
+        let r = |m: &Mesh| -> f32 {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no positions") };
+            ps.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max)
+        };
+        // Long ones: within half a unit along x, and their half width across.
+        let long = |m: &Mesh, half_w: f32| -> bool {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no positions") };
+            ps.iter().all(|p| p[0].abs() <= 0.5 + 0.01 && p[2].abs() <= half_w)
+        };
+        for (name, m, unit) in [("stump", stump_mesh(), sp::STUMP_R), ("boulder", boulder_mesh(), sp::BOULDER_R), ("anthill", anthill_mesh(), sp::ANTHILL_R), ("termite", termite_mesh(), sp::TERMITE_R), ("pebbles", pebbles_mesh(), PEBBLES_R), ("seed grass", seed_grass_mesh(), SEED_GRASS_R), ("clover", clover_mesh(), CLOVER_R), ("thistle", thistle_mesh(), THISTLE_R), ("toadstools", toadstools_mesh(), TOADSTOOLS_R), ("fiddleheads", fiddleheads_mesh(), FIDDLEHEADS_R), ("bromeliad", bromeliad_mesh(), BROMELIAD_R), ("orchid", orchid_mesh(), ORCHID_R), ("frond", frond_mesh(), FROND_R), ("liana", liana_mesh(), LIANA_R)] {
+            assert!(r(&m) <= unit + 1e-3, "{name}: {} > {unit}", r(&m));
+        }
+        for v in 0..AROID_FORMS {
+            assert!(r(&aroid_mesh(v)) <= AROID_R + 1e-3, "aroid {v}");
+        }
+        for v in 0..PITCHER_FORMS {
+            assert!(r(&pitcher_mesh(v)) <= PITCHER_R + 1e-3, "pitcher {v}");
+        }
+        assert!(long(&ridge_mesh(), sp::RIDGE_HALF_WIDTH + 0.01), "ridge");
+        assert!(long(&branch_mesh(), sp::BRANCH_HALF_WIDTH + 0.01), "branch");
     }
 }

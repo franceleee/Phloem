@@ -29,6 +29,7 @@ mod rainforest;
 mod tree_shapes;
 mod plant_render;
 mod props;
+mod room;
 mod rival_render;
 mod saves;
 mod scene;
@@ -222,6 +223,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             gaea::GaeaPlugin,
         ))
         .add_plugins(critters::CrittersPlugin)
+        .add_plugins(room::RoomPlugin)
         .add_plugins(signals::SignalsPlugin)
         .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin, fallen::FallenPlugin, bloom_split::BloomSplitPlugin))
         .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, sound::SoundPlugin, neighbours::NeighboursPlugin, studio::StudioPlugin))

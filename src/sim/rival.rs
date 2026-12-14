@@ -159,8 +159,20 @@ impl Rival {
     }
 
     pub fn target_crown(&self) -> f32 {
-        let (a, b, c) = self.form.params().crown;
-        a + b * if c == 1.0 { self.height } else { self.height.powf(c) }
+        Self::crown_for(self.form, self.height)
+    }
+
+    /// The crown radius a plant of this form grows at height `h`.
+    pub fn crown_for(form: Form, h: f32) -> f32 {
+        let (a, b, c) = form.params().crown;
+        a + b * if c == 1.0 { h } else { h.powf(c) }
+    }
+
+    /// Hold it at height `h` (no taller): its trunk has no room to thicken (space.rs). The crown
+    /// keeps no wider than a plant of that height grows.
+    pub(super) fn hold_height(&mut self, h: f32) {
+        self.set_height(h);
+        self.crown_r = self.crown_r.min(Self::crown_for(self.form, h));
     }
 
     pub fn crown_depth(&self) -> f32 {

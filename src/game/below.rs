@@ -83,7 +83,7 @@ fn update(
     mut cut: ResMut<GroundCut>,
     mut state: ResMut<BelowState>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut vis: ParamSet<(Query<&mut Visibility, With<SectionMesh>>, Query<&mut Visibility, With<RootsMesh>>, Query<(&mut Visibility, &Decor)>)>,
+    mut vis: ParamSet<(Query<&mut Visibility, With<SectionMesh>>, Query<&mut Visibility, With<RootsMesh>>, Query<(&mut Visibility, &Decor, Option<&super::room::Overgrown>)>)>,
 ) {
     let below = *layer == Layer::Below && *phase == Phase::Playing;
     let p = &sim.0.player;
@@ -112,8 +112,9 @@ fn update(
     let cut_changed = *cut != new_cut;
     if cut_changed {
         *cut = new_cut;
-        for (mut v, d) in &mut vis.p2() {
-            let want = if cut.removes(d.0) { Visibility::Hidden } else { Visibility::Inherited };
+        for (mut v, d, over) in &mut vis.p2() {
+            // Decor a plant's foot has grown over stays hidden (room.rs).
+            let want = if cut.removes(d.0) || over.is_some_and(|o| o.0) { Visibility::Hidden } else { Visibility::Inherited };
             if *v != want {
                 *v = want;
             }

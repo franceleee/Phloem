@@ -21,7 +21,7 @@ pub struct SmokePlugin;
 
 impl Plugin for SmokePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(SmokeState::default()).add_systems(Update, smoke_drive);
+        app.insert_resource(SmokeState::default()).add_systems(Update, (smoke_drive.before(super::room::overgrow), check_room.after(super::room::overgrow)));
     }
 }
 
@@ -32,6 +32,45 @@ struct SmokeState {
     started: Option<std::time::Instant>,
     continued: bool,
     codes: Vec<String>,
+    /// What stands inside what near the end (see `check_room`).
+    room: Option<[usize; 6]>,
+    /// The most pairs of animals seen sitting in each other at once.
+    critters_crowded: usize,
+}
+
+/// Things take up space: near the end of the run, count everything standing inside something
+/// else: plants in plants or on rocks and logs, hard things in each other, decor showing under a
+/// trunk or lying in a rock, clumps in clumps; and, all through the run, animals in each other.
+fn check_room(mut st: ResMut<SmokeState>, sim: Res<Sim>, soft: Res<super::room::SoftRoom>, spots: Res<super::critters::Spots>, decor: Query<(&super::below::Decor, &super::room::Footprint, &super::room::Overgrown)>) {
+    let crowded = spots.crowded();
+    if crowded.len() > st.critters_crowded {
+        println!("SMOKE animals sitting in each other at frame {}: {crowded:?}", st.frames);
+        st.critters_crowded = crowded.len();
+    }
+    if st.frames != FRAMES - 2 {
+        return;
+    }
+    let w = &sim.0;
+    let (plants, on_ground, things) = w.overlaps();
+    let feet = super::room::Feet::of(w);
+    let (mut under, mut in_hard) = (0, 0);
+    for (d, f, o) in &decor {
+        if !o.0 && feet.covers(d.0.x, d.0.z, f.0 * 0.5) {
+            under += 1;
+        }
+        if w.ground.iter().any(|t| super::room::together(t.only, f.1) && t.gap_to(d.0.x, d.0.z) < f.0 * 0.8) {
+            in_hard += 1;
+        }
+    }
+    let mut clumps = 0;
+    for (k, a) in soft.0.iter().enumerate() {
+        for b in &soft.0[k + 1..] {
+            if super::room::together(a.3, b.3) && (a.0 - b.0).hypot(a.1 - b.1) < a.2 + b.2 {
+                clumps += 1;
+            }
+        }
+    }
+    st.room = Some([plants, on_ground, things, under, in_hard, clumps]);
 }
 
 const FRAMES: u32 = 420;
@@ -504,6 +543,21 @@ fn smoke_drive(
         println!("SMOKE manual_saves={n} save_as_open={}", save_as.open);
         if n == 0 || save_as.open {
             println!("SMOKE FAILED: Save as wrote no manual save");
+            exit.write(AppExit::error());
+            return;
+        }
+    }
+    match st.room {
+        Some([plants, on_ground, things, under, in_hard, clumps]) => {
+            println!("SMOKE room plants_in_plants={plants} plants_on_rocks_logs={on_ground} ground_things_touching={things} decor_shown_under_trunks={under} decor_in_rocks_logs={in_hard} clumps_in_clumps={clumps} animals_in_each_other={} hard_things={}", st.critters_crowded, w.ground.len());
+            if plants + on_ground + things + under + in_hard + clumps + st.critters_crowded > 0 {
+                println!("SMOKE FAILED: things stand inside each other");
+                exit.write(AppExit::error());
+                return;
+            }
+        }
+        None => {
+            println!("SMOKE FAILED: the room check did not run");
             exit.write(AppExit::error());
             return;
         }

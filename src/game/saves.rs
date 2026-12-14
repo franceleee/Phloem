@@ -203,6 +203,10 @@ pub fn read_save(path: &Path) -> Result<(World, f32, u64), String> {
     let mut world = s.world;
     // A rainforest save from before the real species: its species get theirs now.
     world.assign_flora();
+    // The hard things on the ground are not saved: lay them again, and move any neighbour of a
+    // game saved before plants took up room off them and out of each other (space.rs).
+    world.refresh_ground();
+    world.settle_plants();
     Ok((world, s.day_frac, s.created))
 }
 

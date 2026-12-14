@@ -28,6 +28,7 @@ pub mod seeds;
 pub mod site;
 pub mod species;
 pub mod soil;
+pub mod space;
 pub mod steer;
 pub mod world;
 

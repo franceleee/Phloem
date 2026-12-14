@@ -644,8 +644,10 @@ fn blink_fireflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut 
         }
         let s = t * 0.25 + f.phase;
         tf.translation = f.centre + Vec3::new((s * 1.3).sin() * 0.5, (s * 0.9).sin() * 0.15, (s * 1.1).cos() * 0.5);
-        // Each one glows for a moment, then rests.
-        let blink = ((t * 0.9 + f.phase).sin() * 3.0 - 2.0).clamp(0.0, 1.0);
+        // Each one glows for a moment, then rests; never from inside a trunk, a rock or a log.
+        let p = tf.translation;
+        let inside = !sim.0.clear_of_plants(p.x, p.z, 0.02, None) || (p.y < 0.5 && !sim.0.clear_of_ground(p.x, p.z, 0.02));
+        let blink = if inside { 0.0 } else { ((t * 0.9 + f.phase).sin() * 3.0 - 2.0).clamp(0.0, 1.0) };
         tf.scale = Vec3::splat(0.03 * blink);
     }
 }
