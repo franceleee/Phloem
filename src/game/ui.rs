@@ -23,7 +23,7 @@ impl Plugin for UiPlugin {
         app.init_resource::<PointerOverUi>()
             .add_systems(Startup, spawn_ui)
             .add_systems(PreUpdate, detect_pointer_over_ui.after(bevy::ui::UiSystems::Focus))
-            .add_systems(Update, (update_texts, update_buttons, show_fixer_only, update_sliders, slider_drag, show_hud, update_weather_chip, tooltip, update_day_length, update_small_texts));
+            .add_systems(Update, (update_texts, update_buttons, update_sliders, slider_drag, show_hud, update_weather_chip, tooltip, update_day_length, update_small_texts));
     }
 }
 
@@ -330,7 +330,6 @@ fn spawn_ui(mut commands: Commands) {
             });
             p.spawn(row()).with_children(|r| {
                 r.spawn(gbutton("Ants", Action::AntPact));
-                r.spawn((gbutton("Nodules", Action::Nodules), FixerOnly));
                 r.spawn(gbutton("Shed", Action::EmergencyShed));
             });
         });
@@ -547,18 +546,6 @@ fn prune_line(p: &Plant, i: usize) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Controls only nitrogen-fixing species have (Nodules): hidden for every other species.
-#[derive(Component)]
-struct FixerOnly;
-
-fn show_fixer_only(sim: Res<Sim>, mut q: Query<&mut Node, With<FixerOnly>>) {
-    let want = if sim.0.player.body.nutrients.fixes_nitrogen { Display::Flex } else { Display::None };
-    for mut n in &mut q {
-        if n.display != want {
-            n.display = want;
-        }
-    }
-}
 
 fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: Res<super::Layer>, inner: Res<super::signals::InnerView>, mut q: Query<(&mut Btn, &mut Tip, &Children)>, mut labels: Query<&mut Text, With<BtnLabel>>) {
     for (mut b, mut tip, children) in &mut q {
@@ -602,7 +589,6 @@ fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: R
             Action::Autopilot => sim.0.autopilot,
             Action::InnerView => inner.0,
             Action::AntPact => sim.0.player.ant_pact,
-            Action::Nodules => sim.0.player.nodules,
             _ => continue,
         };
         if b.on != on {

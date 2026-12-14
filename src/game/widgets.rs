@@ -110,8 +110,6 @@ pub enum Action {
     InnerView,
     /// Plant panel: toggle extrafloral nectaries (Ant pact).
     AntPact,
-    /// Plant panel: toggle nitrogen-fixing root nodules.
-    Nodules,
     /// Plant panel: emergency leaf drop (abscise shaded/infested leaves).
     EmergencyShed,
     /// Close the clicked neighbour's botanical species info card.
@@ -155,8 +153,6 @@ pub enum Action {
     StudioSubTab(usize),
     /// Plant Studio: raise (+1) or lower (-1) the height ceiling by a quarter.
     StudioAdjustHeight(i8),
-    /// Plant Studio: toggle a feeding flag (0 epiphyte, 1 carnivorous, 2 parasitic).
-    StudioToggleFeeding(usize),
     /// Plant Studio: a planned setting that is not built yet (index into `studio::PLANNED`).
     StudioPlanned(usize),
     /// Plant Studio: select a saved custom plant from the list.
@@ -247,7 +243,6 @@ impl Action {
             Action::Neighbours => "neighbours",
             Action::InnerView => "inner_view",
             Action::AntPact => "ant_pact",
-            Action::Nodules => "nodules",
             Action::EmergencyShed => "emergency_shed",
             Action::CloseSpeciesCard => "species_card",
             Action::PlayOffspring(_) => "play_offspring",
@@ -291,7 +286,6 @@ impl Action {
             | Action::StudioTab(_)
             | Action::StudioSubTab(_)
             | Action::StudioAdjustHeight(_)
-            | Action::StudioToggleFeeding(_)
             | Action::StudioPlanned(_)
             | Action::StudioSelectPlant(_)
             | Action::StudioNewPlant

@@ -130,6 +130,8 @@ impl VectorKind {
 
 /// Additive alternative-nutrition channels. Each active flag provides its own non-soil nutrient
 /// source while scaling down normal ground-soil root uptake as a real ecological trade-off.
+/// SHELVED (Franz, 2026-12-14): every plant in the game keeps all flags off
+/// (`Plant::true_nutrients`, `CustomPlant::normalize`); the code stays for a later return.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct NutrientFlags {
@@ -139,9 +141,6 @@ pub struct NutrientFlags {
     pub carnivorous: bool,
     /// Parasitic haustoria: absorbs sugar/nitrogen/water from nearby host roots or trunks; reduced solo soil draw.
     pub parasitic: bool,
-    /// Nitrogen fixer (legumes and a few others): can grow root nodules whose bacteria make
-    /// nitrogen from the air. Only these species have the Nodules control.
-    pub fixes_nitrogen: bool,
 }
 
 impl NutrientFlags {
@@ -288,11 +287,7 @@ impl PlantBody {
         } else {
             format!("{:.1} m max", self.max_height_m)
         };
-        if self.nutrients.any() {
-            format!("{}, {}, {h}, {}", self.ui_label(), self.tissue.name().to_lowercase(), self.nutrients.label().to_lowercase())
-        } else {
-            format!("{}, {}, {h}", self.ui_label(), self.tissue.name().to_lowercase())
-        }
+        format!("{}, {}, {h}", self.ui_label(), self.tissue.name().to_lowercase())
     }
 
     /// Plain-English player-facing label computed from structure + tissue + height.

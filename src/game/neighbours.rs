@@ -100,45 +100,7 @@ fn lines(w: &World) -> Vec<Line> {
         }
     }
     out.extend(fungus_lines(w));
-    out.extend(lifestyle_lines(w));
     out.extend(lineage_lines(w));
-    out
-}
-
-/// Carnivory, aerial dust/raindrop nitrogen, and root parasitism lines in the ledger.
-fn lifestyle_lines(w: &World) -> Vec<Line> {
-    let ls = &w.lifestyles;
-    let nut = w.player.body.nutrients;
-    let active = nut.any() || !ls.leeches.is_empty();
-    if !active {
-        return Vec::new();
-    }
-    let mut out = vec![Line { text: "Traps & parasites".to_string(), head: true, tip: String::new() }];
-    if nut.carnivorous || nut.epiphyte {
-        let tip = super::guide_text::tip("carnivory");
-        let text = if nut.carnivorous {
-            format!("Pitcher traps: {:.1} mg insect N today\nAerial dust & rainwash: {:.2} mg N", ls.today_insect_n * 1000.0, ls.today_aerial_n * 1000.0)
-        } else {
-            format!("Aerial dust & rainwash: {:.2} mg N today", ls.today_aerial_n * 1000.0)
-        };
-        out.push(Line { text, head: false, tip });
-    }
-    if nut.parasitic {
-        let tip = super::guide_text::tip("parasite");
-        let text = match ls.tapped_host.and_then(|id| w.rivals.iter().find(|r| r.id == id)) {
-            Some(r) if ls.host_burned => format!("Tapping {} ({})\nChemical Bully sap burns your haustoria!", w.species_title(r), r.form_name()),
-            Some(r) => format!("Tapping {} ({})\n+{:.0} mg sugar, +{:.1} mg N today", w.species_title(r), r.form_name(), ls.stolen_sugar * 1000.0, ls.stolen_n * 1000.0),
-            None => "Haustoria searching: no rich host roots in reach.".to_string(),
-        };
-        out.push(Line { text, head: false, tip });
-    }
-    for &(lid, drain) in &ls.leeches {
-        if let Some(r) = w.rivals.iter().find(|r| r.id == lid && r.alive) {
-            let tip = super::guide_text::tip("parasite");
-            let text = format!("Root leech: {} ({})\ndraining {:.0} mg sugar/day (steer away or raise Toxin)", w.species_title(r), r.form_name(), drain * 1000.0);
-            out.push(Line { text, head: false, tip });
-        }
-    }
     out
 }
 
@@ -293,10 +255,9 @@ fn species_card_panel(
     let title = db.map(|d| d.binomial.to_string()).unwrap_or_else(|| w.species_title(r));
     let sub = db.map(|d| format!("{}, family {}", d.common, d.family)).unwrap_or_else(|| format!("{} ({})", r.form_name(), m.name));
     let form_line = format!(
-        "Structure: {} | {} | {}",
+        "Structure: {} | {}",
         r.body.ui_label(),
-        r.body.tissue.name(),
-        r.body.nutrients.label()
+        r.body.tissue.name()
     );
     let height_line = match db {
         Some(d) => format!("Height: {:.2} m now (ceiling {:.1} m; wild {:.1}-{:.1} m)", r.height, r.body.max_height_m, d.min_height_m, d.max_height_m),

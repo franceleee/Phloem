@@ -382,7 +382,7 @@ fn spawn_seed_screen(commands: &mut Commands, st: &ChooseState, cache: &super::c
                         Some((label, body, ways, kind)) => {
                             sheet.spawn((Text::new(label), font(TYPE_TITLE), TextColor(TEXT)));
                             sheet.spawn((Text::new(format!("A {kind}. Each seed below is one individual: the genes differ a little inside the species' range.")), font(TYPE_SMALL), TextColor(MUTED)));
-                            sheet_line(sheet, "Structure", format!("{}, {} stem, up to {:.1} m, {}", body.growth_form.name(), body.tissue.name().to_lowercase(), body.max_height_m, body.nutrients.label().to_lowercase()),
+                            sheet_line(sheet, "Structure", format!("{}, {} stem, up to {:.1} m", body.growth_form.name(), body.tissue.name().to_lowercase(), body.max_height_m),
                                 "Structure\nThe body, as on Plant Studio's Structure page: growth form (meristem rule), stem tissue, height ceiling and how it feeds.");
                             sheet_line(sheet, "Life", format!("{}; flowers {}", ways_summary(ways), season_words(ways.season)),
                                 "Life\nWhat the body does, as on Plant Studio's Life page: pollination, how seeds travel, runners and flowering time.");

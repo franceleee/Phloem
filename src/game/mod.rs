@@ -298,7 +298,6 @@ fn button_actions(
             Action::FungusDeal => cycle_fungus_deal(&mut sim),
             Action::InnerView => inner.0 = !inner.0,
             Action::AntPact => toggle_ant_pact(&mut sim),
-            Action::Nodules => toggle_nodules(&mut sim),
             Action::EmergencyShed => emergency_shed(&mut sim),
             Action::PlayOffspring(rid) => {
                 if sim.0.play_as_offspring(rid) {
@@ -347,22 +346,6 @@ fn toggle_ant_pact(sim: &mut Sim) {
     w.autopilot = false;
 }
 
-fn toggle_nodules(sim: &mut Sim) {
-    let w = &mut sim.0;
-    if !w.player.body.nutrients.fixes_nitrogen {
-        w.log(format!("{} cannot grow root nodules: only nitrogen-fixing species such as legumes host the bacteria.", w.player.display_species_label()));
-        return;
-    }
-    w.player.nodules = !w.player.nodules;
-    let msg = if w.player.nodules {
-        "Your roots start growing nodules for nitrogen-fixing bacteria. They take about three weeks to grow, cost sugar every growing day, and fix only the nitrogen the soil does not give you."
-    } else {
-        "You shut down the root nodules, saving sugar."
-    };
-    w.log(msg.to_string());
-    w.version += 1;
-    w.autopilot = false;
-}
 
 fn emergency_shed(sim: &mut Sim) {
     let w = &mut sim.0;

@@ -8,7 +8,7 @@ Every species is defined by one shared structural profile in `src/sim/structure.
 - **`GrowthForm`:** `Branching` (trees, woody shrubs, branching herbs), `SingleCrown` (palms, bananas, tree ferns), `SingleTip` (climbing or creeping vines), `Rosette` (forest-floor herbs, ferns, basal rosettes).
 - **`VectorKind`:** `Woody`, `GreenStem`, `Succulent`, or `Fibrous`.
 - **`max_height_m`:** explicit physical height ceiling in metres.
-- **`NutrientFlags`:** additive `epiphyte`, `carnivorous`, and `parasitic` channels (each scaling down solo soil-root draw).
+- **`NutrientFlags`:** shelved for now; leave them off (`SOIL_NUTRIENTS`).
 - **`PlantWays`:** `Pollination`, `SeedTravel`, `Runners`, and `Season`.
 
 ## Steps to Add a Playable Species

@@ -649,17 +649,15 @@ fn studio_smoke_drive(
     if f == 284 && !toast.text.starts_with("Not built yet") {
         fail(&mut st, format!("a planned row gave no message (toast: {:?})", toast.text));
     }
-    // Structure controls change the plant: height ceiling and feeding.
+    // Structure controls change the plant: the height ceiling.
     if f == 290 {
         studio.plant.body.max_height_m = 4.0;
-        studio.plant.body.nutrients = Default::default();
         press.write(Pressed(Action::StudioAdjustHeight(1)));
-        press.write(Pressed(Action::StudioToggleFeeding(1)));
     }
     if f == 294 {
         let b = studio.plant.body;
-        if (b.max_height_m - 5.0).abs() > 0.01 || !b.nutrients.carnivorous {
-            fail(&mut st, format!("Structure controls did not apply (height {}, carnivorous {})", b.max_height_m, b.nutrients.carnivorous));
+        if (b.max_height_m - 5.0).abs() > 0.01 {
+            fail(&mut st, format!("Structure controls did not apply (height {})", b.max_height_m));
         }
     }
     // A single-crown palm on Structure: the side-bud genes are shown as unused.

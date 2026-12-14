@@ -6,7 +6,7 @@ Read README.md, VISION.md, ROADMAP.md, the end of WORKLOG.md, and any AGENTS.md 
 - Build with `CARGO_HOME=E:\dev\toolchains\cargo-home`. Never delete `target`.
 - Simulation first, art is optional: `src/sim/` owns all plant shapes, heights, traits, and species without depending on PNGs, `assets/`, or art-generated `FLORA`. Never require or generate art to add or test plants.
 - Use one Meristem-First model everywhere (`src/sim/structure.rs`, no duplicate form/habit enums):
-  1. **`PlantBody` (shared by `Plant`, `Rival`, `SpeciesRow`, `CatalogSpecies`, and `CustomPlant`):** `GrowthForm` (`Branching`, `SingleCrown`, `SingleTip`, `Rosette`), `VectorKind` (`Woody`, `GreenStem`, `Succulent`, `Fibrous`), explicit `max_height_m`, and additive `NutrientFlags` (`epiphyte`, `carnivorous`, `parasitic`, each reducing solo soil-root uptake).
+  1. **`PlantBody` (shared by `Plant`, `Rival`, `SpeciesRow`, `CatalogSpecies`, and `CustomPlant`):** `GrowthForm` (`Branching`, `SingleCrown`, `SingleTip`, `Rosette`), `VectorKind` (`Woody`, `GreenStem`, `Succulent`, `Fibrous`), explicit `max_height_m`, and `NutrientFlags` (shelved: every plant in the game keeps them off).
   2. **`PlantWays` & DNA:** `Pollination`, `SeedTravel`, `Runners`, `Season`, and the 21 gene values.
   3. **Visual Skin (strictly optional in `src/game/`):** `BodyPlanKind`, `Morphology`, `SurfaceStyle`, and `FLORA` art cards keyed by binomial.
 

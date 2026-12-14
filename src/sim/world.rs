@@ -9,7 +9,7 @@ use super::plant::Plant;
 use super::autopilot::AutopilotState;
 use super::rival::{species_name, Rival};
 use super::species::{body_by_binomial, catalog, catalog_by_binomial, common_by_binomial, CatalogSpecies, Pollination};
-use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor};
+use super::structure::{GrowthForm, NutrientFlags, PlantBody, PlantWays, TrunkAnchor};
 use super::seeds::SeedSource;
 use super::light::EXTINCTION_K;
 use super::soil::{share_uptake_detailed, RootZone, Soil, LAYERS};
@@ -876,25 +876,22 @@ impl World {
         }
     }
 
-    /// Traps, haustoria and root nodules belong to carnivorous, parasitic and nitrogen-fixing
-    /// species only. A game saved when any plant could switch them on is set right, and told.
+    /// Special feeding is shelved (Franz, 2026-12-14): every plant feeds from the soil. A game
+    /// saved with it on is set right (your plant, the neighbours and the seeds in the soil), and told.
     fn keep_true_nutrients(&mut self) {
         let real = self.player.true_nutrients();
         let had = self.player.body.nutrients;
-        let mut lost = Vec::new();
-        if had.carnivorous && !real.carnivorous {
-            lost.push("its traps (only carnivorous species grow them)");
-        }
-        if had.parasitic && !real.parasitic {
-            lost.push("its root haustoria (only parasitic species grow them)");
-        }
-        if self.player.nodules && !real.fixes_nitrogen {
-            lost.push("its root nodules (only nitrogen-fixing species such as legumes grow them)");
-            self.player.nodules = false;
-        }
         self.player.body.nutrients = real;
-        if !lost.is_empty() {
-            self.log(format!("{} has lost {}.", self.player.display_species_label(), lost.join(" and ")));
+        for r in &mut self.rivals {
+            r.body.nutrients = NutrientFlags::default();
+        }
+        for s in &mut self.seed_bank {
+            if let Some(b) = s.body.as_mut() {
+                b.nutrients = NutrientFlags::default();
+            }
+        }
+        if had != real {
+            self.log(format!("{} now feeds from the soil like every other plant.", self.player.display_species_label()));
             self.version += 1;
         }
     }

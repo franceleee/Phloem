@@ -238,7 +238,7 @@ impl SpeciesRow {
 
 use Gene::*;
 
-const SOIL_NUTRIENTS: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: false, fixes_nitrogen: false };
+const SOIL_NUTRIENTS: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: false };
 
 /// Starter dispersal presets built on top of `PlantBody` + `PlantWays` (one for each way of seed
 /// travel and one with runners).
@@ -448,7 +448,7 @@ const CATALOG_BASE: &[(&str, &str, PlantBody)] = &[
     // Ferns (Rosette + Fibrous)
     ("Pteris ensiformis", "sword brake fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 0.6, SOIL_NUTRIENTS)),
     ("Nephrolepis exaltata", "Boston fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 0.9, SOIL_NUTRIENTS)),
-    ("Asplenium nidus", "bird's nest fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 1.0, NutrientFlags { epiphyte: true, carnivorous: false, parasitic: false, fixes_nitrogen: false })),
+    ("Asplenium nidus", "bird's nest fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 1.0, SOIL_NUTRIENTS)),
     ("Adiantum tenerum", "maidenhair fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 0.6, SOIL_NUTRIENTS)),
 ];
 

@@ -5,7 +5,7 @@
 //! plant, chosen from a page bar along the bottom:
 //! - Library: saved plants, the stock species, and the Add or Replace pack mode.
 //! - 1 Structure (`PlantBody`): meristem type (`GrowthForm`), stem tissue (`VectorKind`), height
-//!   ceiling, stem shape, feeding (`NutrientFlags`), and the shape genes.
+//!   ceiling, stem shape, and the shape genes.
 //! - 2 Life (`PlantWays` and DNA): flowers and seeds, spread (seed travel, runners), habitat,
 //!   and the physiology genes.
 //! - 3 Look (visual skin): leaf and bark pictures, leaf size and bend, colours, neighbour drawing.
@@ -362,7 +362,7 @@ const PAGE_LOOK: usize = 3;
 const PAGE_LEVEL: usize = 4;
 const PAGES: [(&str, &str); 5] = [
     ("Library", "Library\nYour saved plants and every stock species. Pick one to edit, start a new plant, or choose whether your plants join or replace the stock ones."),
-    ("1 Structure", "Panel 1: Structure\nThe plant's body, its wireframe: meristem type, stem tissue, height ceiling, stem shape, how it feeds, and the genes that shape its branching."),
+    ("1 Structure", "Panel 1: Structure\nThe plant's body, its wireframe: meristem type, stem tissue, height ceiling, stem shape, and the genes that shape its branching."),
     ("2 Life", "Panel 2: Life\nWhat the body does: flowers, pollination, seeds, runners, where it lives, and the rest of its DNA."),
     ("3 Look", "Panel 3: Look\nArt only: leaf and bark pictures, leaf size and bend, colours, and how wild neighbours of this species are drawn."),
     ("Level", "Level\nDesign custom environments (climate and soil), saved under plants/environments/."),
@@ -569,17 +569,6 @@ fn build_page_structure(parent: &mut ChildSpawnerCommands, st: &StudioState, pre
     morph_row(parent, 1, "Stem gnarliness", format!("{:.0}%", m.stem_gnarl * 100.0), "Stem gnarliness (drawing)\nAdds crookedness and bark bumps to every internode.");
     morph_row(parent, 2, "Root flare", format!("{:.2}x", m.root_flare), "Root flare (drawing)\nHow far the buttress roots spread where the trunk meets the soil.");
     planned_row(parent, PLANNED_GIRTH);
-
-    section(parent, &format!("Feeding: {}", b.nutrients.label()));
-    parent.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
-        let n = b.nutrients;
-        r.spawn(button(if n.epiphyte { "Epiphyte: On" } else { "Epiphyte: Off" }, Action::StudioToggleFeeding(0),
-            "Epiphyte (air plant)\nNitrogen and water from rain and dust instead of soil: soil nitrogen uptake falls to 5% and soil water to 25%."));
-        r.spawn(button(if n.carnivorous { "Carnivorous: On" } else { "Carnivorous: Off" }, Action::StudioToggleFeeding(1),
-            "Carnivorous\nTraps insects for nitrogen on warm days; soil nitrogen uptake falls to 35%."));
-        r.spawn(button(if n.parasitic { "Parasitic: On" } else { "Parasitic: Off" }, Action::StudioToggleFeeding(2),
-            "Parasitic\nTaps the roots of nearby plants for sugar, nitrogen and water; soil nitrogen uptake falls to 20% and soil water to 65%."));
-    });
 
     section(parent, "Shape genes");
     let crown = b.growth_form == GrowthForm::SingleCrown;
@@ -916,16 +905,6 @@ fn handle_actions(
                 let h = st.plant.body.max_height_m;
                 let next = if d > 0 { h * 1.25 } else { h / 1.25 };
                 st.plant.body.max_height_m = ((next * 100.0).round() / 100.0).clamp(0.25, 65.0);
-                st.ui_dirty = true;
-                st.preview_dirty = true;
-            }
-            Action::StudioToggleFeeding(i) => {
-                let n = &mut st.plant.body.nutrients;
-                match i {
-                    0 => n.epiphyte = !n.epiphyte,
-                    1 => n.carnivorous = !n.carnivorous,
-                    _ => n.parasitic = !n.parasitic,
-                }
                 st.ui_dirty = true;
                 st.preview_dirty = true;
             }

@@ -392,6 +392,8 @@ impl CustomPlant {
         }
         self.body.max_height_m = self.body.max_height_m.clamp(0.25, 65.0);
         self.morphology.vector_kind = self.body.tissue;
+        // Special feeding is shelved (Franz, 2026-12-14): Studio plants feed from the soil too.
+        self.body.nutrients = NutrientFlags::default();
         self.morphology.clamp();
         self.surface.clamp();
         for g in Gene::ALL {
