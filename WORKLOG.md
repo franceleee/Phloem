@@ -1060,8 +1060,9 @@ Franz's first play: lost on entering the game, it started running fast, he could
 
 
 
-## 0.0.56 [Claude] (work in progress, not finished): all 43 species live as themselves
+## 0.0.56 [Claude] (CLOSED unfinished on 2026-12-14, before the plant classification rework): all 43 species live as themselves
 Shell: Git Bash through Claude Code. Worktree workspace/claude-wt, branch 0.0.56.
 - Done: species profile on every plant (seed cards, HUD, saves, flowering, offspring, critters, render read the real species); growth-form rows (maturity, shade, storms, snails, natural height, side shoots, leaf crown, internode, leaf size); Height shows "x of natural m"; natural-height log line; 25 cm mark; flowering retries through the season when stores are thin; smoke test --species; Guide (Growth form entry, Species, Height, Flowering, Buds, weather) and What's new.
 - Checked: cargo build 0 warnings, 205 lib tests pass (before the crown/side-shoot change), 43 species x 3 years headless all alive; smoke test x2 with saves and 4 species pass.
 - Open: (1) one-bud forms (herb, fern, palm) whose tip dies never regrow: wake the highest bud when no tip is alive; (2) herbs lose ~25 g stored sugar a day in the dry season with tiny roots (Amorphophallus dies day 1040): find the sink; (3) rerun tests, 43-species sims and screenshots after those; (4) WORKLOG/vault close-out. Probes in workspace/probes.
+- Closed 2026-12-14: not merged; revisit only if it still applies after the classification rework. See the 2026-12-14 entry on branch 0.0.58.
