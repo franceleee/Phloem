@@ -1,5 +1,8 @@
 # Phloem handoff: rainforest follow-ups (2026-12-05, [Claude])
 
+## Closed 2026-12-14 ([Claude])
+Items 5 (dry-season balance) and 6 (art backlog) are closed before Franz's plant classification rework; revisit only if they still apply after it. Item 4's last part (a screenshot that fails to write still gives SMOKE OK) stays open. See WORKLOG.md, 2026-12-14.
+
 Branch 0.0.14, game version 0.0.15 (Cargo.toml). Nothing player-visible changed in this pass, so the version stays 0.0.15.
 
 ## Update 2026-12-05, branch 0.0.15, version 0.0.16 ([Claude])

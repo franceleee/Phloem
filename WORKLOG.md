@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-14 [Claude], branch 0.0.58 (version stays 0.0.55): open plant work closed before the classification rework
+Shell: Git Bash through Claude Code, in E:\dev\ai_clones\Phloem (new worktree workspace\claude-close from origin/main).
+Franz is about to rework how plants are classified and how each class works (the 3-layer model: Body, Anchor, Traits). Every open thread about what a plant is, or how it behaves, looks or grows, is closed here, not finished. Pick one up again only if it still applies after the rework. Work that does not touch plants (GUI, insects, birds) carries on as normal. Nothing below is merged into main.
+- 0.0.56 (origin/0.0.56, WIP): all 43 species live as themselves; growth-form rows for maturity, shade, storms, snails, natural height, side shoots, leaf crown, internode and leaf size. Open when closed: one-bud forms (herb, fern, palm) never regrow when their tip dies; herbs lose about 25 g of stored sugar a day in the dry season (Amorphophallus dies on day 1040); tests and the 43-species runs were not repeated after the crown and side-shoot change. It answers Gemini's HANDOFF_43_SPECIES_AND_NON_TREE_BALANCE.md (in Franz's folder only, never committed), which is closed with it.
+- 0.0.57 (origin/0.0.57, pushed today; branched from 0.0.55, not from 0.0.56): one spacing rule for everything (src/sim/space.rs, src/game/room.rs): plants have a width at the ground by form, self-thinning, trunks held at rocks and logs, decor kept out of rocks and trunks, animals keep apart. The animal and decor spacing asks space.rs for plant widths by growth form, so it cannot be lifted out without the plant part. Open when closed: room.rs overgrow never notices slow growth; snails on neighbouring leaves can overlap; about 25 to 35% fewer trees after 3 years (Franz to judge); no Guide entry, What's new or version; rainforest smoke and --saves twice not run.
+- Gemini's 0.0.22 canopy caterpillars: uncommitted in the clone's own folder (on branch 0.0.23) since 2026-12-11: Leaf::chewed, graze_canopy, caterpillar hazard, and hooks (Rival::toxin_hit, root_is_rock_blocked, day_length_delta_mins). Never merged. Saved to workspace\probes\gemini-0.0.22-caterpillars-uncommitted.patch; the working copy is left as it is.
+- Gemini's 0.0.52 leftovers in workspace\claude-organs: already merged in 0.0.55 (patch in workspace\probes). Working copy left as it is.
+- Stash "wip-liana-epiphyte-from-0.0.40" (on 0.0.43): lianas and epiphytes as neighbour forms. Saved to workspace\probes\stash-liana-epiphyte-0.0.43.patch; stash kept. The new Anchor layer will replace it.
+- workspace\probes\height_physics_wip.diff (2026-12-11): height physics work, never applied. Closed.
+- DNA value tests (worktrees claude-vt-a to claude-vt-d, from 0.0.27): only empty placeholder files, never written. Closed; the worktrees are left in place.
+- HANDOFF_RAINFOREST.md: item 5 (dry-season balance proposal) and item 6 (art backlog) closed. Item 4's last part (a screenshot that fails to write still gives SMOKE OK) is not plant work and stays open.
+Still open and not affected: the smoke-test screenshot check above; the birds' fruit visits were never seen in a smoke run (0.0.55).
+Checked: documentation only, no code changed, nothing built.
+
 ## 2026-12-13 [Claude], branch 0.0.55 (version 0.0.55): animals that live in the world, and the damage they leave
 Shell: Git Bash and PowerShell on Franz's desktop PC, same worktree and build settings as the entry below.
 - Why it was not done before: on 2026-12-13 Franz asked for insects, pests and birds that look good and are part of the world, with the snails' damage shown on the leaves. That Claude session proposed the plan and collected the reference pictures (workspace\critter-textures), then ended waiting for a go. Gemini had started on the same request the night before, but hit the usage limit first.
