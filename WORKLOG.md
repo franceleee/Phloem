@@ -2,6 +2,12 @@
 
 Newer entries first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-14 [Claude], branch 0.0.63: why GitHub kept showing conflicts, and the fix
+Shell: Git Bash through Claude Code's REPL, in E:\dev\ai_clones\Phloem\workspace\claude-studio.
+- Cause: numbered branches were started side by side from an older main, and every version changes the same lines (Cargo version, WORKLOG top, What's new), so each merge into main conflicted. Main on GitHub had also merged 0.0.61 and 0.0.62 its own way (Cargo.toml there reads 0.0.60) plus Franz's plants/custom_plant_1, so 0.0.63 conflicted with it.
+- Fix: merged origin/main into 0.0.63 keeping 0.0.63's side; the only change it brought is plants/custom_plant_1. Main is now an ancestor of 0.0.63, so main takes it as a fast-forward with no conflicts. Workflow.md and AGENTS.md now say to start from the newest numbered branch and merge origin/main in before pushing; .gitattributes marks WORKLOG.md merge=union.
+- Checked: git merge-base says origin/main is an ancestor of 0.0.63; the tree differs from the earlier 0.0.63 only by plants/custom_plant_1 (its plant.json is a single-crown fibrous design with soil feeding, which loads as before).
+
 ## 2026-12-14 [Claude], branch 0.0.63 (version 0.0.63): 0.0.61 and 0.0.62 merged; root nodules removed; special feeding shelved
 Shell: Git Bash through Claude Code's REPL on Franz's desktop PC, in E:\dev\ai_clones\Phloem\workspace\claude-studio (branch 0.0.63 from 0.0.62 c2fce42, with 0.0.61 dcaa0c7 merged in), CARGO_HOME=E:\dev\toolchains\cargo-home, CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target.
 - Merge: 0.0.62 had been branched from main 0.0.60, so it lacked the 0.0.61 Plant Studio rebuild. Both are now in 0.0.63 (conflicts only in the version, WORKLOG and the What's new entry).
