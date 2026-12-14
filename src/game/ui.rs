@@ -333,6 +333,10 @@ fn spawn_ui(mut commands: Commands) {
                 r.spawn(gbutton("Nodules", Action::Nodules));
                 r.spawn(gbutton("Shed", Action::EmergencyShed));
             });
+            p.spawn(row()).with_children(|r| {
+                r.spawn(gbutton("Traps", Action::Carnivory));
+                r.spawn(gbutton("Parasite", Action::Parasite));
+            });
         });
 
     // Bottom-left: scrollable event log (mouse wheel or scrollbar to read back through seasons).
@@ -586,6 +590,8 @@ fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: R
             Action::InnerView => inner.0,
             Action::AntPact => sim.0.player.ant_pact,
             Action::Nodules => sim.0.player.nodules,
+            Action::Carnivory => sim.0.player.traps,
+            Action::Parasite => sim.0.player.parasite,
             _ => continue,
         };
         if b.on != on {

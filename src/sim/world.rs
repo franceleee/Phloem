@@ -150,6 +150,9 @@ pub struct World {
     /// Your lineage so far.
     #[serde(default)]
     pub lineage: super::offspring::LineageBook,
+    /// Aerial dust/raindrop nitrogen catch, carnivorous traps, and root parasitism state.
+    #[serde(default)]
+    pub lifestyles: super::lifestyles::Lifestyles,
 }
 
 /// How hard one neighbour has pressed on your plant lately: running averages of the shade it
@@ -316,6 +319,7 @@ impl World {
             fungus: Default::default(),
             seed_bank: Vec::new(),
             lineage: Default::default(),
+            lifestyles: Default::default(),
         };
         w.populate();
         w.player.season_rest = biome.params().climate.rest;
@@ -600,6 +604,7 @@ impl World {
         let was_alive = self.player.alive;
         let before = self.player.living().count();
         self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
+        self.lifestyles_step(rest, c.rain, c.temp);
         self.allelopathy_step(rest);
         let reach_before = self.player.root_shift[0].hypot(self.player.root_shift[1]);
         self.steer_step(rest, c.temp);

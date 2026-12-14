@@ -25,7 +25,7 @@ impl Plugin for SignalsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InnerView>()
             .init_resource::<ToxinDeaths>()
-            .add_systems(Update, (toxin_signs, shoot_marks, fungus_threads, root_steering, inner_marks))
+            .add_systems(Update, (toxin_signs, shoot_marks, fungus_threads, haustoria_threads, root_steering, inner_marks))
             .add_systems(PostUpdate, inner_leaves);
     }
 }
@@ -174,6 +174,49 @@ fn shoot_marks(time: Res<Time<Real>>, sim: Res<Sim>, phase: Res<Phase>, layer: R
         g.circle(Isometry3d::new(at + Vec3::Y * 0.015, FLAT), 0.06 * k, c.with_alpha(a * 0.6)).resolution(12);
         if fresh {
             g.circle(Isometry3d::new(at + Vec3::Y * 0.015, FLAT), 0.09 * k * (1.3 + 0.3 * (t * 4.0).sin()), c.with_alpha(a * 0.5)).resolution(16);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Root parasitism (haustoria threads)
+
+fn haustoria_threads(time: Res<Time<Real>>, sim: Res<Sim>, phase: Res<Phase>, layer: Res<Layer>, mut g: Gizmos) {
+    if *phase != Phase::Playing {
+        return;
+    }
+    let w = &sim.0;
+    if !w.player.alive {
+        return;
+    }
+    let t = time.elapsed_secs();
+    let below = *layer == Layer::Below;
+    let depth = if below { 0.08 } else { 0.0 };
+    let alpha = if below { 0.88 } else { 0.48 };
+    let p2 = Vec2::new(w.player.origin.x, w.player.origin.z);
+
+    // 1. Player haustoria tapping a host neighbour (warm amber-crimson, beads flowing toward you).
+    if let Some(hid) = w.lifestyles.tapped_host {
+        if let Some(r) = w.rivals.iter().find(|r| r.id == hid && r.alive) {
+            let h2 = Vec2::new(r.x, r.z);
+            let col = if w.lifestyles.host_burned { pal::ROCK_BLOCK } else { pal::HAUSTORIA_TAP };
+            let pts = thread_points(w, h2, p2, hid.wrapping_mul(37), depth, 0.16);
+            g.linestrip(pts.iter().copied(), col.with_alpha(alpha));
+            if !w.lifestyles.host_burned {
+                beads(&mut g, &pts, t, 0.55, 1.0, 4, 0.022, col);
+            }
+        }
+    }
+
+    // 2. Rival root leeches siphoning from your roots (pulsing blood-crimson, beads flowing away from you).
+    for &(lid, _drain) in &w.lifestyles.leeches {
+        if let Some(r) = w.rivals.iter().find(|r| r.id == lid && r.alive) {
+            let l2 = Vec2::new(r.x, r.z);
+            let pulse = 0.72 + 0.28 * (t * 3.6 + lid as f32).sin();
+            let col = pal::HAUSTORIA_LEECH.with_alpha(alpha * pulse);
+            let pts = thread_points(w, p2, l2, lid.wrapping_mul(53), depth, 0.18);
+            g.linestrip(pts.iter().copied(), col);
+            beads(&mut g, &pts, t, 0.60, 1.0, 4, 0.024, pal::HAUSTORIA_LEECH);
         }
     }
 }

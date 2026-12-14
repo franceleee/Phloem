@@ -708,6 +708,12 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
             let phase = hash01(i as u32, 7) * std::f32::consts::TAU;
             let vary = 0.95 + hash01(i as u32, 99) * 0.1;
 
+            // Carnivorous pitcher trap hanging from a curved tendril at the leaf tip.
+            if p.traps && l.age > 3.0 && (i % 2 == 0 || p.phytomers.len() <= 4) {
+                let tip_pos = ph.top() + dir * (len * 0.96) - Vec3::Y * (len * (0.12 + droop * 0.30));
+                pitcher_trap_mesh(&mut sp, &mut sn, &mut sc, tip_pos, dir, side, len);
+            }
+
             // A sculpted 3D cupped leaf wrapped in the species' botanical card texture, anchored
             // cleanly onto the stem by a real 3D petiole stalk (zero floating gap, baked 3D depth).
             if let Some(k) = kit {
@@ -906,6 +912,53 @@ fn flower_mesh(
     }
 }
 
+/// Sculpted 3D carnivorous pitcher trap (`Nepenthes`-style) hanging from a curved tendril off a
+/// leaf tip: swollen lime-crimson digestive belly, flared dark-red peristome collar, and rain lid.
+fn pitcher_trap_mesh(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 4]>, leaf_tip: Vec3, dir: Vec3, side: Vec3, leaf_len: f32) {
+    let s = (leaf_len * 0.32).clamp(0.016, 0.046);
+    let tendril_mid = leaf_tip + dir * (s * 0.35) - Vec3::Y * (s * 0.75);
+    let base = leaf_tip + dir * (s * 0.45) - Vec3::Y * (s * 1.45);
+    let shaded = |col: Color, nrm: Vec3, ao: f32| mul_tint(lin(col), bake_shade(nrm, ao));
+    // Curved tendril cord from leaf tip to pitcher bottom.
+    let tw = (s * 0.08).max(0.0012);
+    let tc = shaded(pal::mix(pal::STEM_GREEN, pal::PITCHER_RIM, 0.35), side, 0.88);
+    tri2(p, n, c, leaf_tip - side * tw, leaf_tip + side * tw, tendril_mid, tc, tc, tc);
+    tri2(p, n, c, tendril_mid - side * tw, tendril_mid + side * tw, base, tc, tc, tc);
+    // Upright pitcher cup (4 vertical rings: base -> swollen belly -> waist -> flared peristome lip).
+    let rings = [
+        (0.00 * s, 0.14 * s, pal::mix(pal::PITCHER_BELLY, pal::PITCHER_RIM, 0.25), 0.78f32),
+        (0.42 * s, 0.44 * s, pal::PITCHER_BELLY, 0.92),
+        (0.82 * s, 0.34 * s, pal::mix(pal::PITCHER_BELLY, pal::PITCHER_RIM, 0.45), 0.98),
+        (1.06 * s, 0.46 * s, pal::PITCHER_RIM, 1.06),
+    ];
+    let fwd = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
+    let right = Vec3::Y.cross(fwd).normalize_or(Vec3::X);
+    let pt = |y: f32, r: f32, k: usize| {
+        let a = k as f32 / 6.0 * std::f32::consts::TAU;
+        base + Vec3::Y * y + (right * a.cos() + fwd * a.sin()) * r
+    };
+    for lv in 0..3 {
+        let (y0, r0, col0, ao0) = rings[lv];
+        let (y1, r1, col1, ao1) = rings[lv + 1];
+        for k in 0..6 {
+            let (a0, a1) = (pt(y0, r0, k), pt(y0, r0, k + 1));
+            let (b0, b1) = (pt(y1, r1, k), pt(y1, r1, k + 1));
+            let nrm = (b0 - a0).cross(b1 - a0).normalize_or(Vec3::Y);
+            let (c0, c1) = (shaded(col0, nrm, ao0), shaded(col1, nrm, ao1));
+            tri2(p, n, c, a0, b0, b1, c0, c1, c1);
+            tri2(p, n, c, a0, b1, a1, c0, c1, c0);
+        }
+    }
+    // Overhanging rain lid arching over the pitcher mouth.
+    let hinge = base + Vec3::Y * (1.06 * s) - fwd * (0.42 * s);
+    let lid_l = hinge + fwd * (0.42 * s) - right * (0.34 * s) + Vec3::Y * (0.26 * s);
+    let lid_r = hinge + fwd * (0.42 * s) + right * (0.34 * s) + Vec3::Y * (0.26 * s);
+    let lid_tip = hinge + fwd * (0.86 * s) + Vec3::Y * (0.20 * s);
+    let lid_c = shaded(pal::mix(pal::PITCHER_BELLY, pal::PITCHER_RIM, 0.55), Vec3::Y, 1.06);
+    tri2(p, n, c, hinge, lid_l, lid_tip, lid_c, lid_c, lid_c);
+    tri2(p, n, c, hinge, lid_tip, lid_r, lid_c, lid_c, lid_c);
+}
+
 /// Colour, length and width (in stem radii) of a shoot tip.
 fn tip_look(starved: f32, resting: bool) -> (Color, f32, f32) {
     if resting {
@@ -1066,5 +1119,12 @@ mod sway_tests {
             assert!(stems.count_vertices() > 0, "stems/tips for {}", row.binomial);
             assert!(leaves.count_vertices() > 0, "leaves for {}", row.binomial);
         }
+        // Carnivorous pitcher traps add 3D pitcher geometry to `stems`.
+        let mut cp = Plant::new(crate::sim::dna::Dna::from_str(""), Vec3::ZERO);
+        cp.phytomers[0].leaf.as_mut().unwrap().age = 10.0;
+        let (s_plain, _, _, _) = plant_meshes_swaying(&cp, None);
+        cp.traps = true;
+        let (s_traps, _, _, _) = plant_meshes_swaying(&cp, None);
+        assert!(s_traps.count_vertices() > s_plain.count_vertices() + 30, "pitcher trap 3D geometry added");
     }
 }

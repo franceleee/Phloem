@@ -16,6 +16,7 @@ pub mod events;
 pub mod explore;
 pub mod flora;
 pub mod fungus;
+pub mod lifestyles;
 pub mod light;
 pub mod moniker;
 pub mod offspring;

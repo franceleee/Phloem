@@ -287,6 +287,8 @@ fn button_actions(
             Action::InnerView => inner.0 = !inner.0,
             Action::AntPact => toggle_ant_pact(&mut sim),
             Action::Nodules => toggle_nodules(&mut sim),
+            Action::Carnivory => toggle_carnivory(&mut sim),
+            Action::Parasite => toggle_parasite(&mut sim),
             Action::EmergencyShed => emergency_shed(&mut sim),
             Action::PlayOffspring(rid) => {
                 if sim.0.play_as_offspring(rid) {
@@ -342,6 +344,32 @@ fn toggle_nodules(sim: &mut Sim) {
         "You host nitrogen-fixing bacteria in root nodules: costly in daily sugar, but they make nitrogen straight from the air regardless of soil or rivals."
     } else {
         "You shut down the root nodules, saving sugar."
+    };
+    w.log(msg.to_string());
+    w.version += 1;
+    w.autopilot = false;
+}
+
+fn toggle_carnivory(sim: &mut Sim) {
+    let w = &mut sim.0;
+    w.player.traps = !w.player.traps;
+    let msg = if w.player.traps {
+        "You grow digestive pitcher traps on your leaf tips: they catch extra rainwash and lure insects and aphids for rich nitrogen, trading off 12% flat-leaf photosynthesis."
+    } else {
+        "You stop growing pitcher traps; new leaf energy returns to flat photosynthetic blades."
+    };
+    w.log(msg.to_string());
+    w.version += 1;
+    w.autopilot = false;
+}
+
+fn toggle_parasite(sim: &mut Sim) {
+    let w = &mut sim.0;
+    w.player.parasite = !w.player.parasite;
+    let msg = if w.player.parasite {
+        "Your roots extend parasitic haustoria to tap overlapping neighbours for sugar, nitrogen and water (solo soil foraging drops 25%; beware Chemical Bullies!)."
+    } else {
+        "You withdraw your parasitic haustoria and rely on your own soil roots again."
     };
     w.log(msg.to_string());
     w.version += 1;

@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-13 [Claude], branch 0.0.55 (version 0.0.55): Gemini's unfinished 0.0.52 (carnivorous traps, root parasitism) finished and merged onto 0.0.54
+Shell: Git Bash and PowerShell on Franz's desktop PC, in E:\dev\ai_clones\Phloem\workspace\claude-wt (worktree from origin/main b9b3f28), CARGO_HOME=E:\dev\toolchains\cargo-home, CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target.
+- Why it was left: Gemini wrote it on 2026-12-12 in workspace\claude-organs (on 0.0.51) and its unit tests passed, but the session hit Franz's usage limit before it was committed. The next Gemini session numbered the Plant Studio 0.0.53, so 0.0.52 was never pushed. A copy of the original diff is in workspace\probes\gemini-0.0.52-uncommitted.patch.
+- Applied onto 0.0.54 with a three-way merge. Conflicts: the version (now 0.0.55), What's new (0.0.55 line added, 0.0.54 kept) and two new saved fields in Plant (Gemini's traps and parasite kept beside Plant Studio's custom_* fields, all #[serde(default)]). Em dashes removed from the new Guide and tooltip text.
+- What it adds (src/sim/lifestyles.rs and hooks): aerial nitrogen from dust and raindrops on every leaf; Traps (pitcher cups on leaf tips, insect and aphid nitrogen, 12% less photosynthesis); Parasite (haustoria into neighbour roots, backfires on Chemical Bullies); wild root leeches, countered by steering or Toxin. Guide entries: Carnivorous traps, Root parasitism.
+### Checked
+- cargo build: 0 warnings. cargo test --lib: 198 passed, 0 failed, 1 ignored.
+- --smoke-test --shots: SMOKE OK. --smoke-test --saves twice in a row: SMOKE OK both.
+
 ## 2026-12-13 [Gemini], branch 0.0.54 (version 0.0.54): All 43 standard FLORA species playable & editable + art-status badges + in-place neighbour overrides
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\plant-studio`, branched from `0.0.53`.
 - **Full 43-species standard catalog (`src/sim/species.rs`, `src/sim/custom.rs`)**: added `standard_catalog()` and `CatalogSpecies` covering all 43 standard-lifestyle `FLORA` species (14 trees, 5 palms, 3 shrubs, 17 herbs, 4 ferns) using Phloem's existing 6 seed-dispersal and runner mechanics, while keeping retired *Coffea arabica* and the 15 special-lifestyle species (carnivores, parasites, epiphytic orchids/bromeliads, climbing *Vanilla*) cleanly separated in `EXPANSION_ONLY` for future expansions. Added `CustomPlant::from_catalog()`.

@@ -228,6 +228,11 @@ pub const CUE_NITROGEN: Color = Color::srgb(0.52, 0.92, 0.42);
 /// Old woodland bark crusted with pale grey-green lichen.
 pub const BARK_LICHEN: Color = Color::srgb(0.52, 0.54, 0.46);
 pub const LEAF_STARVED: Color = Color::srgb(0.70, 0.76, 0.46);
+/// Carnivorous pitcher traps: mottled lime-crimson digestive cup (reuses `PITCHER_RIM` for the lip).
+pub const PITCHER_BELLY: Color = Color::srgb(0.58, 0.64, 0.28);
+/// Root parasitism haustoria threads: bright blood-crimson for rival leeches, warm amber-crimson for your taps.
+pub const HAUSTORIA_LEECH: Color = Color::srgb(0.92, 0.18, 0.24);
+pub const HAUSTORIA_TAP: Color = Color::srgb(0.96, 0.48, 0.22);
 
 // Interface signals (HUD numbers and edges)
 /// The cream die-cut edge of paper props (stones, mounds, wood), like the cards' edges.

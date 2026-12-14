@@ -314,6 +314,14 @@ pub struct Plant {
     /// Optional custom colour/surface overrides from Plant Studio.
     #[serde(default)]
     pub custom_surface: Option<super::custom::SurfaceStyle>,
+    /// Carnivorous pitcher/dew traps on leaf tips: spends nectar sugar and water to lure and
+    /// digest insects for nitrogen on warm days, trading off 12% flat-leaf photosynthesis.
+    #[serde(default)]
+    pub traps: bool,
+    /// Root hemiparasitism (haustoria): taps overlapping neighbour roots for sugar, nitrogen
+    /// and water, at the cost of weaker solo soil root uptake and Chemical Bully backfire.
+    #[serde(default)]
+    pub parasite: bool,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -394,6 +402,8 @@ impl Plant {
             custom_binomial: None,
             custom_morphology: None,
             custom_surface: None,
+            traps: false,
+            parasite: false,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -769,12 +779,17 @@ impl Plant {
                 leaf_area += l.area;
             }
         }
-        // Roots can only pull so much.
-        let root_cap = self.root_mass * 0.6;
+        if self.traps {
+            w *= 1.08;
+        }
+        // Roots can only pull so much; parasitic roots invest less in solo soil uptake.
+        let solo_root = if self.parasite { 0.82 } else { 1.0 };
+        let solo_n = if self.parasite { 0.75 } else { 1.0 };
+        let root_cap = self.root_mass * 0.6 * solo_root;
         self.water_demand = w.min(root_cap.max(0.002));
         self.report.water_demand = w;
         let n_target = 0.02 + leaf_area * LEAF_N_PER_M2 * 0.4;
-        let n_cap = self.root_mass * 0.02 * temp_factor(temp).max(0.15);
+        let n_cap = self.root_mass * 0.02 * temp_factor(temp).max(0.15) * solo_n;
         self.n_demand = (n_target - self.n_pool).max(0.0).min(n_cap);
     }
 
@@ -823,7 +838,8 @@ impl Plant {
             if let Some(l) = &mut ph.leaf {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
                 let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
-                let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp);
+                let trap_lamina = if self.traps { 0.88 } else { 1.0 };
+                let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp) * trap_lamina;
                 // Stronger leaves (higher leaf_capacity) carry more photosynthetic machinery and pay more upkeep.
                 let power_upkeep = 0.6 + 0.4 * self.traits.leaf_capacity;
                 let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * power_upkeep * (1.0 + DEFENCE_UPKEEP * defence_now);
@@ -1490,6 +1506,11 @@ impl Plant {
     /// empty, and not dormant/resting).
     pub fn ants_active(&self) -> bool {
         self.ant_pact && self.root_sugar > 0.05 && self.rest == Rest::None
+    }
+
+    /// Whether carnivorous pitcher/dew traps are actively secreting nectar and digesting prey today.
+    pub fn traps_active(&self) -> bool {
+        self.traps && self.root_sugar > 0.04 && self.water_status > 0.30 && self.rest == Rest::None
     }
 
     /// Emergency abscission: intentionally drop up to 30% of living leaves (never the last leaf),
