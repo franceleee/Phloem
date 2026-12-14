@@ -15,8 +15,8 @@ pub struct AmbiencePlugin;
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnowCover>()
-            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_snails, spawn_birds, spawn_mist, spawn_blown, spawn_fluff))
-            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, fly_butterflies, blink_fireflies, crawl_snails, fill_puddles, glide_birds, drift_mist, blow_leaves, drift_fluff));
+            .add_systems(Startup, (spawn_pollen, spawn_precip, spawn_critters, spawn_mist, spawn_blown, spawn_fluff))
+            .add_systems(Update, (sway_tufts, drift_pollen, glint_dew, fall_precip, settle_snow, grow_mushrooms, bloom_flowers, blink_fireflies, fill_puddles, drift_mist, blow_leaves, drift_fluff));
     }
 }
 
@@ -466,74 +466,11 @@ fn blow_leaves(time: Res<Time<Real>>, sim: Res<Sim>, gaea: Res<super::gaea::Gaea
     }
 }
 
-const BIRD_COUNT: usize = 7;
-
-#[derive(Component)]
-struct Bird {
-    centre: Vec3,
-    radius: f32,
-    phase: f32,
-    speed: f32,
-}
-
-/// A small gliding bird: two swept wings in a shallow V. Points along +z.
-fn bird_mesh() -> Mesh {
-    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
-    let c = [1.0, 1.0, 1.0, 1.0];
-    for s in [-1.0f32, 1.0] {
-        let root_f = Vec3::new(0.0, 0.0, 0.25);
-        let root_b = Vec3::new(0.0, 0.0, -0.25);
-        let tip = Vec3::new(s * 1.0, 0.18, -0.35);
-        super::scene::tri(&mut pos, &mut nor, &mut col, root_f, tip, root_b, c, c, c);
-    }
-    // Body and tail.
-    super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.45), Vec3::new(0.08, 0.0, -0.3), Vec3::new(-0.08, 0.0, -0.3), c, c, c);
-    super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, -0.3), Vec3::new(0.14, 0.0, -0.6), Vec3::new(-0.14, 0.0, -0.6), c, c, c);
-    super::scene::build_mesh(pos, nor, col)
-}
-
-fn spawn_birds(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mesh = meshes.add(bird_mesh());
-    let mat = materials.add(StandardMaterial { base_color: pal::BIRD, double_sided: true, cull_mode: None, perceptual_roughness: 0.9, ..default() });
-    let half = GRID as f32 * CELL * 0.5;
-    let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0xB1BD);
-    for _ in 0..BIRD_COUNT {
-        let centre = Vec3::new(rng.random_range(-half * 0.6..half * 0.6), rng.random_range(7.0..10.0), rng.random_range(-half * 0.6..half * 0.6));
-        commands.spawn((
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(mat.clone()),
-            Transform::from_translation(centre).with_scale(Vec3::ZERO),
-            bevy::light::NotShadowCaster,
-            Bird { centre, radius: rng.random_range(2.0..5.0), phase: rng.random_range(0.0..6.28), speed: rng.random_range(0.12..0.22) },
-        ));
-    }
-}
-
 /// Birds circle high over the canopy by day, except in heavy rain.
-fn birds_out(hour: f32, rain_mm: f32) -> bool {
+pub(super) fn birds_out(hour: f32, rain_mm: f32) -> bool {
     (6.0..20.0).contains(&hour) && rain_mm < 6.0
 }
 
-fn glide_birds(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Bird)>) {
-    let out = birds_out(clock.hour(), sim.0.climate.rain);
-    let t = time.elapsed_secs();
-    for (mut tf, b) in &mut q {
-        if !out {
-            if tf.scale != Vec3::ZERO {
-                tf.scale = Vec3::ZERO;
-            }
-            continue;
-        }
-        let a = t * b.speed + b.phase;
-        let p = b.centre + Vec3::new(a.cos() * b.radius, (a * 2.3).sin() * 0.4, a.sin() * b.radius);
-        // Flying counter-clockwise: heading is the tangent; bank into the turn; a few flaps now and then.
-        let heading = Vec3::new(-a.sin(), 0.0, a.cos());
-        let flap = if (t * 0.5 + b.phase).sin() > 0.7 { (t * 12.0).sin() * 0.35 } else { 0.0 };
-        tf.translation = p;
-        tf.rotation = Quat::from_rotation_y(heading.x.atan2(heading.z)) * Quat::from_rotation_z(-0.25);
-        tf.scale = Vec3::new(0.16, 0.16 * (1.0 + flap), 0.16);
-    }
-}
 
 const MIST_COUNT: usize = 22;
 
@@ -652,15 +589,7 @@ fn drift_mist(
     }
 }
 
-const BUTTERFLY_COUNT: usize = 24;
 const FIREFLY_COUNT: usize = 110;
-
-#[derive(Component)]
-struct Butterfly {
-    centre: Vec3,
-    phase: f32,
-    range: f32,
-}
 
 #[derive(Component)]
 struct Firefly {
@@ -668,37 +597,9 @@ struct Firefly {
     phase: f32,
 }
 
-/// Two wings meeting at the body, in the xz plane; flapping folds them up around z.
-fn wings_mesh() -> Mesh {
-    let (mut pos, mut nor, mut col) = (Vec::new(), Vec::new(), Vec::new());
-    let c = [1.0, 1.0, 1.0, 1.0];
-    let d = [0.7, 0.7, 0.7, 1.0];
-    for s in [-1.0f32, 1.0] {
-        let fore = Vec3::new(s * 1.0, 0.0, 0.55);
-        let mid = Vec3::new(s * 0.9, 0.0, -0.1);
-        let hind = Vec3::new(s * 0.6, 0.0, -0.7);
-        super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.3), fore, mid, d, c, c);
-        super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.3), mid, hind, d, c, c);
-        super::scene::tri(&mut pos, &mut nor, &mut col, Vec3::new(0.0, 0.0, 0.3), hind, Vec3::new(0.0, 0.0, -0.4), d, c, d);
-    }
-    super::scene::build_mesh(pos, nor, col)
-}
-
 fn spawn_critters(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let half = GRID as f32 * CELL * 0.5;
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0xB077);
-    let wings = meshes.add(wings_mesh());
-    let wing_mats: Vec<_> = pal::BUTTERFLY.iter().map(|c| materials.add(StandardMaterial { base_color: *c, double_sided: true, cull_mode: None, perceptual_roughness: 0.6, ..default() })).collect();
-    for k in 0..BUTTERFLY_COUNT {
-        let centre = Vec3::new(rng.random_range(-half * 0.8..half * 0.8), rng.random_range(0.3..1.2), rng.random_range(-half * 0.8..half * 0.8));
-        commands.spawn((
-            Mesh3d(wings.clone()),
-            MeshMaterial3d(wing_mats[k % wing_mats.len()].clone()),
-            Transform::from_translation(centre).with_scale(Vec3::ZERO),
-            bevy::light::NotShadowCaster,
-            Butterfly { centre, phase: rng.random_range(0.0..100.0), range: rng.random_range(0.8..2.5) },
-        ));
-    }
     let dot = meshes.add(Sphere::new(1.0).mesh().ico(0).expect("icosphere"));
     let glow = materials.add(StandardMaterial { base_color: pal::FIREFLY, emissive: LinearRgba::from(pal::FIREFLY) * 8.0, unlit: true, ..default() });
     for _ in 0..FIREFLY_COUNT {
@@ -713,61 +614,8 @@ fn spawn_critters(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut 
     }
 }
 
-const SNAIL_COUNT: usize = 6;
-
-#[derive(Component)]
-struct Snail {
-    angle: f32,
-    phase: f32,
-}
-
-/// Snails: a flat body with a shell on its back, small and slow. Shown only while the snails
-/// event runs; they crawl in from the edge of your plant's patch toward its stem.
-fn spawn_snails(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let ball = meshes.add(Sphere::new(1.0).mesh().ico(1).expect("icosphere"));
-    let body = materials.add(StandardMaterial { base_color: pal::SNAIL_BODY, perceptual_roughness: 0.7, ..default() });
-    let shell = materials.add(StandardMaterial { base_color: pal::SNAIL_SHELL, perceptual_roughness: 0.6, ..default() });
-    for k in 0..SNAIL_COUNT {
-        let angle = k as f32 / SNAIL_COUNT as f32 * std::f32::consts::TAU + 0.4;
-        commands
-            .spawn((Transform::default().with_scale(Vec3::ZERO), Visibility::default(), Snail { angle, phase: k as f32 * 1.7 }))
-            .with_children(|p| {
-                p.spawn((Mesh3d(ball.clone()), MeshMaterial3d(body.clone()), Transform::from_xyz(0.0, 0.006, 0.0).with_scale(Vec3::new(0.012, 0.006, 0.028)), bevy::light::NotShadowCaster));
-                p.spawn((Mesh3d(ball.clone()), MeshMaterial3d(shell.clone()), Transform::from_xyz(0.0, 0.02, -0.006).with_scale(Vec3::splat(0.014)), bevy::light::NotShadowCaster));
-            });
-    }
-}
-
-/// Where along its crawl the snails are: 0 at the start of the event, 1 at the end.
-fn snail_progress(day: u32, hour: f32, start: u32, days: u32) -> f32 {
-    ((day.saturating_sub(start)) as f32 + hour / 24.0) / days.max(1) as f32
-}
-
-fn crawl_snails(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, cut: Res<super::below::GroundCut>, mut q: Query<(&mut Transform, &Snail)>) {
-    let w = &sim.0;
-    let here = w.hazards.current.as_ref().filter(|h| h.kind == crate::sim::events::HazardKind::Grazers);
-    let t = time.elapsed_secs();
-    for (mut tf, s) in &mut q {
-        let Some(h) = here else {
-            if tf.scale != Vec3::ZERO {
-                tf.scale = Vec3::ZERO;
-            }
-            continue;
-        };
-        let f = snail_progress(w.climate.day, clock.hour(), h.start, h.days).clamp(0.0, 1.0);
-        let d = 1.8 + (0.12 - 1.8) * f + (t * 0.5 + s.phase).sin() * 0.04;
-        let o = w.player.origin;
-        let (x, z) = (o.x + s.angle.cos() * d, o.z + s.angle.sin() * d);
-        let toward = Vec3::new(o.x - x, 0.0, o.z - z).normalize_or(Vec3::Z);
-        tf.translation = Vec3::new(x, super::scene::floor_at(w, x, z), z);
-        tf.rotation = Quat::from_rotation_y(toward.x.atan2(toward.z));
-        // In Below, none crawl on the ground that is cut away.
-        tf.scale = if cut.removes(tf.translation) { Vec3::ZERO } else { Vec3::splat(1.8) };
-    }
-}
-
 /// Butterflies on warm, dry days from late spring to early autumn.
-fn butterflies_out(season: Season, progress: f32, hour: f32, rain_mm: f32, temp: f32) -> bool {
+pub(super) fn butterflies_out(season: Season, progress: f32, hour: f32, rain_mm: f32, temp: f32) -> bool {
     let warm_part = match season {
         Season::Spring => progress > 0.4,
         Season::Summer => true,
@@ -776,30 +624,6 @@ fn butterflies_out(season: Season, progress: f32, hour: f32, rain_mm: f32, temp:
         Season::Wet | Season::Dry => true,
     };
     warm_part && (8.5..18.5).contains(&hour) && rain_mm < 1.0 && temp > 12.0
-}
-
-fn fly_butterflies(time: Res<Time<Real>>, clock: Res<Clock>, sim: Res<Sim>, mut q: Query<(&mut Transform, &Butterfly)>) {
-    let c = &sim.0.climate;
-    let out = butterflies_out(c.season(), c.season_progress(), clock.hour(), c.rain, c.temp);
-    let t = time.elapsed_secs();
-    for (mut tf, b) in &mut q {
-        if !out {
-            if tf.scale != Vec3::ZERO {
-                tf.scale = Vec3::ZERO;
-            }
-            continue;
-        }
-        let s = t * 0.35 + b.phase;
-        // A wandering loop with little hops up and down.
-        let p = b.centre + Vec3::new((s * 1.1).sin() * b.range, (s * 3.7).sin().abs() * 0.25, (s * 0.8).cos() * b.range * 0.7);
-        let ahead = b.centre + Vec3::new(((s + 0.05) * 1.1).sin() * b.range, 0.0, ((s + 0.05) * 0.8).cos() * b.range * 0.7);
-        let dir = Vec3::new(ahead.x - p.x, 0.0, ahead.z - p.z).normalize_or(Vec3::Z);
-        let flap = (t * 14.0 + b.phase).sin();
-        tf.translation = p;
-        tf.rotation = Quat::from_rotation_y(dir.x.atan2(dir.z)) * Quat::from_rotation_z(0.0);
-        // Folding the wings: squash the width, lift a little.
-        tf.scale = Vec3::new(0.035 * (0.25 + 0.75 * flap.abs()), 0.035, 0.035);
-    }
 }
 
 /// Fireflies on warm summer nights.

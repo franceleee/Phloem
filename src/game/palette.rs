@@ -142,6 +142,33 @@ pub const UNEXPLORED: Color = Color::srgb(0.30, 0.31, 0.34);
 /// Snails: a pale grey-tan body and a brown shell.
 pub const SNAIL_BODY: Color = Color::srgb(0.70, 0.64, 0.52);
 pub const SNAIL_SHELL: Color = Color::srgb(0.58, 0.40, 0.24);
+/// Snail shell: the dark spiral bands, the pale lip at the mouth, the dark eye tips.
+pub const SNAIL_BAND: Color = Color::srgb(0.30, 0.19, 0.12);
+pub const SNAIL_LIP: Color = Color::srgb(0.86, 0.78, 0.62);
+pub const SNAIL_EYE: Color = Color::srgb(0.16, 0.13, 0.11);
+/// Dried slime trail: a pale silver sheen on the ground.
+pub const SLIME: Color = Color::srgb(0.84, 0.86, 0.88);
+/// Leaf damage: the browned rim of a bite, aphid yellowing, sooty mould, honeydew drops.
+pub const LEAF_BITE_EDGE: Color = Color::srgb(0.55, 0.42, 0.22);
+pub const LEAF_SAPPED: Color = Color::srgb(0.86, 0.80, 0.34);
+pub const SOOTY_MOULD: Color = Color::srgb(0.14, 0.14, 0.12);
+pub const HONEYDEW: Color = Color::srgb(0.86, 0.74, 0.40);
+/// Winged aphids' pale wings.
+pub const APHID_WING: Color = Color::srgb(0.90, 0.94, 0.92);
+/// Mercenary ants (Ant pact): dark red-brown head and body, near-black gaster.
+pub const ANT_BODY: Color = Color::srgb(0.38, 0.14, 0.08);
+pub const ANT_GASTER: Color = Color::srgb(0.10, 0.07, 0.06);
+/// Butterflies: dark body, the dark band round the wing edge, the eyespot ring and its pupil.
+pub const BUTTERFLY_BODY: Color = Color::srgb(0.12, 0.10, 0.10);
+pub const BUTTERFLY_MARGIN: Color = Color::srgb(0.14, 0.11, 0.10);
+pub const BUTTERFLY_EYE_RING: Color = Color::srgb(0.98, 0.86, 0.36);
+pub const BUTTERFLY_EYE: Color = Color::srgb(0.10, 0.12, 0.30);
+/// Birds: two kinds (a dark songbird with a warm breast, a pale-bellied green one), beaks and eyes.
+pub const BIRD_BREAST: Color = Color::srgb(0.84, 0.46, 0.22);
+pub const BIRD_GREEN: Color = Color::srgb(0.30, 0.52, 0.32);
+pub const BIRD_PALE: Color = Color::srgb(0.88, 0.86, 0.74);
+pub const BIRD_BEAK: Color = Color::srgb(0.96, 0.70, 0.22);
+pub const BIRD_EYE: Color = Color::srgb(0.06, 0.06, 0.07);
 pub const RAIN: Color = Color::srgb(0.72, 0.80, 0.90);
 pub const SNOW: Color = Color::srgb(0.96, 0.97, 1.0);
 /// Snow lying on the ground (a little blue in the shade of the scene).

@@ -54,6 +54,14 @@ pub struct Leaf {
     /// Direction the petiole points (horizontal-ish).
     #[serde(with = "crate::sim::v3")]
     pub out: Vec3,
+    /// Share of the full leaf that snails and slugs have eaten (0..0.92). Eaten parts never grow
+    /// back; the leaf is drawn with bites out of its edge.
+    #[serde(default)]
+    pub bitten: f32,
+    /// Aphid damage 0..1 from colonies feeding on its shoot: the leaf yellows, curls and, when
+    /// bad, shows honeydew and sooty mould. Drawn only; the sugar loss is in the pests' drain.
+    #[serde(default)]
+    pub sapped: f32,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -484,6 +492,8 @@ impl Plant {
             water: 1.0,
             pos,
             out,
+            bitten: 0.0,
+            sapped: 0.0,
         });
     }
 
@@ -1070,8 +1080,10 @@ impl Plant {
                 }
             }
             if let Some(l) = &mut ph.leaf {
-                if l.area < l.max_area && l.health > 0.5 {
-                    let add = (l.max_area * 0.14 * tf * self.water_status).min(l.max_area - l.area);
+                // Bitten-off parts do not grow back.
+                let full = l.max_area * (1.0 - l.bitten);
+                if l.area < full && l.health > 0.5 {
+                    let add = (l.max_area * 0.14 * tf * self.water_status).min(full - l.area);
                     // Tough, long-lived leaves cost more carbon (higher LMA).
                     let life_cost = 0.85 + 0.3 * ((t.leaf_life - 90.0) / 310.0).clamp(0.0, 1.0);
                     let cost = add * LEAF_COST_PER_M2 * life_cost;
@@ -1423,6 +1435,11 @@ impl Plant {
             let ant_clear = if ants { 0.06 } else { 0.0 };
             let growth = if temp > 12.0 { 0.04 * (1.0 - DEFENCE_BREEDING_CUT * defence) * ant_cut } else { -0.05 };
             ph.pests = (ph.pests + growth - 0.025 - ant_clear).clamp(0.0, 1.0);
+            // The leaf on a sucked shoot shows it: yellowing and curling build up while the colony
+            // feeds and stay after it has gone.
+            if let Some(l) = &mut ph.leaf {
+                l.sapped = (l.sapped + 0.03 * ph.pests * ant_cut).min(1.0);
+            }
             if ph.pests > 0.4 && rng.random::<f32>() < 0.15 {
                 if let Some(p) = ph.parent {
                     spread.push(p);
@@ -1487,6 +1504,7 @@ impl Plant {
             }
             let take = (l.max_area * bite).min(l.area).min(budget - eaten);
             l.area -= take;
+            l.bitten = (l.bitten + take / l.max_area.max(1e-6)).min(0.92);
             eaten += take;
             if l.area < l.max_area * 0.08 {
                 eaten += l.area;
@@ -1918,6 +1936,37 @@ mod tests {
         }
         assert_eq!(q.leaf_count(), 1);
         assert_eq!(q.graze(2.5, 9.0), 0.0);
+    }
+
+    #[test]
+    fn bites_and_aphid_damage_stay_on_the_leaves() {
+        let (p, _, _, mut rng) = grown(45);
+        // Snails: the bitten share is remembered and the eaten part does not grow back.
+        let mut q = p.clone();
+        for _ in 0..6 {
+            q.graze(2.0, 9.0);
+        }
+        let bitten: Vec<f32> = q.phytomers.iter().filter_map(|ph| ph.leaf.as_ref()).map(|l| l.bitten).collect();
+        assert!(bitten.iter().any(|b| *b > 0.05), "some leaf shows bites: {bitten:?}");
+        assert!(bitten.iter().all(|b| *b <= 0.92));
+        for ph in q.phytomers.iter().filter(|ph| !ph.dead) {
+            if let Some(l) = &ph.leaf {
+                assert!(l.area <= l.max_area * (1.0 - l.bitten) + 1e-5, "eaten part regrew: {} of {} bitten {}", l.area, l.max_area, l.bitten);
+            }
+        }
+        // Aphids: the leaf on a sucked shoot yellows over the days the colony feeds.
+        let mut a = p.clone();
+        let tips: Vec<usize> = a.living().filter(|(_, ph)| ph.leaf.is_some()).map(|(i, _)| i).take(3).collect();
+        assert!(!tips.is_empty());
+        for i in tips {
+            a.phytomers[i].pests = 0.6;
+        }
+        for _ in 0..10 {
+            a.pests_step(22.0, &mut rng);
+        }
+        let sapped = a.phytomers.iter().filter(|ph| ph.pests > 0.0).filter_map(|ph| ph.leaf.as_ref()).map(|l| l.sapped).fold(0.0f32, f32::max);
+        assert!(sapped > 0.1, "sucked leaves show it: {sapped}");
+        assert!(p.phytomers.iter().filter_map(|ph| ph.leaf.as_ref()).all(|l| l.bitten == 0.0 && l.sapped == 0.0), "an untouched plant shows no damage");
     }
 
     #[test]

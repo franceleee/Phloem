@@ -269,6 +269,39 @@ fn smoke_drive(
     if st.frames == 128 && !rainforest {
         sim.0.hazards.current = None;
     }
+    // The Ant pact on while the aphids are on the plant, so the close summer shot shows the ants
+    // tending them.
+    if st.frames == 144 {
+        sim.0.player.ant_pact = true;
+    }
+    if st.frames == 156 {
+        sim.0.player.ant_pact = false;
+    }
+    // One of each animal posed round the plant, for their close shot.
+    if st.frames == 160 {
+        commands.insert_resource(super::critters::CritterShowcase);
+        // Some sunlit leaves bitten by snails and some sucked by aphids, so the damage shows too.
+        let p = &mut sim.0.player;
+        let mut lit: Vec<usize> = p.living().filter(|(_, ph)| ph.leaf.is_some()).map(|(i, _)| i).collect();
+        lit.sort_by(|a, b| {
+            let la = p.phytomers[*a].leaf.as_ref().map(|l| l.light).unwrap_or(0.0);
+            let lb = p.phytomers[*b].leaf.as_ref().map(|l| l.light).unwrap_or(0.0);
+            lb.partial_cmp(&la).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for (k, i) in lit.into_iter().take(24).enumerate() {
+            if let Some(l) = &mut p.phytomers[i].leaf {
+                if k % 2 == 0 {
+                    l.bitten = 0.2 + 0.1 * (k % 5) as f32;
+                } else {
+                    l.sapped = 0.5 + 0.1 * (k % 5) as f32;
+                }
+            }
+        }
+        sim.0.version += 1;
+    }
+    if st.frames == 168 {
+        commands.remove_resource::<super::critters::CritterShowcase>();
+    }
     // The toxin ring, for its close shot.
     if st.frames == 204 {
         sim.0.player.toxin = 0.7;
@@ -349,7 +382,7 @@ fn smoke_drive(
     clock.speed = 5;
     // Screenshots from the off-screen window at a few moments and zoom levels.
     if let Some(dir) = &shots.0 {
-        let woodland: [(u32, f32, MapMode, &str, f32); 22] = [
+        let woodland: [(u32, f32, MapMode, &str, f32); 26] = [
             (291, 1.8, MapMode::Normal, "18_storm_branches", 0.54),
             (147, 1.2, MapMode::Normal, "16_inner_view", 0.54),
             (326, 8.0, MapMode::Normal, "17_fungus_trading", 0.54),
@@ -357,6 +390,10 @@ fn smoke_drive(
             (184, 7.0, MapMode::Normal, "3c_fruit_b", 0.54),
             (115, 0.6, MapMode::Normal, "1_seedling_close", 0.54),
             (124, 1.6, MapMode::Normal, "1b_snails_close", 0.54),
+            (127, 0.7, MapMode::Normal, "1c_snails_on_leaves", 0.54),
+            (153, 0.8, MapMode::Normal, "2c_ants_and_aphids", 0.54),
+            (418, 1.6, MapMode::Normal, "15b_butterflies", 0.5),
+            (166, 1.0, MapMode::Normal, "19_critter_showcase", 0.54),
             (135, 22.0, MapMode::Moisture, "5b_water_map_early", 0.54),
             (362, 22.0, MapMode::Moisture, "5c_water_map_later", 0.54),
             (150, 1.5, MapMode::Normal, "2_plant_summer", 0.54),
@@ -375,7 +412,7 @@ fn smoke_drive(
         ];
         // A rainforest game: the first wet season, the dry season (day of year 200 until the
         // rains; early rains can come from day 240, about frame 170), and the next wet season.
-        let rain: [(u32, f32, MapMode, &str, f32); 20] = [
+        let rain: [(u32, f32, MapMode, &str, f32); 21] = [
             (332, 22.0, MapMode::Normal, "rf18_blooms_on", 0.54),
             (291, 1.8, MapMode::Normal, "rf17_storm_branches", 0.54),
             (322, 9.0, MapMode::Normal, "rf16_light_gap", 0.5),
@@ -393,6 +430,7 @@ fn smoke_drive(
             (340, 22.0, MapMode::Light, "rf7_light_map", 0.54),
             (286, 6.0, MapMode::Normal, "rf8_storm", 0.54),
             (205, 3.0, MapMode::Normal, "rf9_props_close", 0.54),
+            (166, 1.0, MapMode::Normal, "rf19_critter_showcase", 0.54),
             (218, 2.0, MapMode::Normal, "rf9b_toxin_ring", 0.54),
             (236, 2.8, MapMode::Normal, "rf9c_new_plants", 0.54),
             (416, 0.8, MapMode::Normal, "rf11_flowers_close", 0.54),
@@ -406,6 +444,9 @@ fn smoke_drive(
                 if let Ok(mut r) = rig.single_mut() {
                     r.view_height = zoom;
                     r.homing = false;
+                    // The critter close-ups look down more steeply, over the leaves in front.
+                    let steep = name.contains("critter") || name == "1c_snails_on_leaves" || name == "2c_ants_and_aphids";
+                    r.pitch = if steep { 55f32.to_radians() } else { super::camera::HOME_PITCH.to_radians() };
                 }
                 *mode = m;
                 clock.paused = true;

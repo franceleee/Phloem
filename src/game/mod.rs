@@ -6,6 +6,7 @@ mod below;
 mod camera;
 mod choose;
 mod copy;
+mod critters;
 pub mod custom_tex;
 mod gaea;
 mod fallen;
@@ -220,6 +221,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
             settings::SettingsPlugin,
             gaea::GaeaPlugin,
         ))
+        .add_plugins(critters::CrittersPlugin)
         .add_plugins(signals::SignalsPlugin)
         .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin, fallen::FallenPlugin, bloom_split::BloomSplitPlugin))
         .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, sound::SoundPlugin, neighbours::NeighboursPlugin, studio::StudioPlugin))
