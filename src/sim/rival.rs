@@ -210,10 +210,16 @@ impl Rival {
         self.root_zone = RootZone::build(soil, self.x, self.z, radius, depth);
         let g = self.stomata_setting();
         let eff = self.effective_area();
-        let w = transpiration(eff, effective_stomata(g, self.water_status, self.traits.water_caution), vpd, self.light);
-        self.water_demand = (w * dt).min(self.root_c * 0.6 * dt);
+        let mut w = transpiration(eff, effective_stomata(g, self.water_status, self.traits.water_caution), vpd, self.light);
+        w *= self.body.tissue.transpiration_mult();
+        if self.body.nutrients.carnivorous {
+            w *= 1.08;
+        }
+        let solo_w = self.body.nutrients.soil_water_uptake_factor();
+        let solo_n = self.body.nutrients.soil_n_uptake_factor();
+        self.water_demand = (w * dt).min((self.root_c * 0.6 * solo_w * dt).max(0.002));
         let n_target = 0.02 + self.leaf_area * LEAF_N_PER_M2 * 0.4;
-        let n_cap = self.root_c * 0.02 * temp_factor(temp).max(0.15) * dt;
+        let n_cap = self.root_c * 0.02 * temp_factor(temp).max(0.15) * solo_n * dt;
         self.n_demand = (n_target - self.n_pool).max(0.0).min(n_cap);
     }
 
@@ -238,16 +244,33 @@ impl Rival {
         self.litter = 0.0;
         self.age += dt;
         self.n_pool += n_got;
+        // Alternative-nutrition rivals receive lightweight equivalent passive ambient/trap/host N & water.
+        if self.body.nutrients.epiphyte {
+            self.n_pool += (0.002 + self.leaf_area * 0.006) * dt;
+            if rest == Rest::None {
+                self.water_status = (self.water_status + 0.12 * dt.min(2.0)).min(1.0);
+            }
+        }
+        if self.body.nutrients.carnivorous && temp > 14.0 && rest == Rest::None {
+            self.n_pool += (0.003 + self.leaf_area * 0.008) * dt;
+        }
+        if self.body.nutrients.parasitic && rest == Rest::None {
+            self.n_pool += 0.0025 * dt;
+            self.reserve += 0.02 * dt;
+        }
         let ws = if self.water_demand <= 1e-6 { 1.0 } else { (water_got / self.water_demand).clamp(0.0, 1.0) };
-        self.water_status = self.water_status * 0.4 + ws * 0.6;
+        let ws_keep = if self.body.tissue == super::structure::VectorKind::Succulent && ws < self.water_status { 0.72 } else { 0.4 };
+        self.water_status = self.water_status * ws_keep + ws * (1.0 - ws_keep);
         let tf = temp_factor(temp);
         let g = effective_stomata(self.stomata_setting(), self.water_status, self.traits.water_caution);
         let n_rel = (self.n_pool / (0.01 + self.leaf_area * LEAF_N_PER_M2 * 0.2)).clamp(0.2, 1.0);
-        let gross = photosynthesis(self.effective_area(), self.light, par, self.traits.leaf_capacity, n_rel * self.health.max(0.3), g, temp) * dt;
+        let half_sat = self.body.light_half_sat();
+        let gross = photosynthesis_k(self.effective_area(), self.light, par, self.traits.leaf_capacity, n_rel * self.health.max(0.3), g, temp, half_sat) * dt;
         // Only living sapwood breathes: wood upkeep scales with stem mass^0.75. Resting plants
         // breathe slower: cold slows them, and in the dry season they aestivate.
         let dormancy = if temp < 4.0 { 0.5 } else if rest == Rest::Dry { AESTIVATION_SLOWDOWN } else { 1.0 };
-        let resp = (respiration(self.leaf_area * LEAF_COST_PER_M2, temp, 0.018)
+        let leaf_resp_rate = if self.body.growth_form == super::structure::GrowthForm::Rosette || self.body.is_low() { 0.014 } else { 0.018 };
+        let resp = (respiration(self.leaf_area * LEAF_COST_PER_M2, temp, leaf_resp_rate)
             + respiration(self.stem_c.powf(0.75), temp, 0.003)
             + respiration(self.root_c, temp, 0.012))
             * dt

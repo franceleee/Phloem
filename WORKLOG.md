@@ -1,6 +1,32 @@
 # Phloem: Work log
 
-Newest first. Each entry: date, who, branch, what changed, what was checked.
+Newer entries first. Each entry: date, who, branch, what changed, what was checked.
+
+## 2026-12-14 [Antigravity], branch 0.0.60 (version 0.0.60): Full Meristem-First codebase sweep (simulation, lineage, UI, renderers, Guide, docs)
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\agy-0.0.60` (branched from `origin/main` `88404d2`). Plant Studio intentionally skipped per Franz (separate rework planned; 1-line `Flower { took_tip }` compile fix only).
+- **Species identity off the 6-starter lock-in (`src/sim/species.rs`, `src/sim/plant.rs`, `src/game/choose.rs`, `src/game/ui.rs`, `src/game/saves.rs`, `src/game/critters.rs`, `src/game/plant_render.rs`, `src/game/mod.rs`)**:
+  - Cached `species::catalog()` (`OnceLock`) + `catalog_by_binomial()` + `common_by_binomial()` + `ways_summary()`.
+  - Added `Plant::species_common` (`#[serde(default)]`), `apply_starter()`, `apply_catalog()`, `display_common()`, `display_species_label()`, `ways_summary()`, `can_toggle_bud()`, and updated `Plant::range()` to resolve gene ranges from the catalog/custom species rather than falling back to the 6 starters.
+  - Seed screen (`choose.rs`): added per-card `CardIdentity` so kept cards, catalog picks, and custom plants display their real binomial/common/`PlantBody`/`PlantWays`, preview using `grow_preview_body()` instead of always-branching `grow_preview()`, and plant their exact selected `PlantBody` and `PlantWays`.
+  - Replaced all remaining `p.kind()` reads in HUD (`ui.rs`), save headers (`saves.rs`), headless summary (`game/mod.rs`), butterfly/bird triggers (`critters.rs`), and `wanted_kit()` (`plant_render.rs` no longer falls back to a starter's art card for custom binomials).
+- **Reproduction, lineage, and decoupling `src/sim/` from `FLORA` (`src/sim/bloom.rs`, `src/sim/offspring.rs`, `src/sim/world.rs`)**:
+  - `bloom.rs`: reads `p.ways.*` and `p.display_common()` instead of `p.kind()`; growth-form-aware maturity (`flowering_min_nodes()` and `flowering_age()`) so shrubs, palms, vines, and rosettes actually flower/spore; lateral crown/basal flowering (`Flower::took_tip`, `#[serde(default = "default_true")]`) so `SingleCrown` palms never lose their sole apex; pollination-accurate log and hover messages.
+  - `offspring.rs` & `world.rs`: removed all `FLORA`/`FloraForm` imports from `src/sim/`; rainforest rival species are now assigned directly from `species::catalog()` with real `PlantBody`/`PlantWays`/`common`; `SoilSeed`, `Lineage`, and `LineageBook` preserve full binomial, common name, `PlantBody`, `PlantWays`, and custom visual overrides across seeds, spores, runners (`p.ways.runners`), cuttings, and `play_as_offspring()`; fixed day-30 cleanup (`rivals.retain(|r| r.alive || r.snag_days > 0.0)`) so standing dead snags persist 180 days for `SingleTip` climbers.
+- **Meristem physics, understory balance, Autopilot, interaction & milestones (`src/sim/structure.rs`, `src/sim/physiology.rs`, `src/sim/plant.rs`, `src/sim/rival.rs`, `src/sim/autopilot.rs`, `src/game/interact.rs`, `src/game/milestones.rs`)**:
+  - Wired `VectorKind` physics: tissue-scaled stem mass (`wood_k_mult`), `GreenStem` stem photosynthesis, `Succulent` lower transpiration & drought water buffer & slower vertical elongation, `Fibrous` wind flexibility & trunk sugar storage, and anchored `SingleTip` vine load reduction.
+  - Added `photosynthesis_k(..., half_sat)` for forest-floor shade adaptation (`Rosette`, `SingleTip`, low `SingleCrown`), lower dark leaf respiration and re-leafing light floor for rosettes, gentler low-stature snail grazing budget, and rival `NutrientFlags` soil-uptake reduction + ambient N recovery.
+  - Blocked `toggle_bud` on `SingleCrown` (with toast in `interact.rs` and node hover text in `ui.rs`); updated `autopilot.rs` to skip side-bud waking on `SingleCrown`/`SingleTip`, check `can_prune_stem()`, and fall back to `prune_leaf()` on unbranched forms; added 25 cm height mark for low plants and vine-latch/rosette milestones in `milestones.rs`.
+- **Renderers & species database (`src/game/species_db.rs`, `src/game/flora_render.rs`, `src/game/neighbours.rs`, `src/game/paper.rs`)**:
+  - Removed legacy `GrowthHabit` enum from `species_db.rs`, replacing it with `PlantBody` across all 59 entries; removed `FloraForm`/`GrowthHabit` branching in `flora_render.rs` and `neighbours.rs`; rendered standing dead snags (`!r.alive && r.snag_days > 0.0`) as bare trunks in `flora_render.rs`; matched `paper.rs` cards by binomial first.
+- **Guide, version & stale docs (`Cargo.toml`, `src/game/guide_text.rs`, `AGENTS.md`, `src/sim/agents.md`, `src/game/agents.md`, `SPECIES_WORKFLOW.md`, `ROADMAP.md`)**:
+  - Bumped to `0.0.60`; added `growth_forms` Guide entry, updated `choose_seed`, `species`, `flowering`, `buds`, `species_card`, `log`, `parasite`, and `whats_new` (`0.0.60:`).
+  - Removed duplicate old 3-layer (`BaseStructure`/`Subtype`/`Anchor`) and `GrowthHabit` sections across `AGENTS.md`, `src/sim/agents.md`, `src/game/agents.md`, `SPECIES_WORKFLOW.md`, and `ROADMAP.md` (`CLAUDE.md` left untouched).
+### Checked
+- `cargo build`: 0 warnings, 0 errors.
+- `cargo test --lib`: 210 passed, 0 failed, 1 ignored (including 4 new regression tests in `sim::structure::tests`: non-starter catalog lineage/runners/forking, palm/rosette flowering without locking palm apex, `VectorKind` physics & dead snag day-30 retention, and `SingleCrown` bud/autopilot safety).
+- `--smoke-test --shots --saves` (Pass 1) + `--smoke-test --saves` (Pass 2, Continue): both `EXIT=0`, 34 screenshots each.
+- Visual check (Rule 5): inspected `0a_choose_seed.png`, `0b_start_paused_home.png`, `9a_rainforest_close.png`, `14_neighbours.png`, and `6_guide.png`; caught and fixed two UI polish faults (left-panel `Traps`/`Parasite` touching the Event Log box when species wrapped, and missing-glyph tofu boxes for `·` in Bevy's default font), then rebuilt, re-tested, and re-verified `0a_choose_seed.png` and `0b_start_paused_home.png`.
+- Not checked: live mouse clicking of species cards and bud/leaf pruning in a desktop window; Plant Studio (intentionally skipped for Franz's upcoming rework).
 
 ## 2026-12-14 [Antigravity], branch 0.0.59 (version 0.0.59): Meristem-First plant architecture rework
 Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\agy-0.0.59` (branched from `origin/0.0.58`).

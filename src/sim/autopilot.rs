@@ -5,6 +5,7 @@
 use super::biome::Rest;
 use super::events::HazardKind;
 use super::plant::{Bud, RestPlan};
+use super::structure::GrowthForm;
 use super::world::World;
 
 /// What the autopilot last chose, so it only logs a change, not every day.
@@ -102,13 +103,14 @@ impl World {
             }
         }
 
-        // Roots or shoots.
+        // Roots or shoots (shade-adapted rosettes only favour shoots in very deep shade).
         let rm = self.autopilot_state.roots_mode;
+        let shade_trigger = if self.player.body.growth_form == GrowthForm::Rosette { 0.12 } else { 0.35 };
         let (mode, target, why) = if dry.is_some() || dry_rest || water < 0.6 {
             (ROOTS_WATER, 0.6, "favouring roots to reach more water")
         } else if n_level < 0.35 {
             (ROOTS_N, 0.58, "favouring roots, nitrogen is low")
-        } else if light < 0.35 && water > 0.7 && self.climate.rest() == Rest::None {
+        } else if light < shade_trigger && water > 0.7 && self.climate.rest() == Rest::None {
             (ROOTS_LIGHT, 0.42, "favouring shoots a little, the leaves are shaded")
         } else {
             (0, 0.5, "roots and shoots in balance")
@@ -242,7 +244,9 @@ impl World {
         let growing = self.climate.rest() == Rest::None && self.climate.temp > 8.0;
 
         // Buds, every third day in the growing season, not in the weeks before a dry season.
-        if growing && day % 3 == 0 && !frost_ahead && !dry_soon && water > 0.6 && self.player.root_sugar > self.player.rest_need() * 0.8 {
+        // SingleCrown never wakes side buds; SingleTip climbers keep one dominant extending tip.
+        let bud_form_ok = !matches!(self.player.body.growth_form, GrowthForm::SingleCrown | GrowthForm::SingleTip);
+        if bud_form_ok && growing && day % 3 == 0 && !frost_ahead && !dry_soon && water > 0.6 && self.player.root_sugar > self.player.rest_need() * 0.8 {
             let mut lit: Vec<(usize, f32)> = self
                 .player
                 .living()
@@ -280,14 +284,20 @@ impl World {
         }
 
         // Pruning, every two weeks while it is warm: aphid-infested shoots first, then a branch
-        // that has clearly cost more sugar than it earned for weeks. Every cut wakes the buds
-        // below it, so pruning too often only feeds regrowth.
+        // that has clearly cost more sugar than it earned for weeks. On unbranched/rosette forms
+        // where whole branches cannot be pruned, prune single infested or money-losing leaves.
         if self.climate.temp > 5.0 && day % 14 == 0 {
             if let Some(i) = self.prune_target() {
                 let infested = self.player.phytomers[i].pests > 0.3;
                 if self.player.prune(i) {
                     self.version += 1;
                     let what = if infested { "an aphid-infested shoot" } else { "a branch that cost more sugar than it earned" };
+                    self.log(format!("Autopilot: pruned {what}."));
+                }
+            } else if let Some((i, infested)) = self.prune_leaf_target() {
+                if self.player.prune_leaf(i) {
+                    self.version += 1;
+                    let what = if infested { "an aphid-infested leaf" } else { "a shaded leaf that cost more sugar than it earned" };
                     self.log(format!("Autopilot: pruned {what}."));
                 }
             }
@@ -332,7 +342,7 @@ impl World {
     fn prune_target(&self) -> Option<usize> {
         let p = &self.player;
         // Infested side shoots.
-        if let Some((i, _)) = p.living().find(|(i, ph)| *i != 0 && ph.order > 0 && ph.pests > 0.3) {
+        if let Some((i, _)) = p.living().find(|(i, ph)| *i != 0 && ph.order > 0 && ph.pests > 0.3 && p.can_prune_stem(*i)) {
             return Some(i);
         }
         // Leaf balance and leaf count of each subtree (children always come after their parent).
@@ -355,10 +365,38 @@ impl World {
         }
         p.living()
             .filter(|(i, ph)| {
-                *i != 0 && ph.age > 30.0 && leaves[*i] >= 2 && balance[*i] < -0.004 * leaves[*i] as f32 && ph.parent.is_some_and(|par| p.phytomers[par].order != ph.order)
+                *i != 0
+                    && ph.age > 30.0
+                    && leaves[*i] >= 2
+                    && balance[*i] < -0.004 * leaves[*i] as f32
+                    && ph.parent.is_some_and(|par| p.phytomers[par].order != ph.order)
+                    && p.can_prune_stem(*i)
             })
             .min_by(|a, b| balance[a.0].partial_cmp(&balance[b.0]).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(i, _)| i)
+    }
+
+    /// Single-leaf pruning fallback for unbranched forms (`SingleCrown`, `SingleTip`, `Rosette`):
+    /// remove an infested or deeply losing-sugar leaf without ever stripping the plant bare.
+    fn prune_leaf_target(&self) -> Option<(usize, bool)> {
+        let p = &self.player;
+        if p.leaf_count() <= 3 {
+            return None;
+        }
+        if let Some((i, _)) = p.living().find(|(_, ph)| ph.pests > 0.35 && ph.leaf.is_some()) {
+            return Some((i, true));
+        }
+        p.living()
+            .filter_map(|(i, ph)| {
+                let l = ph.leaf.as_ref()?;
+                if l.age > 30.0 && l.balance < -0.005 {
+                    Some((i, l.balance))
+                } else {
+                    None
+                }
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| (i, false))
     }
 }
 

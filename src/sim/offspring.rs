@@ -7,10 +7,12 @@
 //! never change. Runners carry their parent's DNA unchanged.
 
 use super::biome::Rest;
+use super::custom::{Morphology, SurfaceStyle};
 use super::dna::Dna;
 use super::genes::Gene;
 use super::rival::Rival;
-use super::species::{Aim, SpeciesRow, SPECIES};
+use super::species::{catalog_by_binomial, common_by_binomial, Aim, SeedTravel, SpeciesRow, SPECIES};
+use super::structure::{PlantBody, PlantWays};
 use super::world::{Species, World, MAX_RIVALS};
 use bevy::math::Vec3;
 use rand::Rng;
@@ -42,7 +44,7 @@ pub struct SoilSeed {
     pub x: f32,
     pub z: f32,
     pub dna: Dna,
-    /// Its species (index into `species::SPECIES`).
+    /// Legacy starter species index (`species::SPECIES`); kept for old saves.
     pub species: u16,
     /// Generation of the plant it would become (your plant is 0, its seedlings 1).
     pub generation: u16,
@@ -54,6 +56,25 @@ pub struct SoilSeed {
     pub buried: bool,
     /// A spore rather than a seed (it sprouts far less surely).
     pub spore: bool,
+    /// Species binomial (supports all 43+ catalog species and custom Plant Studio plants).
+    #[serde(default)]
+    pub binomial: Option<String>,
+    /// Common name carried across generations.
+    #[serde(default)]
+    pub common: Option<String>,
+    /// Physical `PlantBody` preserved from the parent.
+    #[serde(default)]
+    pub body: Option<PlantBody>,
+    /// Reproductive & dispersal `PlantWays` preserved from the parent.
+    #[serde(default)]
+    pub ways: Option<PlantWays>,
+    /// Optional Plant Studio design id & visual overrides carried to offspring.
+    #[serde(default)]
+    pub custom_id: Option<String>,
+    #[serde(default)]
+    pub custom_morphology: Option<Morphology>,
+    #[serde(default)]
+    pub custom_surface: Option<SurfaceStyle>,
 }
 
 /// A plant's place in your lineage.
@@ -66,8 +87,21 @@ pub struct Lineage {
     pub born: u32,
     /// Rooted from a runner (the same DNA as its parent).
     pub runner: bool,
-    /// Its species (index into `species::SPECIES`).
+    /// Legacy starter species index (`species::SPECIES`).
     pub species: u16,
+    /// Species binomial (supports all catalog and custom species).
+    #[serde(default)]
+    pub binomial: Option<String>,
+    /// Common name carried across forks.
+    #[serde(default)]
+    pub common: Option<String>,
+    /// Optional Plant Studio identity & visual overrides preserved across forks.
+    #[serde(default)]
+    pub custom_id: Option<String>,
+    #[serde(default)]
+    pub custom_morphology: Option<Morphology>,
+    #[serde(default)]
+    pub custom_surface: Option<SurfaceStyle>,
 }
 
 /// Your lineage so far, for the ledger.
@@ -82,9 +116,11 @@ pub struct LineageBook {
     pub runners: u32,
     /// Plants of your line that have died.
     pub died: u32,
-    /// The neighbour species (index into `World::species`) your line is drawn as, per species
-    /// row: (species row, world species).
+    /// Legacy mapping: (starter species row, world species index).
     pub drawn_as: Vec<(u16, u32)>,
+    /// Binomial mapping: (species binomial, world species index) for all catalog & custom species.
+    #[serde(default)]
+    pub drawn_by_name: Vec<(String, u32)>,
     /// Day your plant last put out a runner.
     pub last_runner: u32,
     /// The log has told the first sprout and the first runner.
@@ -92,6 +128,87 @@ pub struct LineageBook {
     pub told_runner: bool,
     /// Generation of the plant you are currently playing (0 for the original seed).
     pub current_gen: u16,
+}
+
+/// Identity & structural profile carried from parent -> seed/runner -> offspring -> forked player.
+#[derive(Clone, Debug)]
+pub struct ParentProfile {
+    pub starter_idx: usize,
+    pub binomial: String,
+    pub common: String,
+    pub body: PlantBody,
+    pub ways: PlantWays,
+    pub custom_id: Option<String>,
+    pub custom_morphology: Option<Morphology>,
+    pub custom_surface: Option<SurfaceStyle>,
+}
+
+impl ParentProfile {
+    pub fn from_starter(k: usize) -> Self {
+        let s = &SPECIES[k.min(SPECIES.len() - 1)];
+        Self {
+            starter_idx: k.min(SPECIES.len() - 1),
+            binomial: s.binomial.to_string(),
+            common: s.common.to_string(),
+            body: s.body,
+            ways: s.ways_struct(),
+            custom_id: None,
+            custom_morphology: None,
+            custom_surface: None,
+        }
+    }
+
+    pub fn from_player(p: &super::plant::Plant) -> Self {
+        Self {
+            starter_idx: p.kind_index(),
+            binomial: p.display_binomial().to_string(),
+            common: p.display_common().to_string(),
+            body: p.body,
+            ways: p.ways,
+            custom_id: p.custom_id.clone(),
+            custom_morphology: p.custom_morphology.clone(),
+            custom_surface: p.custom_surface.clone(),
+        }
+    }
+
+    pub fn from_rival(r: &Rival, l: &Lineage, world_species: &[Species]) -> Self {
+        let fallback_idx = (l.species as usize).min(SPECIES.len() - 1);
+        let binomial = l
+            .binomial
+            .clone()
+            .or_else(|| world_species.get(r.species as usize).map(|s| s.name.clone()))
+            .unwrap_or_else(|| SPECIES[fallback_idx].binomial.to_string());
+        let common = l
+            .common
+            .clone()
+            .or_else(|| common_by_binomial(&binomial).map(|s| s.to_string()))
+            .unwrap_or_else(|| SPECIES[fallback_idx].common.to_string());
+        Self {
+            starter_idx: fallback_idx,
+            binomial,
+            common,
+            body: r.body,
+            ways: r.ways,
+            custom_id: l.custom_id.clone(),
+            custom_morphology: l.custom_morphology.clone(),
+            custom_surface: l.custom_surface.clone(),
+        }
+    }
+
+    fn gene_range(&self, g: Gene) -> (f32, f32, f32, bool) {
+        if let Some(cat) = catalog_by_binomial(&self.binomial) {
+            let listed = cat.values.iter().any(|v| v.0 == g);
+            let (t, lo, hi) = cat.value(g);
+            return (t, lo, hi, listed);
+        }
+        if self.custom_id.is_some() {
+            return (0.5, 0.0, 1.0, false);
+        }
+        let s = &SPECIES[self.starter_idx];
+        let listed = s.values.iter().any(|v| v.0 == g);
+        let (t, lo, hi) = s.value(g);
+        (t, lo, hi, listed)
+    }
 }
 
 /// What became of one day's seeds, for the log.
@@ -105,11 +222,19 @@ pub struct Shed {
 /// A seed's DNA: each value from the mother or the father, then a small mutation, inside the
 /// species' range (widened to hold the parents' own values).
 pub fn child_dna(mother: &Dna, father: &Dna, kind: &SpeciesRow, rng: &mut impl Rng) -> Dna {
+    child_dna_with_ranges(mother, father, |g| {
+        let (_, lo, hi) = kind.value(g);
+        (lo, hi)
+    }, rng)
+}
+
+/// Range-generic child DNA mixing used for all catalog, starter, and custom species.
+pub fn child_dna_with_ranges(mother: &Dna, father: &Dna, range: impl Fn(Gene) -> (f32, f32), rng: &mut impl Rng) -> Dna {
     let mut d = mother.clone();
     for g in Gene::ALL {
         let (m, f) = (mother.value(g), father.value(g));
         let pick = if rng.random::<bool>() { m } else { f };
-        let (_, lo, hi) = kind.value(g);
+        let (lo, hi) = range(g);
         let (lo, hi) = (lo.min(m).min(f), hi.max(m).max(f));
         let v = (pick + rng.random_range(-MUTATION..=MUTATION)).clamp(lo, hi);
         d = d.with(g, v);
@@ -129,6 +254,20 @@ pub fn wild_dna(kind: &SpeciesRow, rng: &mut impl Rng) -> Dna {
     d
 }
 
+fn wild_dna_for(profile: &ParentProfile, rng: &mut impl Rng) -> Dna {
+    let mut d = Dna::from_str("");
+    for g in Gene::ALL {
+        let (t, lo, hi, listed) = profile.gene_range(g);
+        let v = if listed {
+            (t + rng.random_range(-WILD_SPREAD..=WILD_SPREAD)).clamp(lo, hi)
+        } else {
+            rng.random::<f32>()
+        };
+        d = d.with(g, v);
+    }
+    d
+}
+
 impl World {
     /// The prevailing wind on this plot (radians, the way it blows toward), from the world seed.
     pub fn wind_dir(&self) -> f32 {
@@ -136,41 +275,61 @@ impl World {
         (h % 6283) as f32 / 1000.0
     }
 
-    /// The neighbour species your line of species `k` is drawn as, made on first need: its real
-    /// card where the plot has cards, else drawn by its form.
+    /// The neighbour species your line of starter species `k` is drawn as (legacy helper).
     pub fn lineage_species(&mut self, k: usize) -> u32 {
-        if let Some(&(_, sp)) = self.lineage.drawn_as.iter().find(|(row, _)| *row as usize == k) {
+        let profile = ParentProfile::from_starter(k);
+        let typical = SPECIES[profile.starter_idx].typical();
+        let sp = self.lineage_species_for(&profile, typical);
+        if !self.lineage.drawn_as.iter().any(|(row, _)| *row as usize == profile.starter_idx) {
+            self.lineage.drawn_as.push((profile.starter_idx as u16, sp));
+        }
+        sp
+    }
+
+    /// The neighbour species for any catalog, starter, or custom lineage species (decoupled from `FLORA`).
+    pub fn lineage_species_for(&mut self, profile: &ParentProfile, dna: Dna) -> u32 {
+        if let Some(&(_, sp)) = self.lineage.drawn_by_name.iter().find(|(b, _)| b == &profile.binomial) {
             return sp;
         }
-        let row = &SPECIES[k];
-        let flora = if self.biome() == super::biome::Biome::Rainforest {
-            super::flora::FLORA.iter().position(|f| f.binomial == row.binomial).filter(|&i| !super::flora::retired(i)).map(|i| i as u16)
-        } else {
-            None
-        };
-        self.species.push(Species { name: row.binomial.to_string(), dna: row.typical(), flora });
+        if let Some(pos) = self.species.iter().position(|s| s.name == profile.binomial) {
+            let sp = pos as u32;
+            self.lineage.drawn_by_name.push((profile.binomial.clone(), sp));
+            return sp;
+        }
+        self.species.push(Species {
+            name: profile.binomial.clone(),
+            common: profile.common.clone(),
+            dna,
+            body: Some(profile.body),
+            ways: Some(profile.ways),
+            flora: None,
+        });
         let sp = (self.species.len() - 1) as u32;
-        self.lineage.drawn_as.push((k as u16, sp));
+        self.lineage.drawn_by_name.push((profile.binomial.clone(), sp));
         sp
     }
 
     /// A father for a seed of a plant of your line at (x, z): the nearest grown plant of your
     /// line of the same species within pollen reach (your own plant counts), else a wild one
     /// from beyond the plot; for a species that takes its own pollen, the mother herself.
-    fn father(&mut self, k: usize, mother: &Dna, mother_id: u32, x: f32, z: f32) -> Dna {
-        let kind = &SPECIES[k];
-        if kind.pollination.row().own_pollen {
+    fn father(&mut self, profile: &ParentProfile, mother: &Dna, mother_id: u32, x: f32, z: f32) -> Dna {
+        if profile.ways.pollination.row().own_pollen {
             return mother.clone();
         }
         let mut best: Option<(f32, Dna)> = None;
         let p = &self.player;
-        if mother_id != 0 && p.alive && p.kind_index() == k && p.can_flower() {
+        if mother_id != 0 && p.alive && p.display_binomial() == profile.binomial && p.can_flower() {
             let d = (p.origin.x - x).hypot(p.origin.z - z);
             best = Some((d, p.dna.clone()));
         }
         for r in self.rivals.iter().filter(|r| r.alive && r.id != mother_id && r.age > 365.0) {
             let Some(l) = &r.lineage else { continue };
-            if l.species as usize != k {
+            let same = l
+                .binomial
+                .as_deref()
+                .map(|b| b == profile.binomial)
+                .unwrap_or_else(|| l.species as usize == profile.starter_idx);
+            if !same {
                 continue;
             }
             let d = (r.x - x).hypot(r.z - z);
@@ -180,14 +339,14 @@ impl World {
         }
         match best {
             Some((d, dna)) if d <= POLLEN_REACH => dna,
-            _ => wild_dna(kind, &mut self.rng),
+            _ => wild_dna_for(profile, &mut self.rng),
         }
     }
 
-    /// Where one seed of species `k` lands, sent from (x, z): None when it leaves the plot.
+    /// Where one seed lands using `travel`, sent from (x, z): None when it leaves the plot.
     /// Returns the spot and whether an animal carried and buried it.
-    fn land(&mut self, k: usize, x: f32, z: f32, crown: f32) -> Option<(f32, f32, bool)> {
-        let way = SPECIES[k].travel.row();
+    fn land(&mut self, travel: SeedTravel, x: f32, z: f32, crown: f32) -> Option<(f32, f32, bool)> {
+        let way = travel.row();
         let h = self.half_extent() - 0.1;
         let carried = self.rng.random::<f32>() < way.carried;
         let (dist, aim) = if carried { (self.rng.random_range(2.0..8.0), Aim::Around) } else { (self.rng.random_range(way.min..=way.max) + crown * 0.5, way.aim) };
@@ -218,15 +377,32 @@ impl World {
         Some((nx, nz, carried))
     }
 
-    /// Put seeds of a plant of your line into the soil: `n` seeds from `from`, mother `mother_id`
-    /// (0: your plant), whose own generation is `generation`.
+    /// Put seeds of starter species `k` into the soil (legacy wrapper kept for tests).
     #[allow(clippy::too_many_arguments)]
     pub fn shed_seeds(&mut self, k: usize, mother: &Dna, mother_id: u32, generation: u16, from: Vec3, crown: f32, n: u32, spores: bool) -> Shed {
+        let profile = ParentProfile::from_starter(k);
+        self.shed_seeds_for(&profile, mother, mother_id, generation, from, crown, n, spores)
+    }
+
+    /// Put seeds of any catalog, starter, or custom species into the soil, preserving its full
+    /// `PlantBody`, `PlantWays`, and species identity.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shed_seeds_for(
+        &mut self,
+        profile: &ParentProfile,
+        mother: &Dna,
+        mother_id: u32,
+        generation: u16,
+        from: Vec3,
+        crown: f32,
+        n: u32,
+        spores: bool,
+    ) -> Shed {
         let mut out = Shed { seeds: n, ..Default::default() };
-        let survive = SPECIES[k].travel.row().survive * if spores { 0.5 } else { 1.0 };
+        let survive = profile.ways.travel.row().survive * if spores { 0.5 } else { 1.0 };
         let day = self.climate.day;
         for _ in 0..n {
-            let landed = self.land(k, from.x, from.z, crown);
+            let landed = self.land(profile.ways.travel, from.x, from.z, crown);
             let Some((x, z, buried)) = landed else {
                 out.lost += 1;
                 continue;
@@ -236,9 +412,29 @@ impl World {
                 out.lost += 1;
                 continue;
             }
-            let father = if spores { mother.clone() } else { self.father(k, mother, mother_id, from.x, from.z) };
-            let dna = child_dna(mother, &father, &SPECIES[k], &mut self.rng);
-            self.seed_bank.push(SoilSeed { x, z, dna, species: k as u16, generation: generation + 1, mother: mother_id, landed: day, buried, spore: spores });
+            let father = if spores { mother.clone() } else { self.father(profile, mother, mother_id, from.x, from.z) };
+            let dna = child_dna_with_ranges(mother, &father, |g| {
+                let (_, lo, hi, _) = profile.gene_range(g);
+                (lo, hi)
+            }, &mut self.rng);
+            self.seed_bank.push(SoilSeed {
+                x,
+                z,
+                dna,
+                species: profile.starter_idx as u16,
+                generation: generation + 1,
+                mother: mother_id,
+                landed: day,
+                buried,
+                spore: spores,
+                binomial: Some(profile.binomial.clone()),
+                common: Some(profile.common.clone()),
+                body: Some(profile.body),
+                ways: Some(profile.ways),
+                custom_id: profile.custom_id.clone(),
+                custom_morphology: profile.custom_morphology.clone(),
+                custom_surface: profile.custom_surface.clone(),
+            });
             out.kept += 1;
         }
         if self.seed_bank.len() > BANK_MAX {
@@ -256,18 +452,18 @@ impl World {
         if fallen.is_empty() || !self.player.alive {
             return;
         }
-        let k = self.player.kind_index();
+        let profile = ParentProfile::from_player(&self.player);
         let dna = self.player.dna.clone();
         let gen_now = self.lineage.current_gen;
         let mut total = Shed::default();
         for &(at, n) in fallen {
-            let s = self.shed_seeds(k, &dna, 0, gen_now, at, 0.0, n, false);
+            let s = self.shed_seeds_for(&profile, &dna, 0, gen_now, at, 0.0, n, false);
             total.seeds += s.seeds;
             total.kept += s.kept;
             total.lost += s.lost;
         }
         if total.seeds > 0 {
-            let words = SPECIES[k].travel.row().words;
+            let words = profile.ways.travel.row().words;
             let s = if total.seeds == 1 { "" } else { "s" };
             self.log(format!("{} seed{s} {words}: {} lie in the soil, {} lost (eaten, rotted or off the plot).", total.seeds, total.kept, total.lost));
             self.version += 1;
@@ -283,9 +479,10 @@ impl World {
         let p = &mut self.player;
         p.root_sugar -= n as f32 * SPORE_COST;
         p.report.spent_growth += n as f32 * SPORE_COST;
-        let (k, dna, at) = (p.kind_index(), p.dna.clone(), p.origin + Vec3::Y * p.height().max(0.1));
+        let profile = ParentProfile::from_player(p);
+        let (dna, at) = (p.dna.clone(), p.origin + Vec3::Y * p.height().max(0.1));
         let gen_now = self.lineage.current_gen;
-        let s = self.shed_seeds(k, &dna, 0, gen_now, at, 0.0, n, true);
+        let s = self.shed_seeds_for(&profile, &dna, 0, gen_now, at, 0.0, n, true);
         let name = self.player_name.clone();
         self.log(format!("{name} sheds spores on the wind: {} settle on the plot.", s.kept));
         s.kept
@@ -342,13 +539,43 @@ impl World {
                 self.lineage.lost += 1;
                 continue;
             }
-            let sp = self.lineage_species(s.species as usize);
-            let row_sp = &SPECIES[s.species as usize];
+            let fallback_idx = (s.species as usize).min(SPECIES.len() - 1);
+            let row_sp = &SPECIES[fallback_idx];
+            let body = s.body.unwrap_or(row_sp.body);
+            let ways = s.ways.unwrap_or_else(|| row_sp.ways_struct());
+            let binomial = s.binomial.clone().unwrap_or_else(|| row_sp.binomial.to_string());
+            let common = s
+                .common
+                .clone()
+                .or_else(|| common_by_binomial(&binomial).map(|c| c.to_string()))
+                .unwrap_or_else(|| row_sp.common.to_string());
+            let profile = ParentProfile {
+                starter_idx: fallback_idx,
+                binomial: binomial.clone(),
+                common: common.clone(),
+                body,
+                ways,
+                custom_id: s.custom_id.clone(),
+                custom_morphology: s.custom_morphology.clone(),
+                custom_surface: s.custom_surface.clone(),
+            };
+            let sp = self.lineage_species_for(&profile, s.dna.clone());
             let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new_with_body(row_sp.body, row_sp.ways_struct(), id, sp, s.x, s.z, s.dna.clone(), 0.0);
+            let mut r = Rival::new_with_body(body, ways, id, sp, s.x, s.z, s.dna.clone(), 0.0);
             r.last_update = day;
-            r.lineage = Some(Lineage { generation: s.generation, mother: s.mother, born: day, runner: false, species: s.species });
+            r.lineage = Some(Lineage {
+                generation: s.generation,
+                mother: s.mother,
+                born: day,
+                runner: false,
+                species: s.species,
+                binomial: Some(binomial),
+                common: Some(common),
+                custom_id: s.custom_id,
+                custom_morphology: s.custom_morphology,
+                custom_surface: s.custom_surface,
+            });
             self.rivals.push(r);
             alive += 1;
             self.lineage.sprouted += 1;
@@ -378,15 +605,16 @@ impl World {
             return;
         }
         let day = self.climate.day;
-        // Your plant.
+        // Your plant (uses its own `PlantWays.runners`, supporting all 43+ catalog & custom species).
         let p = &self.player;
-        let k = p.kind_index();
-        if let Some(row) = SPECIES[k].runners.row() {
+        if let Some(row) = p.ways.runners.row() {
             let spare = p.root_sugar - p.store_floor();
-            if p.alive && p.age_days() > 365.0 && spare > row.cost * 4.0 && day >= self.lineage.last_runner + row.every && self.rng.random::<f32>() < 1.0 / 7.0 {
+            let min_age = if p.body.is_low() { 180.0 } else { 365.0 };
+            if p.alive && p.age_days() > min_age && spare > row.cost * 4.0 && day >= self.lineage.last_runner + row.every && self.rng.random::<f32>() < 1.0 / 7.0 {
                 let (o, dna) = (p.origin, p.dna.clone());
+                let profile = ParentProfile::from_player(p);
                 let gen_now = self.lineage.current_gen;
-                if let Some(d) = self.root_runner(k, &dna, 0, gen_now, o.x, o.z) {
+                if let Some(d) = self.root_runner(&profile, &dna, 0, gen_now, o.x, o.z) {
                     self.lineage.last_runner = day;
                     let p = &mut self.player;
                     p.root_sugar -= row.cost;
@@ -403,17 +631,22 @@ impl World {
         }
         // Plants of your line, a little at a time (each is checked about once a week).
         let mut parents = Vec::new();
-        for r in self.rivals.iter().filter(|r| r.alive && r.age > 365.0 && r.health > 0.8) {
+        for r in self.rivals.iter().filter(|r| r.alive && r.health > 0.8) {
             let Some(l) = &r.lineage else { continue };
-            let Some(row) = SPECIES.get(l.species as usize).and_then(|s| s.runners.row()) else { continue };
+            let min_age = if r.body.is_low() { 180.0 } else { 365.0 };
+            if r.age <= min_age {
+                continue;
+            }
+            let Some(row) = r.ways.runners.row() else { continue };
             if r.reserve > row.cost * 4.0 && (r.id as u64 + day as u64) % 7 == 0 {
-                parents.push((l.species as usize, r.dna.clone(), r.id, l.generation, r.x, r.z, row.every));
+                let profile = ParentProfile::from_rival(r, l, &self.species);
+                parents.push((profile, r.dna.clone(), r.id, l.generation, r.x, r.z, row.every, row.cost));
             }
         }
-        for (k, dna, id, generation, x, z, every) in parents {
-            if self.rng.random::<f32>() < 7.0 / every as f32 && self.root_runner(k, &dna, id, generation, x, z).is_some() {
+        for (profile, dna, id, generation, x, z, every, cost) in parents {
+            if self.rng.random::<f32>() < 7.0 / every as f32 && self.root_runner(&profile, &dna, id, generation, x, z).is_some() {
                 if let Some(r) = self.rivals.iter_mut().find(|r| r.id == id) {
-                    r.reserve -= SPECIES[k].runners.row().map_or(0.0, |w| w.cost);
+                    r.reserve -= cost;
                 }
             }
         }
@@ -421,10 +654,12 @@ impl World {
         // your plant across wet/sunny vs dry/shaded patches.
         if self.player.alive {
             let p_k = self.player.kind_index() as u16;
+            let p_bin = self.player.display_binomial().to_string();
             let po = self.player.origin;
             for r in self.rivals.iter_mut().filter(|r| r.alive) {
                 let Some(l) = &r.lineage else { continue };
-                if !l.runner || l.species != p_k {
+                let same = l.binomial.as_deref().map(|b| b == p_bin).unwrap_or(l.species == p_k);
+                if !l.runner || !same {
                     continue;
                 }
                 if (r.x - po.x).hypot(r.z - po.z) > 2.5 {
@@ -450,10 +685,10 @@ impl World {
         }
     }
 
-    /// Root a runner of species `k` from a parent at (x, z): the same DNA, a little established.
+    /// Root a runner from a parent at (x, z): the same DNA, `PlantBody`, `PlantWays`, and species.
     /// Returns how far away it rooted, or None when there was no room.
-    fn root_runner(&mut self, k: usize, dna: &Dna, parent: u32, generation: u16, x: f32, z: f32) -> Option<f32> {
-        let row = SPECIES[k].runners.row()?;
+    fn root_runner(&mut self, profile: &ParentProfile, dna: &Dna, parent: u32, generation: u16, x: f32, z: f32) -> Option<f32> {
+        let row = profile.ways.runners.row()?;
         if self.alive_rivals() >= MAX_RIVALS {
             return None;
         }
@@ -472,14 +707,23 @@ impl World {
         if (nx - p.x).hypot(nz - p.z) < 0.3 || self.rivals.iter().any(|r| r.alive && (r.x - nx).hypot(r.z - nz) < CROWDED * 0.6) {
             return None;
         }
-        let sp = self.lineage_species(k);
+        let sp = self.lineage_species_for(profile, dna.clone());
         let id = self.next_id;
         self.next_id += 1;
-        let body = if parent == 0 { self.player.body } else { SPECIES[k].body };
-        let ways = if parent == 0 { self.player.ways } else { SPECIES[k].ways_struct() };
-        let mut r = Rival::new_with_body(body, ways, id, sp, nx, nz, dna.clone(), row.start_age);
+        let mut r = Rival::new_with_body(profile.body, profile.ways, id, sp, nx, nz, dna.clone(), row.start_age);
         r.last_update = self.climate.day;
-        r.lineage = Some(Lineage { generation, mother: parent, born: self.climate.day, runner: true, species: k as u16 });
+        r.lineage = Some(Lineage {
+            generation,
+            mother: parent,
+            born: self.climate.day,
+            runner: true,
+            species: profile.starter_idx as u16,
+            binomial: Some(profile.binomial.clone()),
+            common: Some(profile.common.clone()),
+            custom_id: profile.custom_id.clone(),
+            custom_morphology: profile.custom_morphology.clone(),
+            custom_surface: profile.custom_surface.clone(),
+        });
         self.rivals.push(r);
         self.lineage.runners += 1;
         self.version += 1;
@@ -515,8 +759,8 @@ impl World {
 
         // Keep your previous plant alive in the plot as a lineage neighbour (if it is still alive).
         if self.player.alive {
-            let old_k = self.player.kind_index();
-            let sp = self.lineage_species(old_k);
+            let old_profile = ParentProfile::from_player(&self.player);
+            let sp = self.lineage_species_for(&old_profile, self.player.dna.clone());
             let id = self.next_id;
             self.next_id += 1;
             let age_years = (self.player.age_days() / 365.0).max(0.05);
@@ -533,15 +777,25 @@ impl World {
                 mother: 0,
                 born: self.climate.day.saturating_sub(self.player.age_days() as u32),
                 runner: false,
-                species: old_k as u16,
+                species: old_profile.starter_idx as u16,
+                binomial: Some(old_profile.binomial),
+                common: Some(old_profile.common),
+                custom_id: old_profile.custom_id,
+                custom_morphology: old_profile.custom_morphology,
+                custom_surface: old_profile.custom_surface,
             });
             self.rivals.push(old_r);
         }
 
-        // Promote the chosen offspring into your controlled plant.
+        // Promote the chosen offspring into your controlled plant (preserving species, body, ways, and custom visuals).
         let origin = Vec3::new(target.x, self.soil.ground_height(target.x, target.z), target.z);
         let mut next = super::plant::Plant::new(target.dna.clone(), origin);
-        next.species = Some(lin.species);
+        next.species = if lin.custom_id.is_some() { None } else { Some(lin.species) };
+        next.custom_binomial = lin.binomial.clone();
+        next.species_common = lin.common.clone();
+        next.custom_id = lin.custom_id.clone();
+        next.custom_morphology = lin.custom_morphology.clone();
+        next.custom_surface = lin.custom_surface.clone();
         next.body = target.body;
         next.ways = target.ways;
         next.season_rest = self.biome().params().climate.rest;
@@ -582,7 +836,7 @@ impl World {
         if sub.nodes < 3 || sub.leaves < 2 || self.climate.rest() != Rest::None || self.climate.temp <= 12.0 || self.alive_rivals() >= MAX_RIVALS {
             return (true, None);
         }
-        let k = self.player.kind_index();
+        let profile = ParentProfile::from_player(&self.player);
         let dna = self.player.dna.clone();
         let p = self.player.origin;
         let h = self.half_extent() - 0.25;
@@ -601,12 +855,23 @@ impl World {
             if self.rivals.iter().any(|r| r.alive && (r.x - nx).hypot(r.z - nz) < CROWDED * 0.6) {
                 continue;
             }
-            let sp = self.lineage_species(k);
+            let sp = self.lineage_species_for(&profile, dna.clone());
             let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new_with_body(self.player.body, self.player.ways, id, sp, nx, nz, dna, 0.25);
+            let mut r = Rival::new_with_body(profile.body, profile.ways, id, sp, nx, nz, dna, 0.25);
             r.last_update = self.climate.day;
-            r.lineage = Some(Lineage { generation: self.lineage.current_gen, mother: 0, born: self.climate.day, runner: true, species: k as u16 });
+            r.lineage = Some(Lineage {
+                generation: self.lineage.current_gen,
+                mother: 0,
+                born: self.climate.day,
+                runner: true,
+                species: profile.starter_idx as u16,
+                binomial: Some(profile.binomial),
+                common: Some(profile.common),
+                custom_id: profile.custom_id,
+                custom_morphology: profile.custom_morphology,
+                custom_surface: profile.custom_surface,
+            });
             self.rivals.push(r);
             self.lineage.runners += 1;
             self.log(format!("The pruned branch took root as a cutting {d:.1} m away (your plant's own DNA, starting more mature)."));
@@ -630,7 +895,7 @@ mod tests {
     /// A rainforest world whose plant is of species `kind`, with damp, bright, open soil.
     fn world_of(kind: usize) -> World {
         let mut w = World::new_in(5, crate::sim::biome::Biome::Rainforest);
-        w.player.species = Some(kind as u16);
+        w.player.apply_starter(kind);
         w.rivals.clear();
         w.soil.rock.iter_mut().for_each(|r| *r = false);
         w.ground_light.iter_mut().for_each(|l| *l = 1.0);
@@ -805,7 +1070,18 @@ mod tests {
         let cid = w.next_id;
         w.next_id += 1;
         let mut child = Rival::new_with_body(SPECIES[k("Hura crepitans")].body, SPECIES[k("Hura crepitans")].ways_struct(), cid, sp, 2.0, -1.5, child_dna.clone(), 0.2);
-        child.lineage = Some(Lineage { generation: 1, mother: 0, born: 100, runner: false, species: k("Hura crepitans") as u16 });
+        child.lineage = Some(Lineage {
+            generation: 1,
+            mother: 0,
+            born: 100,
+            runner: false,
+            species: k("Hura crepitans") as u16,
+            binomial: Some("Hura crepitans".into()),
+            common: Some("sandbox tree".into()),
+            custom_id: None,
+            custom_morphology: None,
+            custom_surface: None,
+        });
         w.rivals.push(child);
 
         assert!(w.play_as_offspring(cid));
@@ -832,7 +1108,18 @@ mod tests {
         let rid = w.next_id;
         w.next_id += 1;
         let mut runner = Rival::new_with_body(SPECIES[fern].body, SPECIES[fern].ways_struct(), rid, sp, w.player.origin.x + 1.0, w.player.origin.z, dna, 0.5);
-        runner.lineage = Some(Lineage { generation: 0, mother: 0, born: 10, runner: true, species: fern as u16 });
+        runner.lineage = Some(Lineage {
+            generation: 0,
+            mother: 0,
+            born: 10,
+            runner: true,
+            species: fern as u16,
+            binomial: Some("Nephrolepis exaltata".into()),
+            common: Some("Boston fern".into()),
+            custom_id: None,
+            custom_morphology: None,
+            custom_surface: None,
+        });
         runner.reserve = 10.0;
         runner.water_status = 0.9;
         w.rivals.push(runner);

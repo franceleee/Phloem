@@ -292,13 +292,19 @@ fn setup_paper(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
     commands.insert_resource(PaperAssets { block_meshes, mats, bloom_mats, shown: HashMap::new(), tints: [Color::WHITE; LOOKS], shadow_mesh, shadow_mat, shadows: HashMap::new() });
 }
 
-/// Which card a plant wears: its species' real species (see `World::assign_flora`), or for a
-/// species without one (other biomes), by species among the cards of its growth form (about one
-/// tree species in six a palm, as in the 3D look).
+/// Which card a plant wears: matched by its species binomial against `FLORA` (or legacy `s.flora`),
+/// falling back by `PlantBody` among non-retired cards.
 fn card_for(r: &Rival, w: &World) -> usize {
-    if let Some(f) = w.species.get(r.species as usize).and_then(|s| s.flora) {
-        if (f as usize) < CARDS.len() {
-            return f as usize;
+    if let Some(s) = w.species.get(r.species as usize) {
+        if let Some(i) = FLORA.iter().position(|f| f.binomial == s.name) {
+            if i < CARDS.len() {
+                return i;
+            }
+        }
+        if let Some(f) = s.flora {
+            if (f as usize) < CARDS.len() {
+                return f as usize;
+            }
         }
     }
     let want = if r.body.growth_form == GrowthForm::SingleCrown {

@@ -285,21 +285,25 @@ fn species_card_panel(
     let w = &sim.0;
     let Some(r) = w.rivals.iter().find(|r| r.id == rid && r.alive) else { return };
     let sp = w.species.get(r.species as usize);
-    let flora = sp.and_then(|s| s.flora).and_then(|i| crate::sim::flora::FLORA.get(i as usize));
-    let db = flora.and_then(|f| super::species_db::lookup(f.binomial));
+    let db = sp.and_then(|s| super::species_db::lookup(&s.name));
     let m = moniker::of(&r.dna);
     let right_offset = if ledger.open { px(420) } else { px(10) };
     let bottom_offset = if ledger.open { px(10) } else { px(52) };
 
     let title = db.map(|d| d.binomial.to_string()).unwrap_or_else(|| w.species_title(r));
     let sub = db.map(|d| format!("{}, family {}", d.common, d.family)).unwrap_or_else(|| format!("{} ({})", r.form_name(), m.name));
-    let habit_line = db.map(|d| format!("Habit: {}", d.habit.label())).unwrap_or_else(|| format!("Form: {}", r.form_name()));
+    let form_line = format!(
+        "Structure: {} | {} | {}",
+        r.body.ui_label(),
+        r.body.tissue.name(),
+        r.body.nutrients.label()
+    );
     let height_line = match db {
-        Some(d) => format!("Height: {:.2} m now (literature {:.1} - {:.1} m)", r.height, d.min_height_m, d.max_height_m),
-        None => format!("Height: {:.2} m now", r.height),
+        Some(d) => format!("Height: {:.2} m now (ceiling {:.1} m; wild {:.1}-{:.1} m)", r.height, r.body.max_height_m, d.min_height_m, d.max_height_m),
+        None => format!("Height: {:.2} m now (ceiling {:.1} m)", r.height, r.body.max_height_m),
     };
     let moniker_line = format!("Character: {} — {}", m.name, m.about);
-    let note = db.map(|d| d.note).unwrap_or("Local woodland species.");
+    let note = db.map(|d| d.note).unwrap_or("Local species.");
 
     commands
         .spawn((
@@ -323,7 +327,7 @@ fn species_card_panel(
                 row.spawn(gbutton("Close", Action::CloseSpeciesCard));
             });
             p.spawn((Text::new(sub), font(TYPE_BODY), TextColor(MUTED)));
-            p.spawn((Text::new(habit_line), font(TYPE_BODY), TextColor(TEXT)));
+            p.spawn((Text::new(form_line), font(TYPE_BODY), TextColor(TEXT)));
             p.spawn((Text::new(height_line), font(TYPE_BODY), TextColor(TEXT)));
             p.spawn((Text::new(moniker_line), font(TYPE_BODY), TextColor(TEXT)));
             p.spawn((Text::new(note), font(TYPE_BODY), TextColor(MUTED)));

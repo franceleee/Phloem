@@ -11,8 +11,8 @@ use super::bloom::{Bloom, Flower};
 use super::acclim::Acclim;
 use super::dna::{Dna, Traits};
 use super::genes::{Gene, MIDDLE};
-use super::species::{closest, SpeciesRow, SPECIES};
-use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor};
+use super::species::{catalog_by_binomial, closest, common_by_binomial, ways_summary, CatalogSpecies, SpeciesRow, SPECIES};
+use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor, VectorKind};
 use super::light::LightField;
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
@@ -135,6 +135,9 @@ impl Phytomer {
     }
     fn stem_mass_c(&self, density: f32) -> f32 {
         std::f32::consts::PI * self.radius * self.radius * self.length * WOOD_C_PER_M3 * density
+    }
+    fn tissue_mass_c(&self, density: f32, tissue: VectorKind) -> f32 {
+        self.stem_mass_c(density) * tissue.wood_k_mult()
     }
 }
 
@@ -314,9 +317,12 @@ pub struct Plant {
     /// Optional custom plant design id (`plants/<id>/`) authored in Plant Studio.
     #[serde(default)]
     pub custom_id: Option<String>,
-    /// Optional custom binomial name for display and saves.
+    /// Optional custom binomial name for display and saves (also set for non-starter catalog species).
     #[serde(default)]
     pub custom_binomial: Option<String>,
+    /// Optional common name for display and saves (so catalog and custom species show their real name).
+    #[serde(default)]
+    pub species_common: Option<String>,
     /// Optional custom 3D morphology overrides from Plant Studio.
     #[serde(default)]
     pub custom_morphology: Option<super::custom::Morphology>,
@@ -412,6 +418,7 @@ impl Plant {
             nodules: false,
             custom_id: None,
             custom_binomial: None,
+            species_common: None,
             custom_morphology: None,
             custom_surface: None,
             body,
@@ -423,19 +430,86 @@ impl Plant {
         p
     }
 
+    /// Apply one of the 6 hand-tuned starter species rows.
+    pub fn apply_starter(&mut self, idx: usize) {
+        let s = &SPECIES[idx.min(SPECIES.len() - 1)];
+        self.species = Some(idx as u16);
+        self.custom_id = None;
+        self.custom_binomial = None;
+        self.species_common = Some(s.common.to_string());
+        self.custom_morphology = None;
+        self.custom_surface = None;
+        self.body = s.body;
+        self.ways = s.ways_struct();
+        self.refresh_traits();
+    }
+
+    /// Apply any species from the simulation-owned catalog (43+ species).
+    pub fn apply_catalog(&mut self, cat: &CatalogSpecies) {
+        self.species = cat.starter.map(|i| i as u16);
+        self.custom_id = None;
+        self.custom_binomial = Some(cat.binomial.to_string());
+        self.species_common = Some(cat.common.to_string());
+        self.custom_morphology = None;
+        self.custom_surface = None;
+        self.body = cat.body;
+        self.ways = cat.ways_struct();
+        self.refresh_traits();
+    }
+
     /// Attach a custom Plant Studio design's identity, structure, ecology, 3D morphology, and surface colours.
     pub fn apply_custom(&mut self, cp: &super::custom::CustomPlant) {
+        self.species = None;
         self.custom_id = Some(cp.id.clone());
         self.custom_binomial = Some(cp.binomial.clone());
+        self.species_common = if cp.common.trim().is_empty() { None } else { Some(cp.common.clone()) };
         self.body = cp.body;
         self.ways = cp.ways;
         self.custom_morphology = Some(cp.morphology.clone());
         self.custom_surface = Some(cp.surface.clone());
+        self.refresh_traits();
     }
 
-    /// The plant's species name (custom Plant Studio binomial if set, else built-in species).
+    /// The plant's species binomial (custom or catalog binomial if set, else built-in starter).
     pub fn display_binomial(&self) -> &str {
         self.custom_binomial.as_deref().unwrap_or(self.kind().binomial)
+    }
+
+    /// The plant's species common name (explicit/custom, catalog lookup, or built-in starter).
+    pub fn display_common(&self) -> &str {
+        if let Some(c) = self.species_common.as_deref().filter(|s| !s.is_empty()) {
+            return c;
+        }
+        if let Some(b) = self.custom_binomial.as_deref() {
+            if let Some(c) = common_by_binomial(b) {
+                return c;
+            }
+            if self.custom_id.is_some() {
+                return "";
+            }
+        }
+        self.kind().common
+    }
+
+    /// Full species label for panels and tooltips ("Alocasia baginda, dragon scale").
+    pub fn display_species_label(&self) -> String {
+        let bin = self.display_binomial();
+        let com = self.display_common();
+        if com.is_empty() {
+            bin.to_string()
+        } else {
+            format!("{bin}, {com}")
+        }
+    }
+
+    /// Plain-English summary of this plant's own `PlantWays`.
+    pub fn ways_summary(&self) -> String {
+        ways_summary(self.ways)
+    }
+
+    /// Whether side buds on this plant's growth form can be woken or pinched.
+    pub fn can_toggle_bud(&self) -> bool {
+        self.body.growth_form != GrowthForm::SingleCrown
     }
 
     /// Split the seed's starting reserves at sprouting (ROADMAP 0.0.19).
@@ -528,16 +602,27 @@ impl Plant {
         (0.08 + 0.16 * self.root_mass.sqrt()) * (1.0 + REACH_RADIUS * self.reach_k())
     }
 
-    /// The range a value may take in this plant: the full range (a plant of no species), always
-    /// including its own DNA value.
+    /// The range a value may take in this plant: resolved from catalog species, custom full range,
+    /// or starter species row, always including its own DNA value.
     pub fn range(&self, g: Gene) -> (f32, f32) {
         let own = self.dna.value(g);
-        let (lo, hi) = match self.species {
-            Some(_) => {
-                let (_, lo, hi) = self.kind().value(g);
+        let (lo, hi) = if let Some(b) = self.custom_binomial.as_deref() {
+            if let Some(cat) = catalog_by_binomial(b) {
+                let (_, lo, hi) = cat.value(g);
                 (lo, hi)
+            } else {
+                (0.0, 1.0)
             }
-            None => (0.0, 1.0),
+        } else if self.custom_id.is_some() {
+            (0.0, 1.0)
+        } else {
+            match self.species {
+                Some(_) => {
+                    let (_, lo, hi) = self.kind().value(g);
+                    (lo, hi)
+                }
+                None => (0.0, 1.0),
+            }
         };
         (lo.min(own), hi.max(own))
     }
@@ -666,14 +751,19 @@ impl Plant {
     }
 
     /// Structural load ratio at phytomer `i`: lever (carried leaf area × length) divided by
-    /// stem bending strength (radius³ × wood density). Above 1.0 is heavily strained; above 2.2
-    /// a side limb can buckle under its own weight even without wind.
+    /// stem bending strength (radius³ × wood density). Flexible tissues (`Fibrous`, `GreenStem`,
+    /// `Succulent`) bend under load, and an anchored `SingleTip` vine is supported by its host trunk.
     pub fn branch_static_load(&self, i: usize) -> f32 {
         let Some(ph) = self.phytomers.get(i) else { return 0.0 };
         let lever = ph.area_above * 40.0 * (ph.length + 0.1);
         let wood_factor = (self.traits.wood_density / 0.55).max(0.2);
         let strength_of_stem = (ph.radius / 0.0015).powi(3) * wood_factor;
-        lever / strength_of_stem
+        let support = if self.body.growth_form == GrowthForm::SingleTip && self.anchored_host.is_some() {
+            0.35
+        } else {
+            1.0
+        };
+        (lever / strength_of_stem) * self.body.tissue.flexibility() * support
     }
 
     /// Chance (0..0.9) that phytomer `i` snaps at its base in a storm of `strength`: a long, heavy
@@ -738,7 +828,7 @@ impl Plant {
             }
             // Stem upkeep at 20 C, as in the daily step.
             let rate = if ph.radius > 0.0015 * 2.0 { 0.0015 } else { 0.006 };
-            s.net_daily -= respiration(ph.stem_mass_c(density) * 0.25, 20.0, rate);
+            s.net_daily -= respiration(ph.tissue_mass_c(density, self.body.tissue) * 0.25, 20.0, rate);
         }
         s.storm_risk = if self.storm_joint(root, self.height()) { self.branch_storm_risk(root, 1.0) } else { 0.0 };
         s
@@ -799,6 +889,7 @@ impl Plant {
                 leaf_area += l.area;
             }
         }
+        w *= self.body.tissue.transpiration_mult();
         if self.body.nutrients.carnivorous {
             w *= 1.08;
         }
@@ -855,9 +946,14 @@ impl Plant {
         self.n_pool += n_got;
         let demand = self.report.water_demand.max(1e-6);
         let ws_today = if self.report.water_demand <= 1e-6 { 1.0 } else { (water_got / demand).clamp(0.0, 1.0) };
-        self.water_status = self.water_status * 0.4 + ws_today * 0.6;
+        // Succulent tissue stores stem water and buffers drought drying.
+        let ws_keep = if self.body.tissue == VectorKind::Succulent && ws_today < self.water_status { 0.72 } else { 0.4 };
+        self.water_status = self.water_status * ws_keep + ws_today * (1.0 - ws_keep);
         let tf = temp_factor(temp);
         let density = self.traits.wood_density;
+        let tissue = self.body.tissue;
+        let half_sat = self.body.light_half_sat();
+        let leaf_resp_rate = if self.body.growth_form == GrowthForm::Rosette || self.body.is_low() { 0.014 } else { 0.018 };
         // Winter dormancy and dry-season aestivation slow metabolism.
         let dormancy = if temp < 4.0 { 0.5 } else if rest == Rest::Dry { AESTIVATION_SLOWDOWN } else { 1.0 };
         // Leafless stems in winter or the dry season rest deeply.
@@ -875,10 +971,10 @@ impl Plant {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
                 let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
                 let trap_lamina = if self.body.nutrients.carnivorous { 0.88 } else { 1.0 };
-                let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp) * trap_lamina;
+                let gross = photosynthesis_k(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp, half_sat) * trap_lamina;
                 // Stronger leaves (higher leaf_capacity) carry more photosynthetic machinery and pay more upkeep.
                 let power_upkeep = 0.6 + 0.4 * self.traits.leaf_capacity;
-                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * power_upkeep * (1.0 + DEFENCE_UPKEEP * defence_now);
+                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, leaf_resp_rate) * power_upkeep * (1.0 + DEFENCE_UPKEEP * defence_now);
                 let net = gross - resp;
                 l.last_gain = net;
                 l.balance = l.balance * 0.85 + net * 0.15;
@@ -942,13 +1038,20 @@ impl Plant {
             }
         }
 
-        // 2. Upkeep of stems and roots.
+        // 2. Upkeep of stems and roots (plus photosynthetic green-stem carbon gain).
         for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
             // Woody stems (thicker than ~3 mm) are mostly dead heartwood and breathe far less.
             let rate = if ph.radius > 0.0015 * 2.0 { 0.0015 } else { 0.006 };
-            let r = respiration(ph.stem_mass_c(density) * 0.25, temp, rate) * stem_rest;
+            let r = respiration(ph.tissue_mass_c(density, tissue) * 0.25, temp, rate) * stem_rest;
             ph.sugar -= r;
             rep.respiration += r;
+            // Photosynthetic green stems earn minor sugar directly along lit internodes (especially when leafless).
+            if tissue == VectorKind::GreenStem && tf > 0.05 && self.water_status > 0.25 {
+                let stem_area = 2.0 * std::f32::consts::PI * ph.radius * ph.length;
+                let stem_gross = photosynthesis_k(stem_area, ph.light, par, 0.35, 0.85, self.stomata * self.water_status, temp, half_sat);
+                ph.sugar += stem_gross;
+                rep.gross += stem_gross;
+            }
         }
         let rr = respiration(self.root_mass, temp, 0.012) * dormancy * (1.0 + REACH_UPKEEP * self.reach_k());
         self.root_sugar -= rr;
@@ -1077,11 +1180,17 @@ impl Plant {
     fn transport(&mut self) {
         let n = self.phytomers.len();
         let density = self.traits.wood_density;
+        let tissue = self.body.tissue;
+        let stem_storage_mult = match tissue {
+            VectorKind::Fibrous => 1.8,
+            VectorKind::Succulent => 1.4,
+            _ => 1.0,
+        };
         // Pool sizes: concentration = sugar / size.
         let mut size: Vec<f32> = self
             .phytomers
             .iter()
-            .map(|p| if p.dead { 1.0 } else { 0.02 + p.stem_mass_c(density) * 0.3 + p.leaf.as_ref().map(|l| l.area * 8.0).unwrap_or(0.0) })
+            .map(|p| if p.dead { 1.0 } else { 0.02 + p.tissue_mass_c(density, tissue) * 0.3 * stem_storage_mult + p.leaf.as_ref().map(|l| l.area * 8.0).unwrap_or(0.0) })
             .collect();
         // Root node at index n. In autumn and in the dry season the roots become a strong sink:
         // sugar is stored for the rest.
@@ -1120,6 +1229,9 @@ impl Plant {
     fn grow(&mut self, tf: f32, short_days: bool, rng: &mut impl Rng, field: &LightField, anchors: &[TrunkAnchor], rep: &mut DayReport) {
         let t = self.traits.clone();
         let density = t.wood_density;
+        let tissue = self.body.tissue;
+        let tissue_mult = tissue.wood_k_mult();
+        let elong_mult = tissue.elongation_mult();
         let gform = self.body.growth_form;
         let max_h = self.body.max_height_m.max(0.25);
         let shoot_drive = ((2.0 - 2.0 * self.root_priority) * (1.375 - t.root_share)).clamp(0.2, 2.0);
@@ -1134,8 +1246,8 @@ impl Plant {
                 continue;
             }
             if ph.length < ph.target_len && !short_days {
-                let add = ((ph.target_len - ph.length) * 0.3 * tf).max(0.0);
-                let cost = std::f32::consts::PI * ph.radius * ph.radius * add * WOOD_C_PER_M3 * density;
+                let add = ((ph.target_len - ph.length) * 0.3 * tf * elong_mult).max(0.0);
+                let cost = std::f32::consts::PI * ph.radius * ph.radius * add * WOOD_C_PER_M3 * density * tissue_mult;
                 if ph.sugar >= cost {
                     ph.sugar -= cost;
                     ph.length += add;
@@ -1179,12 +1291,18 @@ impl Plant {
                     dist[p] = dist[p].min(dist[i].saturating_add(1));
                 }
             }
+            let releaf_light = match gform {
+                GrowthForm::Rosette => 0.04,
+                GrowthForm::SingleTip => 0.08,
+                _ if self.body.is_low() => 0.07,
+                _ => 0.15,
+            };
             for i in 0..n {
                 let ph = &self.phytomers[i];
                 // Rosettes regrow fronds directly from their basal crown after frost or drought,
                 // rather than only at the last 4 segments near a tall growing tip.
                 let tip_ok = gform == GrowthForm::Rosette || dist[i] <= 4;
-                if ph.dead || ph.leaf.is_some() || !tip_ok || ph.light < 0.15 {
+                if ph.dead || ph.leaf.is_some() || !tip_ok || ph.light < releaf_light {
                     continue;
                 }
                 let cost = t.leaf_area * 0.15 * LEAF_COST_PER_M2;
@@ -1210,7 +1328,7 @@ impl Plant {
             let target = (R0 * R0 + ph.area_above * 1.6e-4 * (1.2 - 0.4 * density)).sqrt().min(cap_r);
             if ph.radius < target && !short_days {
                 let nr = (ph.radius + (target - ph.radius) * 0.08 * tf).min(target);
-                let cost = std::f32::consts::PI * (nr * nr - ph.radius * ph.radius) * ph.length * WOOD_C_PER_M3 * density;
+                let cost = std::f32::consts::PI * (nr * nr - ph.radius * ph.radius) * ph.length * WOOD_C_PER_M3 * density * tissue_mult;
                 if ph.sugar > cost * 1.5 {
                     ph.sugar -= cost;
                     ph.radius = nr;
@@ -1317,7 +1435,7 @@ impl Plant {
     /// (carbon, nitrogen) cost of a new phytomer with a small leaf.
     fn new_cost(&self) -> (f32, f32) {
         let t = &self.traits;
-        let stem = std::f32::consts::PI * R0 * R0 * t.internode_len * 0.3 * WOOD_C_PER_M3 * t.wood_density;
+        let stem = std::f32::consts::PI * R0 * R0 * t.internode_len * 0.3 * WOOD_C_PER_M3 * t.wood_density * self.body.tissue.wood_k_mult();
         let leaf = t.leaf_area * 0.15;
         (stem + leaf * LEAF_COST_PER_M2, leaf * LEAF_N_PER_M2)
     }
@@ -1504,9 +1622,10 @@ impl Plant {
             }
             if in_tree[i] && !self.phytomers[i].dead {
                 let density = self.traits.wood_density;
+                let tissue = self.body.tissue;
                 let ph = &mut self.phytomers[i];
                 ph.dead = true;
-                self.litter += ph.stem_mass_c(density);
+                self.litter += ph.tissue_mass_c(density, tissue);
                 if let Some(l) = ph.leaf.take() {
                     self.litter += l.area * LEAF_COST_PER_M2;
                     rep.leaves_lost += 1;
@@ -1702,8 +1821,11 @@ impl Plant {
         }
         let ground = self.origin.y;
         let put_off = (1.0 - 0.8 * self.defence_now()) * if self.ants_active() { 0.25 } else { 1.0 };
-        let budget = self.leaf_area() * 0.05 * put_off;
-        let bite = 0.15 * strength * put_off;
+        // Ground-adapted low/rosette plants live permanently within snail reach; slightly lower
+        // daily bite budget keeps snails dangerous without permanently erasing multi-year rosettes.
+        let floor_adapt = if self.body.growth_form == GrowthForm::Rosette || self.body.is_low() { 0.65 } else { 1.0 };
+        let budget = self.leaf_area() * 0.05 * put_off * floor_adapt;
+        let bite = 0.15 * strength * put_off * floor_adapt;
         let mut eaten = 0.0;
         let mut left = self.leaf_count();
         for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
@@ -1846,7 +1968,8 @@ impl Plant {
 
     fn winter_need_for(&self, drops: bool) -> f32 {
         let density = self.traits.wood_density;
-        let stems: f32 = self.living().map(|(_, p)| p.stem_mass_c(density) * 0.25).sum();
+        let tissue = self.body.tissue;
+        let stems: f32 = self.living().map(|(_, p)| p.tissue_mass_c(density, tissue) * 0.25).sum();
         // ~150 days at about a fifth of summer upkeep, plus a spring flush.
         150.0 * (stems * 0.003 * 0.25 * 0.3 + self.root_mass * 0.012 * 0.5 * 0.3) + 0.5 + self.living().count() as f32 * 0.004 + self.kept_leaf_need(drops, 150.0, 0.1)
     }
@@ -1868,7 +1991,8 @@ impl Plant {
 
     fn aestivation_need_for(&self, days: f32, drops: bool) -> f32 {
         let density = self.traits.wood_density;
-        let stems: f32 = self.living().map(|(_, p)| p.stem_mass_c(density) * 0.25).sum();
+        let tissue = self.body.tissue;
+        let stems: f32 = self.living().map(|(_, p)| p.tissue_mass_c(density, tissue) * 0.25).sum();
         // About 27 C: upkeep 1.6x that at 20 C, slowed by aestivation.
         let warm = respiration(1.0, 27.0, 1.0) * AESTIVATION_SLOWDOWN;
         days * warm * (stems * 0.003 * 0.5 + self.root_mass * 0.012) * 0.5 + 0.5 + self.living().count() as f32 * 0.004 + self.kept_leaf_need(drops, days, 0.3 * warm)
@@ -1888,8 +2012,12 @@ impl Plant {
         }
     }
 
-    /// Player action: wake or pinch a dormant axillary bud.
+    /// Player action: wake or pinch a dormant axillary bud. Blocked on `SingleCrown` forms whose
+    /// side buds never wake along the trunk.
     pub fn toggle_bud(&mut self, i: usize) -> Option<&'static str> {
+        if !self.can_toggle_bud() {
+            return None;
+        }
         let ph = self.phytomers.get_mut(i)?;
         if ph.dead {
             return None;

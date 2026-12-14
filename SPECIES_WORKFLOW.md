@@ -1,39 +1,33 @@
 # Adding a New Species to Phloem
 
-This is the step-by-step workflow for adding a new plant species to the cardboard-diorama look and species database.
+Phloem is **simulation-first, art-optional**: you can add and play any species in `src/sim/species.rs` without generating or requiring PNG art. Optional botanical art cards wrap onto the 3D meshes by binomial whenever present.
 
-## Main Growth Habits (Per Species, Regardless of Genus)
-Each species is assigned its own habit independently of its genus (since a single genus can contain trees, vines, and herbs):
+## Meristem-First Structure (`PlantBody` + `PlantWays`)
+Every species is defined by one shared structural profile in `src/sim/structure.rs` (no separate habit enums):
 
-- **Tree types:** woody trees and palms.
-- **Vining types:** lianas, climbing figs, vanilla, and other climbers.
-- **Herbaceous types:** aroids, calatheas, shrubs, and forest-floor herbs.
-- **Air types:** epiphytes, ferns, orchids, parasitic plants, and carnivorous plants (plants that take nitrogen from sources other than the soil itself).
+- **`GrowthForm`:** `Branching` (trees, woody shrubs, branching herbs), `SingleCrown` (palms, bananas, tree ferns), `SingleTip` (climbing or creeping vines), `Rosette` (forest-floor herbs, ferns, basal rosettes).
+- **`VectorKind`:** `Woody`, `GreenStem`, `Succulent`, or `Fibrous`.
+- **`max_height_m`:** explicit physical height ceiling in metres.
+- **`NutrientFlags`:** additive `epiphyte`, `carnivorous`, and `parasitic` channels (each scaling down solo soil-root draw).
+- **`PlantWays`:** `Pollination`, `SeedTravel`, `Runners`, and `Season`.
 
-## Steps to Add a Species
+## Steps to Add a Playable Species
 
-1. **Add the life-stage card image**
-   - Place `<Genus>_<species>_life.jpg` (or `_life_p2.jpg` if there are multiple) in `workspace\flow assets 2k` (or the folder pointed to by `PHLOEM_CARDS`).
-   - Plants should stand left-to-right from youngest to mature with clear gaps between stages.
+1. **Add the simulation definition in `src/sim/species.rs`**
+   - Add `(binomial, common, PlantBody)` to `CATALOG_BASE` and its `PlantWays` + gene ranges to `build_standard_catalog()`.
+   - Optionally add field-guide metadata (family, wild height range, note) in `src/game/species_db.rs`.
+   - At this point the species is already playable on the seed screen, spawns with its real meristem physics, reproduces faithfully across generations, and renders cleanly unskinned in 3D.
 
-2. **Add the species row in `tools/make_paper.py` and `src/game/species_db.rs`**
-   - Append `(binomial, common_name, form, kind, expected_stages)` to `SPECIES` in `tools/make_paper.py`.
-   - If any stage doesn't cut cleanly (e.g. a pale stem or overlapping label), map its replacement index in `USE`.
-   - Add the species' accepted binomial, common name, family, per-species `GrowthHabit` (`Tree`, `Vining`, `Herbaceous`, or `Air`), literature `min_height_m` / `max_height_m`, and field-guide note to `SPECIES_DB` in `src/game/species_db.rs` (`cargo test --lib` verifies every `FLORA` species has a valid entry).
+2. **Optional: add botanical card art**
+   - Place `<Genus>_<species>_life.jpg` in `workspace\flow assets 2k` (or `PHLOEM_CARDS`), add the entry in `tools/make_paper.py`, and run:
+     ```powershell
+     $env:PHLOEM_CARDS="E:\dev\Programs\Phloem\workspace\flow assets 2k"
+     python -I tools/make_paper.py
+     ```
+   - Or add custom `leaf.png` / `bark.png` under `plants/<slug>/`.
 
-3. **Run the paper-cutout generator**
-   ```powershell
-   $env:PHLOEM_CARDS="E:\dev\Programs\Phloem\workspace\flow assets 2k"
-   python -I tools/make_paper.py
-   ```
-   This automatically:
-   - Cuts the last four stages (`seedling`, `sapling`, `juvenile`, `mature`).
-   - Bakes the 2–3 px die-cut kraft/cream cardboard edge with directional bevel lighting.
-   - Writes the 2048×512 PNG strip to `assets/paper/<Genus>_<species>.png`.
-   - Regenerates `src/sim/flora.rs` and `src/game/paper_cards.rs` in matching order.
-
-4. **Verify & stage**
+3. **Verify & stage**
    - `cargo build` (must compile with 0 warnings).
-   - `cargo test --lib` (verifies every strip reads cleanly and every growth form has cards).
-   - `phloem --smoke-test --shots DIR` (inspect the new species in-game).
+   - `cargo test --lib` (all simulation, species, and Guide tests passing).
+   - `phloem --smoke-test --shots DIR --saves SDIR` (run twice to verify Save & Continue).
    - `tools\stage.ps1` to stage the build.

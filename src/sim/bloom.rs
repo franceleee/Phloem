@@ -7,6 +7,7 @@
 use super::biome::Rest;
 use super::genes::Gene;
 use super::species::Pollination;
+use super::structure::GrowthForm;
 use super::physiology::LEAF_N_PER_M2;
 use super::plant::Plant;
 use super::world::World;
@@ -54,7 +55,11 @@ pub enum Stage {
     Ripe,
 }
 
-/// One flower (later its fruit) at the tip of a shoot.
+fn default_true() -> bool {
+    true
+}
+
+/// One flower (later its fruit) at the tip of a shoot (or crown/basal inflorescence).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Flower {
     /// The phytomer it sits on.
@@ -66,6 +71,9 @@ pub struct Flower {
     pub size: f32,
     /// Days in a row the fruit went without sugar.
     pub starved: u8,
+    /// Whether this flower paused the shoot's apical tip (false for lateral palm/rosette inflorescences).
+    #[serde(default = "default_true")]
+    pub took_tip: bool,
 }
 
 /// The plant's flowering so far.
@@ -96,11 +104,17 @@ pub struct Bloom {
 }
 
 impl Plant {
-    /// The age (days) from which this plant can flower: soft wood and many seeds flower young,
-    /// dense wood and few seeds late.
+    /// The age (days) from which this plant can flower: soft wood, small stature, and many seeds
+    /// flower young; dense tall canopy trees wait longer.
     pub fn flowering_age(&self) -> f32 {
         let slow = (self.dna.value(Gene::WoodDensity) + 1.0 - self.dna.value(Gene::SeedNumber)) * 0.5;
-        (AGE_FAST + (AGE_SLOW - AGE_FAST) * slow) * (1.0 - EAGER_AGE * self.eager_k())
+        let form_scale = match self.body.growth_form {
+            GrowthForm::Branching => 1.0,
+            GrowthForm::SingleCrown => 0.65 + 0.35 * (self.body.max_height_m / 20.0).clamp(0.0, 1.0),
+            GrowthForm::SingleTip => 0.70,
+            GrowthForm::Rosette => 0.45,
+        };
+        (AGE_FAST + (AGE_SLOW - AGE_FAST) * slow) * form_scale * (1.0 - EAGER_AGE * self.eager_k())
     }
 
     /// Days since it germinated.
@@ -108,9 +122,28 @@ impl Plant {
         self.phytomers.first().map(|p| p.age).unwrap_or(0.0)
     }
 
-    /// Old and big enough to flower.
+    /// Minimum living nodes needed before this plant's growth form is mature enough to reproduce.
+    pub fn flowering_min_nodes(&self) -> usize {
+        match self.body.growth_form {
+            GrowthForm::Branching => {
+                if self.body.max_height_m >= 6.0 {
+                    MIN_NODES
+                } else {
+                    ((self.body.max_height_m / 6.0) * MIN_NODES as f32).round().clamp(24.0, MIN_NODES as f32) as usize
+                }
+            }
+            GrowthForm::SingleCrown => 8,
+            GrowthForm::SingleTip => 14,
+            GrowthForm::Rosette => 5,
+        }
+    }
+
+    /// Old and big enough to flower (or shed spores).
     pub fn can_flower(&self) -> bool {
-        self.age_days() >= self.flowering_age() && self.living().count() >= MIN_NODES
+        let min_nodes = self.flowering_min_nodes();
+        let leaves_ok = self.body.growth_form == GrowthForm::Branching && self.body.max_height_m >= 6.0
+            || self.leaf_count() >= 3;
+        self.age_days() >= self.flowering_age() && self.living().count() >= min_nodes && leaves_ok
     }
 
     /// Flowering eagerness as -0.5..0.5 around the behaviour from before it existed.
@@ -128,21 +161,58 @@ impl Plant {
         self.flowers.iter().find(|f| f.node == node)
     }
 
-    /// Start a season's flowers at up to `n` shoot tips: side shoots in the best light first,
-    /// the leader only when there is no side shoot. Returns how many buds formed.
+    /// Start a season's flowers at up to `n` shoot tips (or lateral crown / basal inflorescences
+    /// for `SingleCrown` and `Rosette` plants so their apical crown never dies). Returns how many
+    /// buds formed.
     pub fn start_flowers(&mut self, n: usize) -> usize {
-        let mut tips: Vec<(usize, bool, f32)> = self
-            .living()
-            .filter(|(i, ph)| ph.tip && *i != 0 && self.flower_on(*i).is_none())
-            .map(|(i, ph)| (i, ph.order > 0, ph.light))
-            .collect();
-        tips.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)));
-        let side = tips.iter().filter(|t| t.1).count();
-        let take = if side > 0 { n.min(side) } else { n.min(tips.len()) };
-        for &(i, _, _) in tips.iter().take(take) {
-            self.phytomers[i].tip = false;
-            self.flowers.push(Flower { node: i, stage: Stage::Bud, days: 0.0, size: 0.0, starved: 0 });
-        }
+        let take = match self.body.growth_form {
+            GrowthForm::SingleCrown => {
+                // Inflorescences emerge below/around the apical crown without halting the sole apex.
+                let mut crown_nodes: Vec<(usize, f32)> = self
+                    .living()
+                    .filter(|(i, _)| *i != 0 && self.flower_on(*i).is_none())
+                    .map(|(i, ph)| (i, ph.top().y))
+                    .collect();
+                crown_nodes.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let take = n.min(6).min(crown_nodes.len());
+                for &(i, _) in crown_nodes.iter().take(take) {
+                    self.flowers.push(Flower { node: i, stage: Stage::Bud, days: 0.0, size: 0.0, starved: 0, took_tip: false });
+                }
+                take
+            }
+            GrowthForm::Rosette => {
+                // Basal rosettes send up flower stalks from leafy crown nodes without locking growth.
+                let mut nodes: Vec<(usize, f32)> = self
+                    .living()
+                    .filter(|(i, ph)| (ph.leaf.is_some() || ph.tip) && self.flower_on(*i).is_none())
+                    .map(|(i, ph)| (i, ph.light))
+                    .collect();
+                nodes.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let take = n.min(8).min(nodes.len());
+                for &(i, _) in nodes.iter().take(take) {
+                    self.flowers.push(Flower { node: i, stage: Stage::Bud, days: 0.0, size: 0.0, starved: 0, took_tip: false });
+                }
+                take
+            }
+            GrowthForm::Branching | GrowthForm::SingleTip => {
+                let mut tips: Vec<(usize, bool, f32)> = self
+                    .living()
+                    .filter(|(i, ph)| ph.tip && *i != 0 && self.flower_on(*i).is_none())
+                    .map(|(i, ph)| (i, ph.order > 0, ph.light))
+                    .collect();
+                tips.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)));
+                let side = tips.iter().filter(|t| t.1).count();
+                let take = if side > 0 { n.min(side) } else { n.min(tips.len()) };
+                for &(i, _, _) in tips.iter().take(take) {
+                    let pause_tip = self.body.growth_form == GrowthForm::Branching;
+                    if pause_tip {
+                        self.phytomers[i].tip = false;
+                    }
+                    self.flowers.push(Flower { node: i, stage: Stage::Bud, days: 0.0, size: 0.0, starved: 0, took_tip: pause_tip });
+                }
+                take
+            }
+        };
         let cost = take as f32 * FLOWER_COST;
         self.root_sugar -= cost;
         self.report.spent_growth += cost;
@@ -171,8 +241,11 @@ struct Day {
     fallen: Vec<(Vec3, u32)>,
 }
 
-/// Once its flower or fruit is gone, the shoot grows on from its tip again.
-fn regrow(p: &mut Plant, node: usize) {
+/// Once its flower or fruit is gone, a shoot whose tip was paused grows on from its tip again.
+fn regrow(p: &mut Plant, node: usize, took_tip: bool) {
+    if !took_tip {
+        return;
+    }
     if let Some(ph) = p.phytomers.get_mut(node) {
         if !ph.dead {
             ph.tip = true;
@@ -193,8 +266,8 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
     // Nor the nitrogen below what the leaves need.
     let n_floor = p.n_floor();
     let spf = p.seeds_per_fruit();
-    let pollination = p.kind().pollination;
-    let dry_only = p.kind().travel.row().dry_only;
+    let pollination = p.ways.pollination;
+    let dry_only = p.ways.travel.row().dry_only;
     let mut keep = Vec::with_capacity(p.flowers.len());
     let flowers = std::mem::take(&mut p.flowers);
     for mut f in flowers {
@@ -228,7 +301,7 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
                 } else if f.days >= OPEN_DAYS {
                     // Not visited: it withers.
                     p.litter += FLOWER_COST;
-                    regrow(p, f.node);
+                    regrow(p, f.node, f.took_tip);
                     continue;
                 }
             }
@@ -256,7 +329,7 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
                             if sugar_ok {
                                 day.dropped_n += 1;
                             }
-                            regrow(p, f.node);
+                            regrow(p, f.node, f.took_tip);
                             continue;
                         }
                     }
@@ -277,7 +350,7 @@ fn develop(p: &mut Plant, rain: f32, temp: f32, rng: &mut impl Rng) -> Day {
                     // The fruit falls (or bursts); its seeds travel, its flesh feeds the soil.
                     p.litter += FRUIT_COST * 0.5;
                     day.fallen.push((p.phytomers[f.node].top(), spf));
-                    regrow(p, f.node);
+                    regrow(p, f.node, f.took_tip);
                     continue;
                 }
             }
@@ -314,10 +387,10 @@ impl World {
         let mut notes: Vec<String> = Vec::new();
         let mut spore_spare = 0.0;
 
-        // Time to decide this season's flowers (its species' flowering season).
-        let window = p.kind().season.window();
+        // Time to decide this season's flowers (its own ways of living).
+        let window = p.ways.season.window();
         let in_window = rest == Rest::None && (window.0..=window.1).contains(&p.growing_days);
-        let spores = p.kind().pollination == Pollination::Spores;
+        let spores = p.ways.pollination == Pollination::Spores;
         // Not while last season's fruit still hangs.
         if in_window && p.bloom.decided != p.bloom.season && p.flowers.is_empty() && p.can_flower() {
             p.bloom.decided = p.bloom.season;
@@ -328,7 +401,11 @@ impl World {
             if spores {
                 if !p.bloom.spore_note {
                     p.bloom.spore_note = true;
-                    notes.push(format!("{name} is old enough to reproduce. Like every {}, it makes no flowers: it spreads by spores on the wind and by runners.", p.kind().common));
+                    let label = {
+                        let c = p.display_common();
+                        if c.is_empty() { p.display_binomial().to_string() } else { c.to_string() }
+                    };
+                    notes.push(format!("{name} is old enough to reproduce. Like every {label}, it makes no flowers: it spreads by spores on the wind and by runners."));
                 }
                 spore_spare = (p.root_sugar - p.store_floor()) * p.flowering;
             } else if p.flowering < 0.01 {
@@ -380,7 +457,13 @@ impl World {
         p.bloom.season_seeds += d.seeds;
         if d.opened > 0 && p.bloom.first_open.is_none() {
             p.bloom.first_open = Some(today);
-            notes.push("Your first flower has opened. Insects visit on warm, dry days; rain and cold keep them away.".to_string());
+            let pol_note = match p.ways.pollination {
+                Pollination::Insects => "Insects visit on warm, dry days; rain and cold keep them away.",
+                Pollination::Wind => "Wind carries the pollen; heavy rain washes it down.",
+                Pollination::Selfing => "It pollinates itself without waiting for insects.",
+                Pollination::Spores => "It spreads by spores on the wind.",
+            };
+            notes.push(format!("Your first flower has opened. {pol_note}"));
         }
         if d.set > 0 && p.bloom.first_fruit.is_none() {
             p.bloom.first_fruit = Some(today);
@@ -404,7 +487,12 @@ impl World {
             if b.season_seeds > 0 {
                 notes.push(format!("This season's fruit is done: {} seeds from {} flowers{dropped}. {} seeds in all.", b.season_seeds, b.flowers, b.seeds));
             } else if b.set == 0 {
-                notes.push(format!("No seeds this season: none of {} flowers was visited by insects. Rain and cold keep them away.", b.flowers));
+                let why = match p.ways.pollination {
+                    Pollination::Insects => "none of them was visited by insects. Rain and cold keep them away.",
+                    Pollination::Wind => "the wind set no fruit. Heavy rain washes pollen down.",
+                    Pollination::Selfing | Pollination::Spores => "none of them set fruit.",
+                };
+                notes.push(format!("No seeds this season ({} flowers): {why}", b.flowers));
             } else {
                 notes.push(format!("No seeds this season: the young fruit was dropped when {} ran short ({} of {}).", short(b), b.dropped, b.set));
             }

@@ -149,7 +149,10 @@ fn wanted_kit(sim: &Sim, look: &super::paper::PaperLook, _gaea: &super::gaea::Ga
     if !look.0 {
         return None;
     }
-    organs::kit(sim.0.player.display_binomial()).or_else(|| organs::kit(sim.0.player.kind().binomial))
+    if let Some(custom_bin) = sim.0.player.custom_binomial.as_deref() {
+        return organs::kit(custom_bin);
+    }
+    organs::kit(sim.0.player.display_binomial())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1281,7 +1284,7 @@ mod sway_tests {
         for stage in [Stage::Bud, Stage::Open, Stage::Fruit, Stage::Ripe] {
             for travel in [SeedTravel::Pods, SeedTravel::Animals, SeedTravel::Drop, SeedTravel::Water] {
                 let (mut p, mut n, mut c) = (Vec::new(), Vec::new(), Vec::new());
-                let f = Flower { node: 0, stage, days: 5.0, size: 0.8, starved: 0 };
+                let f = Flower { node: 0, stage, days: 5.0, size: 0.8, starved: 0, took_tip: true };
                 flower_mesh(&mut p, &mut n, &mut c, &f, Vec3::Y, Vec3::Y, Vec3::X, Vec3::Z, 0.008, Color::WHITE, pal::FLOWER_HEART, Color::srgb(0.8, 0.2, 0.1), travel, None);
                 assert!(!p.is_empty(), "{stage:?} / {travel:?}");
                 assert_eq!(p.len(), n.len());

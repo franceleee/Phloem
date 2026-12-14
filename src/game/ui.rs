@@ -243,19 +243,19 @@ fn spawn_ui(mut commands: Commands) {
         .spawn((
             panel_node(Node {
                 position_type: PositionType::Absolute,
-                top: px(BAR_H + 10.0),
+                top: px(BAR_H + 8.0),
                 left: px(10),
                 width: px(LEFT_W),
-                padding: UiRect::all(px(12)),
+                padding: UiRect::all(px(10)),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(5),
+                row_gap: px(4),
                 ..default()
             }),
             Hud,
         ))
         .with_children(|p| {
-            p.spawn((Text::new(""), font(TYPE_TITLE), TextColor(TEXT), NameText, Node { margin: UiRect::bottom(px(4)), ..default() }));
-            p.spawn((Text::new(""), font(TYPE_BODY), TextColor(MUTED), DeadText, RelativeCursorPosition::default(), Tip(super::guide_text::tip("species"))));
+            p.spawn((Text::new(""), font(TYPE_TITLE), TextColor(TEXT), NameText, Node { margin: UiRect::bottom(px(2)), ..default() }));
+            p.spawn((Text::new(""), font(TYPE_SMALL), TextColor(MUTED), DeadText, RelativeCursorPosition::default(), Tip(super::guide_text::tip("species"))));
             for (label, stat, tip) in [
                 ("Height", Stat::Height, "height"),
                 ("Leaves", Stat::Leaves, "leaves"),
@@ -636,7 +636,7 @@ fn update_texts(
         Query<&mut Text, With<LogText>>,
         Query<&mut Text, With<LegendText>>,
         Query<&mut Text, With<ToastText>>,
-        Query<&mut Text, With<DeadText>>,
+        Query<(&mut Text, &mut Tip), With<DeadText>>,
     )>,
     mut vis: ParamSet<(Query<(&mut Visibility, &mut Node), With<LegendPanel>>, Query<&mut Visibility, With<PausedBanner>>)>,
     mut meters: Query<(&mut Node, &Meter), Without<LegendPanel>>,
@@ -654,15 +654,22 @@ fn update_texts(
     if let Ok(mut t) = texts.p1().single_mut() {
         t.0 = w.player_name.clone();
     }
-    if let Ok(mut t) = texts.p6().single_mut() {
+    if let Ok((mut t, mut tip)) = texts.p6().single_mut() {
         let s = if p.alive {
-            let k = p.kind();
-            format!("{}, {}", k.binomial, k.common)
+            format!("{}\n{}", p.display_species_label(), p.body.ui_label())
         } else {
             "Your plant has died.".into()
         };
         if t.0 != s {
             t.0 = s;
+        }
+        let wanted_tip = if p.alive {
+            format!("{}\nStructure: {}.\nWays: {}.", p.display_species_label(), p.body.summary(), p.ways_summary())
+        } else {
+            super::guide_text::tip("species")
+        };
+        if tip.0 != wanted_tip {
+            tip.0 = wanted_tip;
         }
     }
     let r = &p.report;
@@ -802,16 +809,29 @@ fn tooltip(
             s
         }),
         HoverTarget::Node(i) => p.phytomers.get(i).map(|ph| {
-            let bud = match ph.axil {
-                Bud::Dormant if ph.woken => "woken, grows when sugar allows",
-                Bud::Dormant => "dormant. Click to wake it",
-                Bud::Pinched => "pinched. Click to release it",
-                Bud::Spent => "grown into a branch",
+            use crate::sim::species::Pollination;
+            use crate::sim::structure::GrowthForm;
+            let bud = if !p.can_toggle_bud() {
+                "suppressed (single-crown growth)"
+            } else {
+                match ph.axil {
+                    Bud::Dormant if ph.woken => "woken, grows when sugar allows",
+                    Bud::Dormant if p.body.growth_form == GrowthForm::SingleTip => "dormant. Click to wake an extra vine tip",
+                    Bud::Dormant => "dormant. Click to wake it",
+                    Bud::Pinched => "pinched. Click to release it",
+                    Bud::Spent => "grown into a branch",
+                }
+            };
+            let open_wait = match p.ways.pollination {
+                Pollination::Insects => "\nOpen flower, waiting for insects",
+                Pollination::Wind => "\nOpen flower, wind-pollinated",
+                Pollination::Selfing => "\nOpen flower, self-pollinating",
+                Pollination::Spores => "\nSpore-bearing node",
             };
             let tip = match p.flower_on(i) {
                 Some(f) => match f.stage {
                     Stage::Bud => "\nFlower bud",
-                    Stage::Open => "\nOpen flower, waiting for insects",
+                    Stage::Open => open_wait,
                     Stage::Fruit => "\nFruit, ripening",
                     Stage::Ripe => "\nRipe fruit, about to fall",
                 },
@@ -820,18 +840,26 @@ fn tooltip(
             };
             let st = p.subtree_stats(i);
             let mut s = format!(
-                "Node {}{}\nBud: {}\nLight {}   Sugar {:.3} g\nStem {:.1} mm thick\n{}: {}, net {:+.3} g/d{}",
+                "Node {}{}\nBud: {}\nLight {}   Sugar {:.3} g\nStem {:.1} mm thick ({})\n{}: {}, net {:+.3} g/d{}",
                 i,
                 tip,
                 bud,
                 pct(ph.light),
                 ph.sugar,
                 ph.radius * 2000.0,
+                p.body.tissue.name().to_lowercase(),
                 if i == 0 { "Whole plant" } else { "Branch" },
                 count(st.leaves, "leaf", "leaves"),
                 st.net_daily,
                 if p.rest == Rest::None && st.net_daily < -0.001 { " (losing sugar)" } else { "" }
             );
+            if p.body.growth_form == GrowthForm::SingleTip {
+                if p.anchored_host.is_some() {
+                    s.push_str("\nClimbing: anchored to a host trunk");
+                } else {
+                    s.push_str("\nClimbing: searching for a nearby trunk");
+                }
+            }
             if i != 0 && st.storm_risk > 0.01 {
                 s.push_str(if st.storm_risk < 0.25 {
                     "\nStems: steady"
@@ -960,6 +988,15 @@ fn tooltip(
 
 /// The Flowering line: what is on the plant, the seeds made, or whether it is ready.
 fn flowering_text(p: &crate::sim::plant::Plant) -> String {
+    if p.ways.pollination == crate::sim::species::Pollination::Spores {
+        return if !p.alive {
+            "spores".to_string()
+        } else if p.can_flower() {
+            "spores (ready)".to_string()
+        } else {
+            "spores (not yet)".to_string()
+        };
+    }
     let flowers = p.flowers.iter().filter(|f| matches!(f.stage, Stage::Bud | Stage::Open)).count();
     let fruit = p.flowers.len() - flowers;
     let seeds = p.bloom.seeds;

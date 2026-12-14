@@ -79,7 +79,7 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] Steer the roots: click the soil in Below; the root zone stretches toward the spot (densest at its far end), 2 cm a day while growing, for sugar; rock stops it; the autopilot steers toward rich or damp soil when short
 - [x] First flower and seed: from the second to fourth year (DNA: soft wood and many seeds flower young), early in a growing season with sugar to spare; tips stop growing, insects pollinate on warm dry days, fruit ripens on stored sugar; Flowers setting; a life moment, not a win
 - [x] The cards by binomial (Genus_species_kind.jpg); 59 species cut into paper; rainforest neighbours are real species of their growth form, named by binomial
-- [ ] Cardboard diorama graphics pass (1080p 60 fps target; see `SPECIES_WORKFLOW.md` for adding species and the four per-species habits—Tree, Vining, Herbaceous, Air—regardless of genus):
+- [ ] Cardboard diorama graphics pass (1080p 60 fps target; see `SPECIES_WORKFLOW.md` for adding species using the Meristem-First `PlantBody` + `PlantWays` model):
   - [x] Phase 1: baked die-cut cardboard edges (`tools/make_paper.py`), gently V-folded/curved card meshes with facet shading, hand-placed standee lean, and sun-stretched floor shadows (`src/game/paper.rs`)
   - [x] Phase 2: shader-driven travelling breeze sway and cursor-hover rustle
   - [x] Phase 3: shape-guided block cutting and stop-motion modular growth on invisible branch anchors

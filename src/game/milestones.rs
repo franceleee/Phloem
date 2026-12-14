@@ -7,6 +7,7 @@
 use super::{Phase, Sim};
 use crate::sim::events::HazardKind;
 use crate::sim::plant::Bud;
+use crate::sim::structure::GrowthForm;
 use crate::sim::world::World;
 use bevy::prelude::*;
 use std::collections::HashSet;
@@ -24,8 +25,8 @@ const YOUNG_DAYS: f32 = 400.0;
 /// A seedling's first true leaves come within this many days (later, leaves coming back after a
 /// rest are not a first).
 const TRUE_LEAF_DAYS: f32 = 90.0;
-/// Height marks (m) announced as the plant passes them.
-const MARKS: [f32; 6] = [0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
+/// Height marks (m) announced as the plant passes them (25 cm only for low-stature bodies).
+const MARKS: [f32; 7] = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
 
 /// What the plant had yesterday.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -34,6 +35,7 @@ pub struct Seen {
     pub seed: u64,
     pub leaves: usize,
     pub branches: usize,
+    pub anchored: bool,
     pub height: f32,
     pub hazard: Option<HazardKind>,
     /// Neighbours taller than the plant that shaded it yesterday: id and height.
@@ -48,6 +50,7 @@ pub fn look(w: &World) -> Seen {
         seed: w.seed,
         leaves: p.leaf_count(),
         branches: p.living().filter(|(_, ph)| ph.axil == Bud::Spent).count(),
+        anchored: p.anchored_host.is_some(),
         height: h,
         hazard: w.hazards.current.as_ref().map(|z| z.kind),
         shaders: w.shade_rivals.iter().filter_map(|(id, _)| w.rivals.iter().find(|r| r.id == *id && r.alive && r.height > h)).map(|r| (r.id, r.height)).collect(),
@@ -80,9 +83,22 @@ pub fn lines(w: &World, before: &Seen, now: &Seen, told: &mut HashSet<String>) -
         out.push("Your plant has unfolded its first true leaves.".to_string());
     }
     if before.branches == 0 && now.branches > 0 && p.age_days() < 2.0 * 365.0 {
-        out.push("Your plant has grown its first branch.".to_string());
+        match p.body.growth_form {
+            GrowthForm::Branching => out.push("Your plant has grown its first branch.".to_string()),
+            GrowthForm::Rosette => out.push("Your rosette has sent out its first side frond.".to_string()),
+            GrowthForm::SingleTip => out.push("Your vine has sprouted an extra climbing shoot.".to_string()),
+            GrowthForm::SingleCrown => {}
+        }
+    }
+    if !before.anchored && now.anchored && p.body.growth_form == GrowthForm::SingleTip {
+        if told.insert("anchored".to_string()) {
+            out.push("Your vine latched onto a nearby trunk and began climbing toward the canopy.".to_string());
+        }
     }
     for m in MARKS {
+        if m < 0.5 && !p.body.is_low() {
+            continue;
+        }
         if before.height < m && now.height >= m {
             out.push(if m < 1.0 { format!("Your plant is {:.0} cm tall.", m * 100.0) } else if m == 1.0 { "Your plant is a metre tall.".to_string() } else { format!("Your plant is {m:.0} metres tall.") });
         }

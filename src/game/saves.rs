@@ -157,7 +157,10 @@ pub fn write_save(path: &Path, world: &World, day_frac: f32, created: u64) -> Re
         game_version: env!("CARGO_PKG_VERSION"),
         name: &world.player_name,
         biome: world.biome().name(),
-        species: world.player.kind().common,
+        species: {
+            let c = world.player.display_common();
+            if c.is_empty() { world.player.display_binomial() } else { c }
+        },
         year: world.climate.year(),
         season: world.climate.season().name(),
         created,

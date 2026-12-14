@@ -7,9 +7,8 @@
 //!    typed tissue `VectorKind`) that directly drive the 3D meshes and can derive coherent DNA.
 //! 2. **Surface & Material (`SurfaceStyle`)**: "painted on" properties (leaf/bark/petal/stamen/
 //!    fruit/autumn colours and custom PNG texture filenames) layered onto the geometry.
-//! 3. **DNA & Ecology**: all 21 simulation genes (typical + variation range), ways of living
-//!    (`Habit`, `Pollination`, `SeedTravel`, `Runners`, `Season`), biome assignments, and
-//!    Add-or-Replace pack rules.
+//! 3. **DNA & Ecology**: all 21 simulation genes (typical + variation range), structure & ways
+//!    of living (`PlantBody`, `PlantWays`), biome assignments, and Add-or-Replace pack rules.
 
 use super::biome::Biome;
 use super::dna::Dna;

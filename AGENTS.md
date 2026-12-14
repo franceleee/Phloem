@@ -4,14 +4,6 @@ Read README.md, VISION.md, ROADMAP.md, the end of WORKLOG.md, and any AGENTS.md 
 
 ## Plant Architecture & Art Rule
 - Build with `CARGO_HOME=E:\dev\toolchains\cargo-home`. Never delete `target`.
-- Simulation first, art is optional: `src/sim/` owns all plant shapes, anchors, traits, and species without depending on PNGs, `assets/`, or art-generated files. Never require or generate art to add or test plants.
-- Use one 3-layer model everywhere (no duplicate category enums):
-  1. **Body (`BaseStructure` + `Subtype`), physical shape only:** `Tree` (`BroadleafTree`, `Conifer`, `Palm`, `Columnar`), `Shrub` (`WoodyShrub`, `Scrub`), `Herbaceous` (`BroadleafHerb`, `Fern`, `Graminoid`, `Succulent`), `Vining` (`Liana`, `Creeper`), and later `Mat` (`Moss`, `Lichen`).
-  2. **Anchor (`Anchor`), where it attaches:** `Soil`, `Epiphyte`, `Aquatic`, `Parasitic` (never put these inside Body).
-  3. **Traits & DNA:** `Pollination`, `SeedTravel`, `Runners`, `Season`, `traps`, and gene values.
-
-## Plant Architecture & Art Rule
-- Build with `CARGO_HOME=E:\dev\toolchains\cargo-home`. Never delete `target`.
 - Simulation first, art is optional: `src/sim/` owns all plant shapes, heights, traits, and species without depending on PNGs, `assets/`, or art-generated `FLORA`. Never require or generate art to add or test plants.
 - Use one Meristem-First model everywhere (`src/sim/structure.rs`, no duplicate form/habit enums):
   1. **`PlantBody` (shared by `Plant`, `Rival`, `SpeciesRow`, `CatalogSpecies`, and `CustomPlant`):** `GrowthForm` (`Branching`, `SingleCrown`, `SingleTip`, `Rosette`), `VectorKind` (`Woody`, `GreenStem`, `Succulent`, `Fibrous`), explicit `max_height_m`, and additive `NutrientFlags` (`epiphyte`, `carnivorous`, `parasitic`, each reducing solo soil-root uptake).

@@ -1259,7 +1259,7 @@ fn sync_studio_preview(
         tips.reverse();
         tips.truncate(10);
         for node in tips {
-            p.flowers.push(Flower { node, stage, days: 6.0, size: 1.0, starved: 0 });
+            p.flowers.push(Flower { node, stage, days: 6.0, size: 1.0, starved: 0, took_tip: false });
         }
     }
 

@@ -1,5 +1,5 @@
 # src/sim Rules
-- Do not import or depend on `src/game/`, `assets/`, `FLORA`, or paper-cutout card files. `species.rs` owns its definitions directly.
-- Derive `BaseStructure` deterministically from `Subtype` via a `Subtype::base(&self) -> BaseStructure` method. Never store `base` and `subtype` as two separate fields that could disagree.
-- In `lifestyles.rs`, check `Anchor::Epiphyte` for aerial nitrogen and rain catch instead of a body habit. Keep existing `traps` and `parasite` mechanics working.
+- Do not import or depend on `src/game/`, `assets/`, `FLORA`, or paper-cutout card files. `species.rs` owns the simulation species catalog directly.
+- Use the single Meristem-First model (`PlantBody` + `PlantWays` in `src/sim/structure.rs`) everywhere across `Plant`, `Rival`, `SoilSeed`, `Species`, `SpeciesRow`, `CatalogSpecies`, and `CustomPlant`. Never introduce duplicate form or habit enums.
+- In `lifestyles.rs`, `plant.rs`, and `rival.rs`, read `body.nutrients` (`epiphyte`, `carnivorous`, `parasitic`) for aerial nitrogen, traps, and root parasitism, and apply the corresponding soil-uptake reductions uniformly.
 - Keep existing saves and `plant.json` files loading cleanly using `#[serde(default)]` or serde aliases.

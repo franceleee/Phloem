@@ -91,13 +91,39 @@ impl VectorKind {
         matches!(self, VectorKind::Woody)
     }
 
-    /// Relative stem carbon construction factor for rival allometry.
+    /// Relative stem carbon construction factor for stem mass & rival allometry.
     pub fn wood_k_mult(self) -> f32 {
         match self {
             VectorKind::Woody => 1.0,
             VectorKind::Fibrous => 0.62,
             VectorKind::Succulent => 0.45,
             VectorKind::GreenStem => 0.22,
+        }
+    }
+
+    /// Bending load multiplier in wind/buckling (< 1.0 means flexible stem that bends rather than snaps).
+    pub fn flexibility(self) -> f32 {
+        match self {
+            VectorKind::Woody => 1.0,
+            VectorKind::Succulent => 0.72,
+            VectorKind::Fibrous => 0.55,
+            VectorKind::GreenStem => 0.50,
+        }
+    }
+
+    /// Transpiration multiplier (< 1.0 for water-conserving succulent tissue).
+    pub fn transpiration_mult(self) -> f32 {
+        match self {
+            VectorKind::Succulent => 0.78,
+            _ => 1.0,
+        }
+    }
+
+    /// Elongation speed multiplier (succulents trade vertical race speed for water storage).
+    pub fn elongation_mult(self) -> f32 {
+        match self {
+            VectorKind::Succulent => 0.80,
+            _ => 1.0,
         }
     }
 }
@@ -145,6 +171,25 @@ impl NutrientFlags {
 
     pub fn any(self) -> bool {
         self.epiphyte || self.carnivorous || self.parasitic
+    }
+
+    /// Plain-English label for the UI and species cards ("Soil", "Epiphyte", "Carnivorous + Epiphyte", ...).
+    pub fn label(self) -> String {
+        let mut parts = Vec::new();
+        if self.epiphyte {
+            parts.push("Epiphyte");
+        }
+        if self.carnivorous {
+            parts.push("Carnivorous");
+        }
+        if self.parasitic {
+            parts.push("Parasitic");
+        }
+        if parts.is_empty() {
+            "Soil roots".to_string()
+        } else {
+            parts.join(" + ")
+        }
     }
 }
 
@@ -217,6 +262,34 @@ impl PlantBody {
     /// Whether this body is low ground stature (<= 1.5 m).
     pub fn is_low(self) -> bool {
         self.max_height_m <= 1.5
+    }
+
+    /// Light half-saturation point (mol/m2/day) for photosynthesis: forest-floor rosettes,
+    /// understory palms, and trunk-climbing vines saturate at lower light than open-canopy
+    /// branching plants (`Branching` keeps the standard 14.0 curve so all DNA trade-offs hold).
+    pub fn light_half_sat(self) -> f32 {
+        match self.growth_form {
+            GrowthForm::Rosette => 6.5,
+            GrowthForm::SingleTip => 9.0,
+            GrowthForm::SingleCrown => {
+                if self.max_height_m < 4.0 { 8.0 } else { 12.5 }
+            }
+            GrowthForm::Branching => 14.0,
+        }
+    }
+
+    /// Compact one-line summary of the plant's physical structure for UI & tooltips.
+    pub fn summary(self) -> String {
+        let h = if self.max_height_m < 1.0 {
+            format!("{:.0} cm max", self.max_height_m * 100.0)
+        } else {
+            format!("{:.1} m max", self.max_height_m)
+        };
+        if self.nutrients.any() {
+            format!("{}, {}, {h}, {}", self.ui_label(), self.tissue.name().to_lowercase(), self.nutrients.label().to_lowercase())
+        } else {
+            format!("{}, {}, {h}", self.ui_label(), self.tissue.name().to_lowercase())
+        }
     }
 
     /// Plain-English player-facing label computed from structure + tissue + height.
@@ -403,5 +476,141 @@ mod tests {
         carn.body.nutrients.carnivorous = true;
         carn.compute_demand(&soil, 0.8, 25.0);
         assert!(carn.n_demand < normal.n_demand * 0.5, "carnivore has reduced soil N demand: {} vs {}", carn.n_demand, normal.n_demand);
+    }
+
+    #[test]
+    fn non_starter_catalog_species_preserve_identity_lineage_and_runners() {
+        use crate::sim::species::catalog_by_binomial;
+        use crate::sim::world::World;
+        let alocasia = catalog_by_binomial("Alocasia baginda").expect("Alocasia baginda in catalog");
+        let mut w = World::new_in(17, Biome::Rainforest);
+        w.rivals.clear();
+        w.soil.rock.iter_mut().for_each(|r| *r = false);
+        w.ground_light.iter_mut().for_each(|l| *l = 1.0);
+        w.plant_player_catalog(alocasia, alocasia.typical(), "Dragon", Default::default());
+
+        assert_eq!(w.player.display_binomial(), "Alocasia baginda");
+        assert_eq!(w.player.display_common(), "dragon scale");
+        assert_eq!(w.player.body, alocasia.body);
+        assert_eq!(w.player.ways, alocasia.ways_struct());
+
+        // Rhizomes must trigger from `player.ways.runners` and spawn matching Alocasia rosettes!
+        w.player.phytomers[0].age = 240.0;
+        w.player.root_sugar = 80.0;
+        for _ in 0..300 {
+            w.climate.day += 1;
+            w.runner_step(Rest::None);
+        }
+        let child = w
+            .rivals
+            .iter()
+            .find(|r| r.alive && r.lineage.as_ref().is_some_and(|l| l.runner))
+            .expect("Alocasia rhizome rooted");
+        assert_eq!(child.body, alocasia.body, "offspring keeps Alocasia Rosette PlantBody");
+        assert_eq!(child.ways, alocasia.ways_struct(), "offspring keeps Alocasia PlantWays");
+        assert_eq!(w.species[child.species as usize].name, "Alocasia baginda");
+
+        // Forking to the offspring preserves binomial, common name, body, and ways.
+        let cid = child.id;
+        assert!(w.play_as_offspring(cid));
+        assert_eq!(w.player.display_binomial(), "Alocasia baginda");
+        assert_eq!(w.player.display_common(), "dragon scale");
+        assert_eq!(w.player.body, alocasia.body);
+        assert_eq!(w.player.ways, alocasia.ways_struct());
+    }
+
+    #[test]
+    fn palm_rosette_and_vine_can_mature_and_flower_without_locking_palm_apex() {
+        use crate::sim::species::{catalog_by_binomial, Pollination};
+        let mut rng = ChaCha8Rng::seed_from_u64(31);
+        let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
+        let soil = Soil::generate_with(16, 16, 0.5, 2, &Biome::Rainforest.params().soil);
+
+        // SingleCrown palm matures and blooms laterally without ever disabling its sole apical tip.
+        let palm_cat = catalog_by_binomial("Licuala grandis").unwrap();
+        let mut palm = Plant::new(palm_cat.typical(), Vec3::ZERO);
+        palm.apply_catalog(palm_cat);
+        for _ in 0..160 {
+            field.clear();
+            palm.refresh_geometry();
+            palm.deposit_leaves(&mut field);
+            palm.update_light(&field);
+            palm.compute_demand(&soil, 0.7, 26.0);
+            let (w, n) = (palm.water_demand, palm.n_demand);
+            palm.step(w, n, 30.0, 26.0, 21.0, Rest::None, &mut rng, &field);
+        }
+        palm.phytomers[0].age = palm.flowering_age() + 10.0;
+        palm.root_sugar = 50.0;
+        palm.n_pool = 2.0;
+        assert!(palm.can_flower(), "SingleCrown palm reaches flowering maturity");
+        let made = palm.start_flowers(4);
+        assert!(made > 0, "palm formed flower buds");
+        assert!(palm.living().filter(|(_, ph)| ph.tip).count() == 1, "palm kept its single apical tip active");
+        assert!(palm.flowers.iter().all(|f| !f.took_tip), "palm flowers are lateral and do not pause the apex");
+
+        // Rosette herb matures young at a handful of nodes.
+        let herb_cat = catalog_by_binomial("Alocasia baginda").unwrap();
+        let mut herb = Plant::new(herb_cat.typical(), Vec3::ZERO);
+        herb.apply_catalog(herb_cat);
+        for _ in 0..140 {
+            field.clear();
+            herb.refresh_geometry();
+            herb.deposit_leaves(&mut field);
+            herb.update_light(&field);
+            herb.compute_demand(&soil, 0.7, 26.0);
+            let (w, n) = (herb.water_demand, herb.n_demand);
+            herb.step(w, n, 24.0, 26.0, 21.0, Rest::None, &mut rng, &field);
+        }
+        herb.phytomers[0].age = herb.flowering_age() + 10.0;
+        assert!(herb.can_flower(), "Rosette herb reaches flowering maturity at {} nodes", herb.living().count());
+        assert!(herb.start_flowers(3) > 0, "rosette formed flowers");
+        assert_ne!(herb.ways.pollination, Pollination::Spores);
+    }
+
+    #[test]
+    fn vector_kind_physics_and_dead_snag_persistence() {
+        use crate::sim::world::World;
+        let soil = Soil::generate_with(16, 16, 0.5, 1, &Biome::Desert.params().soil);
+        let mut woody = Plant::new(Dna::from_str(""), Vec3::ZERO);
+        woody.body = PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 4.0, NutrientFlags::default());
+        woody.refresh_geometry();
+        woody.compute_demand(&soil, 2.0, 32.0);
+
+        let mut succ = Plant::new(Dna::from_str(""), Vec3::ZERO);
+        succ.body = PlantBody::new(GrowthForm::Branching, VectorKind::Succulent, 4.0, NutrientFlags::default());
+        succ.refresh_geometry();
+        succ.compute_demand(&soil, 2.0, 32.0);
+        assert!(succ.report.water_demand < woody.report.water_demand * 0.9, "succulent transpires less water");
+
+        let mut fib = Plant::new(Dna::from_str(""), Vec3::ZERO);
+        fib.body = PlantBody::new(GrowthForm::Branching, VectorKind::Fibrous, 4.0, NutrientFlags::default());
+        fib.refresh_geometry();
+        assert!(fib.branch_static_load(0) < woody.branch_static_load(0), "fibrous stem bends more flexibly than rigid wood");
+
+        // Dead snags must survive the 30-day rival cleanup while `snag_days > 0`.
+        let mut w = World::new_in(9, Biome::Rainforest);
+        let tall_id = w.rivals.iter_mut().find(|r| r.alive && r.height >= 2.0).map(|r| {
+            r.die();
+            r.id
+        }).expect("rainforest has tall rival");
+        w.climate.day = 29;
+        w.step_day(); // day 30 triggers retention check
+        assert!(w.rivals.iter().any(|r| r.id == tall_id && !r.alive && r.snag_days > 0.0), "dead snag persists past day-30 cleanup");
+    }
+
+    #[test]
+    fn single_crown_blocks_bud_toggling_and_autopilot_respects_it() {
+        use crate::sim::species::catalog_by_binomial;
+        use crate::sim::world::World;
+        let palm_cat = catalog_by_binomial("Mauritia flexuosa").unwrap();
+        let mut w = World::new_in(13, Biome::Rainforest);
+        w.plant_player_catalog(palm_cat, palm_cat.typical(), "Palm", Default::default());
+        assert!(!w.player.can_toggle_bud());
+        assert!(w.player.toggle_bud(0).is_none());
+        w.autopilot = true;
+        for _ in 0..90 {
+            w.step_day();
+        }
+        assert!(w.player.living().all(|(_, ph)| ph.order == 0 && !ph.woken), "autopilot never wakes side buds on SingleCrown");
     }
 }

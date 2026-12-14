@@ -20,7 +20,7 @@ pub fn effective_stomata(setting: f32, water_status: f32, caution: f32) -> f32 {
     (setting * close).clamp(0.0, 1.0)
 }
 
-/// Gross carbon gain of a leaf surface for one day, grams C.
+/// Gross carbon gain of a leaf surface for one day, grams C (standard canopy half-saturation 14.0).
 /// - `area`: leaf area m2
 /// - `light`: fraction of open-sky light reaching it (0..1)
 /// - `par`: today's open-sky PAR, mol/m2/day
@@ -28,9 +28,16 @@ pub fn effective_stomata(setting: f32, water_status: f32, caution: f32) -> f32 {
 /// - `n_status`: leaf nitrogen relative to target (0..1+)
 /// - `stomata`: effective conductance 0..1
 pub fn photosynthesis(area: f32, light: f32, par: f32, capacity: f32, n_status: f32, stomata: f32, temp: f32) -> f32 {
+    photosynthesis_k(area, light, par, capacity, n_status, stomata, temp, 14.0)
+}
+
+/// Gross carbon gain with an explicit light half-saturation point `half_sat` (mol/m2/day):
+/// lower values represent shade-adapted forest-floor leaves (`Rosette`, low climbers/palms).
+#[allow(clippy::too_many_arguments)]
+pub fn photosynthesis_k(area: f32, light: f32, par: f32, capacity: f32, n_status: f32, stomata: f32, temp: f32, half_sat: f32) -> f32 {
     let i = par * light.clamp(0.0, 1.0);
     let amax = 11.0 * capacity * n_status.clamp(0.1, 1.2) * temp_factor(temp);
-    let light_resp = i / (i + 14.0);
+    let light_resp = i / (i + half_sat.max(1.0));
     let co2 = stomata / (stomata + 0.25) * 1.25;
     (area * amax * light_resp * co2).max(0.0)
 }

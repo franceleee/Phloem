@@ -537,7 +537,18 @@ mod tests {
         let k = wk.rivals.iter().position(|r| r.alive).unwrap();
         wk.rivals[k].x = wk.fungus.x;
         wk.rivals[k].z = wk.fungus.z;
-        wk.rivals[k].lineage = Some(super::super::offspring::Lineage { generation: 1, mother: 0, born: 1, runner: false, species: 0 });
+        wk.rivals[k].lineage = Some(super::super::offspring::Lineage {
+            generation: 1,
+            mother: 0,
+            born: 1,
+            runner: false,
+            species: 0,
+            binomial: None,
+            common: None,
+            custom_id: None,
+            custom_morphology: None,
+            custom_surface: None,
+        });
         let (n0, c0) = (wk.rivals[k].n_pool, wk.rivals[k].reserve);
         wk.fungus_step(Rest::None);
         assert!(wk.rivals[k].n_pool > n0 && wk.rivals[k].reserve > c0, "kin deal feeds nearby lineage");

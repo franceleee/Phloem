@@ -7,10 +7,9 @@ use super::events::{HazardKind, Hazards};
 use super::light::LightField;
 use super::plant::Plant;
 use super::autopilot::AutopilotState;
-use super::flora::{FloraForm, FLORA};
 use super::rival::{species_name, Rival};
-use super::species::body_by_binomial;
-use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor, VectorKind};
+use super::species::{body_by_binomial, catalog, catalog_by_binomial, common_by_binomial, CatalogSpecies, Pollination};
+use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor};
 use super::seeds::SeedSource;
 use super::light::EXTINCTION_K;
 use super::soil::{share_uptake_detailed, RootZone, Soil, LAYERS};
@@ -52,11 +51,19 @@ fn germination_text(name: &str) -> String {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Species {
-    /// The binomial of the real species it is drawn as ("Hura crepitans"), or a made-up name.
+    /// The binomial of the real species ("Hura crepitans"), or a made-up name in non-rainforest biomes.
     pub name: String,
+    /// Common name when assigned from the simulation catalog ("sandbox tree").
+    #[serde(default)]
+    pub common: String,
     pub dna: Dna,
-    /// The real species it is drawn as and named by (index into `flora::FLORA`): rainforest only,
-    /// where the life-stage cards are.
+    /// Simulation-owned `PlantBody` assigned from `species::catalog()` (rainforest / lineage).
+    #[serde(default)]
+    pub body: Option<PlantBody>,
+    /// Simulation-owned `PlantWays` assigned from `species::catalog()` (rainforest / lineage).
+    #[serde(default)]
+    pub ways: Option<PlantWays>,
+    /// Legacy art index kept only for backwards-compatible deserialization of older saves.
     #[serde(default)]
     pub flora: Option<u16>,
 }
@@ -285,9 +292,7 @@ impl World {
         }
         let mut player = Plant::new(player_dna, origin);
         let sp_idx = player.kind_index();
-        player.species = Some(sp_idx as u16);
-        player.body = super::species::SPECIES[sp_idx].body;
-        player.ways = super::species::SPECIES[sp_idx].ways_struct();
+        player.apply_starter(sp_idx);
         let mut w = Self {
             gaea: Default::default(),
             seed,
@@ -377,9 +382,39 @@ impl World {
         self.player = Plant::new(dna, origin);
         self.player.apply_sprout_start(start);
         let sp_idx = self.player.kind_index();
-        self.player.species = Some(sp_idx as u16);
-        self.player.body = super::species::SPECIES[sp_idx].body;
-        self.player.ways = super::species::SPECIES[sp_idx].ways_struct();
+        self.player.apply_starter(sp_idx);
+        self.finish_plant_player(name, start);
+    }
+
+    /// Put a specific starter species seed in the ground (explicitly keeping that starter's body & ways).
+    pub fn plant_player_starter(&mut self, idx: usize, dna: Dna, name: &str, start: super::site::SproutStart) {
+        let origin = self.player.origin;
+        self.player = Plant::new(dna, origin);
+        self.player.apply_sprout_start(start);
+        self.player.apply_starter(idx);
+        self.finish_plant_player(name, start);
+    }
+
+    /// Put any simulation catalog species (all 43+ species) in the ground.
+    pub fn plant_player_catalog(&mut self, cat: &CatalogSpecies, dna: Dna, name: &str, start: super::site::SproutStart) {
+        let origin = self.player.origin;
+        self.player = Plant::new(dna, origin);
+        self.player.apply_sprout_start(start);
+        self.player.apply_catalog(cat);
+        self.finish_plant_player(name, start);
+    }
+
+    /// Put a custom Plant Studio species in the ground.
+    pub fn plant_player_custom(&mut self, cp: &super::custom::CustomPlant, dna: Dna, name: &str, start: super::site::SproutStart) {
+        let origin = self.player.origin;
+        self.player = Plant::new(dna, origin);
+        self.player.apply_sprout_start(start);
+        self.player.apply_custom(cp);
+        self.finish_plant_player(name, start);
+    }
+
+    fn finish_plant_player(&mut self, name: &str, start: super::site::SproutStart) {
+        self.player.season_rest = self.biome().params().climate.rest;
         self.player.refresh_geometry();
         self.season_stats = SeasonStats::begin(self.player.height());
         self.canopy_war_announced = false;
@@ -421,7 +456,7 @@ impl World {
                 dna = dna.with(gene, self.rng.random_range(lo..hi));
             }
             let name = species_name(&dna);
-            self.species.push(Species { name, dna, flora: None });
+            self.species.push(Species { name, common: String::new(), dna, body: None, ways: None, flora: None });
         }
         self.assign_flora();
         let h = self.half_extent() - 0.3;
@@ -453,79 +488,101 @@ impl World {
         }
     }
 
-    /// Give each species of a rainforest world a real species to be drawn as and named by (one
-    /// with a life-stage card, see flora.rs) of its growth form, a different one each while there
-    /// are enough. About one tree species in six is a palm. Species that have one keep it, so an
-    /// older save gets its species on loading; other biomes have no cards yet.
+    /// Assign each species of a rainforest world a real species from the simulation-owned catalog
+    /// (`species::catalog()`, decoupled from `FLORA` art) matching its height/structure tier.
+    /// About one tall species in six is a `SingleCrown` palm, and one in eight is a `SingleTip` climber.
     pub fn assign_flora(&mut self) {
         if self.biome() != Biome::Rainforest {
             return;
         }
-        // A species wearing a retired card (one taken out of the game) is given another.
+        let cat = catalog();
+        // Hydrate older saves that already had a real catalog binomial name but lacked `body`/`ways`.
         for s in self.species.iter_mut() {
-            if s.flora.is_some_and(|f| crate::sim::flora::retired(f as usize)) {
-                s.flora = None;
+            if s.body.is_none() {
+                if let Some(c) = catalog_by_binomial(&s.name) {
+                    s.common = c.common.to_string();
+                    s.body = Some(c.body);
+                    s.ways = Some(c.ways_struct());
+                }
             }
         }
-        let mut used: Vec<u16> = self.species.iter().filter_map(|s| s.flora).collect();
+        let mut used: Vec<String> = self
+            .species
+            .iter()
+            .filter(|s| s.body.is_some())
+            .map(|s| s.name.clone())
+            .collect();
         for k in 0..self.species.len() {
-            if self.species[k].flora.is_some() {
+            if self.species[k].body.is_some() {
                 continue;
             }
             // From the world's seed, not its random stream: the plot grows the same either way.
             let h = flora_hash(self.seed ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-            let body = PlantBody::from_traits(&self.species[k].dna.traits());
-            let want = if body.is_tall() {
-                if h % 6 == 0 { FloraForm::Palm } else { FloraForm::Tree }
-            } else if !body.is_low() {
-                FloraForm::Shrub
+            let base = PlantBody::from_traits(&self.species[k].dna.traits());
+            let pool: Vec<&CatalogSpecies> = if base.is_tall() {
+                if h % 6 == 0 {
+                    cat.iter().filter(|c| c.body.growth_form == GrowthForm::SingleCrown && c.body.is_tall()).collect()
+                } else if h % 8 == 1 {
+                    cat.iter().filter(|c| c.body.growth_form == GrowthForm::SingleTip && c.body.is_tall()).collect()
+                } else {
+                    cat.iter().filter(|c| c.body.growth_form == GrowthForm::Branching && c.body.is_tall()).collect()
+                }
+            } else if !base.is_low() {
+                cat.iter().filter(|c| !c.body.is_tall() && !c.body.is_low()).collect()
             } else {
-                FloraForm::Herb
+                cat.iter().filter(|c| c.body.is_low()).collect()
             };
-            let pool: Vec<u16> = FLORA.iter().enumerate().filter(|(i, f)| f.form == want && !crate::sim::flora::retired(*i)).map(|(i, _)| i as u16).collect();
-            let fresh: Vec<u16> = pool.iter().copied().filter(|i| !used.contains(i)).collect();
+            let fresh: Vec<&CatalogSpecies> = pool.iter().copied().filter(|c| !used.iter().any(|u| u == c.binomial)).collect();
             let from = if fresh.is_empty() { &pool } else { &fresh };
             if from.is_empty() {
                 continue;
             }
             let pick = from[((h >> 8) % from.len() as u64) as usize];
-            used.push(pick);
-            self.species[k].flora = Some(pick);
-            self.species[k].name = FLORA[pick as usize].binomial.to_string();
+            used.push(pick.binomial.to_string());
+            self.species[k].name = pick.binomial.to_string();
+            self.species[k].common = pick.common.to_string();
+            self.species[k].body = Some(pick.body);
+            self.species[k].ways = Some(pick.ways_struct());
         }
     }
 
-    /// The `PlantBody` every plant of a species takes when it is drawn as a real species.
+    /// The `PlantBody` every plant of a species takes when it is assigned from the catalog.
     pub fn species_body(&self, sp: u32) -> Option<PlantBody> {
-        let f = self.species.get(sp as usize)?.flora?;
-        let fl = FLORA.get(f as usize)?;
-        if let Some(body) = body_by_binomial(fl.binomial) {
-            return Some(body);
-        }
-        Some(match fl.form {
-            FloraForm::Tree => PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 18.0, Default::default()),
-            FloraForm::Palm => PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 16.0, Default::default()),
-            FloraForm::Shrub => PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 3.5, Default::default()),
-            FloraForm::Herb | FloraForm::Understory => PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 1.0, Default::default()),
-        })
+        let s = self.species.get(sp as usize)?;
+        s.body.or_else(|| body_by_binomial(&s.name))
     }
 
-    /// A new neighbour of species `sp`, in its species' `PlantBody` where it has one.
+    /// The `PlantWays` of a neighbour species when assigned from the catalog.
+    pub fn species_ways(&self, sp: u32) -> PlantWays {
+        self.species
+            .get(sp as usize)
+            .and_then(|s| s.ways.or_else(|| catalog_by_binomial(&s.name).map(|c| c.ways_struct())))
+            .unwrap_or_default()
+    }
+
+    /// A new neighbour of species `sp`, in its species' `PlantBody` & `PlantWays` where it has one.
     fn new_rival(&self, id: u32, sp: u32, x: f32, z: f32, dna: Dna, age: f32) -> Rival {
         match self.species_body(sp) {
-            Some(body) => Rival::new_with_body(body, PlantWays::default(), id, sp, x, z, dna, age),
+            Some(body) => Rival::new_with_body(body, self.species_ways(sp), id, sp, x, z, dna, age),
             None => Rival::new(id, sp, x, z, dna, age),
         }
     }
 
     /// A neighbour's species for panels and the log: "Hura crepitans, sandbox tree", or the
-    /// made-up name of a species not drawn as a real one.
+    /// made-up name of a species without a real common name.
     pub fn species_title(&self, r: &Rival) -> String {
         match self.species.get(r.species as usize) {
-            Some(s) => match s.flora.and_then(|f| FLORA.get(f as usize)) {
-                Some(f) => format!("{}, {}", f.binomial, f.common),
-                None => s.name.clone(),
-            },
+            Some(s) => {
+                let common = if !s.common.is_empty() {
+                    Some(s.common.as_str())
+                } else {
+                    common_by_binomial(&s.name)
+                };
+                match common {
+                    Some(c) if !c.is_empty() => format!("{}, {c}", s.name),
+                    _ => s.name.clone(),
+                }
+            }
             None => species_name(&r.dna),
         }
     }
@@ -728,9 +785,9 @@ impl World {
         if c.temp_min < -2.0 && self.events.last().is_none_or(|e| !e.text.starts_with("Frost")) {
             self.log(format!("Frost: {:.0} C tonight.", c.temp_min));
         }
-        // Remove long-dead rivals occasionally to keep the list compact.
+        // Remove long-dead rivals occasionally, keeping standing dead snags until they rot away.
         if day % 30 == 0 {
-            self.rivals.retain(|r| r.alive);
+            self.rivals.retain(|r| r.alive || r.snag_days > 0.0);
         }
     }
 
@@ -1190,8 +1247,10 @@ impl World {
             let n = (r.traits.fecundity * (1.0 + r.leaf_area * 0.5)).min(4.0) as usize + 1;
             if let Some(l) = &r.lineage {
                 // Your line seeds once grown (a seedling makes no seed), and its seeds travel its species' way and lie in the soil like yours.
-                if r.age > 730.0 && r.height >= r.body.allometry().establish_height * 0.3 {
-                    line.push((l.species as usize, r.dna.clone(), r.id, l.generation, Vec3::new(r.x, r.height, r.z), r.crown_r, n as u32 * 3));
+                let min_age = if r.body.is_low() { 365.0 } else { 730.0 };
+                if r.age > min_age && r.height >= r.body.allometry().establish_height * 0.3 {
+                    let profile = super::offspring::ParentProfile::from_rival(r, l, &self.species);
+                    line.push((profile, r.dna.clone(), r.id, l.generation, Vec3::new(r.x, r.height, r.z), r.crown_r, n as u32 * 3));
                 }
                 continue;
             }
@@ -1199,9 +1258,9 @@ impl World {
                 babies.push((r.x, r.z, r.species, r.dna.clone(), r.crown_r));
             }
         }
-        for (k, dna, id, generation, at, crown, n) in line {
-            let spores = super::species::SPECIES[k].pollination == super::species::Pollination::Spores;
-            self.shed_seeds(k, &dna, id, generation, at, crown, n, spores);
+        for (profile, dna, id, generation, at, crown, n) in line {
+            let spores = profile.ways.pollination == Pollination::Spores;
+            self.shed_seeds_for(&profile, &dna, id, generation, at, crown, n, spores);
         }
         let h = self.half_extent() - 0.2;
         let mut made = 0;
@@ -1842,9 +1901,9 @@ mod tests {
         let mut w = World::new_in(12, Biome::Rainforest);
         let names: Vec<&str> = w.species.iter().map(|s| s.name.as_str()).collect();
         for s in &w.species {
-            let f = &FLORA[s.flora.expect("every rainforest species is a real one") as usize];
-            assert_eq!(s.name, f.binomial);
-            assert_ne!(f.form, FloraForm::Understory, "understory plants are scenery only");
+            let c = catalog_by_binomial(&s.name).expect("every rainforest species is from the simulation catalog");
+            assert_eq!(s.body, Some(c.body));
+            assert_eq!(s.common, c.common);
         }
         let mut uniq = names.clone();
         uniq.sort();
@@ -1860,16 +1919,22 @@ mod tests {
         assert!(w.rivals.iter().all(|r| Some(r.body) == w.species_body(r.species)));
         // The same world comes out the same (the choice does not draw on the random stream).
         let a = World::new_in(12, Biome::Rainforest);
-        assert_eq!(a.species.iter().map(|s| s.flora).collect::<Vec<_>>(), World::new_in(12, Biome::Rainforest).species.iter().map(|s| s.flora).collect::<Vec<_>>());
-        // An older save without them gets them on loading; the woodland has no cards yet.
+        assert_eq!(
+            a.species.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            World::new_in(12, Biome::Rainforest).species.iter().map(|s| s.name.as_str()).collect::<Vec<_>>()
+        );
+        // An older save without body/species gets them on loading; woodland has procedural species.
         let mut old = World::new_in(12, Biome::Rainforest);
         for s in &mut old.species {
+            s.body = None;
+            s.ways = None;
+            s.common.clear();
             s.flora = None;
             s.name = "Velora cantis".to_string();
         }
         old.assign_flora();
-        assert!(old.species.iter().all(|s| s.flora.is_some() && s.name != "Velora cantis"));
+        assert!(old.species.iter().all(|s| s.body.is_some() && s.name != "Velora cantis"));
         let wood = World::new_in(12, Biome::Woodland);
-        assert!(wood.species.iter().all(|s| s.flora.is_none()));
+        assert!(wood.species.iter().all(|s| s.body.is_none()));
     }
 }

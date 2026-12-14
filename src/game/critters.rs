@@ -691,7 +691,7 @@ fn spawn_butterflies(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, m
 fn flower_spots(sim: &Sim, wild: &Query<(&GlobalTransform, &super::scene::Flower)>) -> Vec<(Vec3, bool)> {
     let p = &sim.0.player;
     let mut spots = Vec::new();
-    if p.alive && p.kind().pollination == crate::sim::species::Pollination::Insects {
+    if p.alive && p.ways.pollination == crate::sim::species::Pollination::Insects {
         for f in p.flowers.iter().filter(|f| f.stage == crate::sim::bloom::Stage::Open) {
             if let Some(ph) = p.phytomers.get(f.node) {
                 spots.push((ph.top() + Vec3::Y * 0.02, true));
@@ -923,7 +923,7 @@ fn perches(w: &crate::sim::world::World) -> Vec<(Vec3, bool)> {
     }
     let p = &w.player;
     if p.alive {
-        if p.kind().travel == crate::sim::species::SeedTravel::Animals {
+        if p.ways.travel == crate::sim::species::SeedTravel::Animals {
             for f in p.flowers.iter().filter(|f| f.stage == crate::sim::bloom::Stage::Ripe) {
                 if let Some(ph) = p.phytomers.get(f.node) {
                     // Several entries so the fruit is a likely pick.

@@ -17,9 +17,8 @@ use super::paper::{PaperLook, PaperVeil};
 use super::plant_render::species_green;
 use super::{DayTicked, Layer, Phase, Sim};
 use crate::sim::climate::Season;
-use crate::sim::flora::{FloraForm, FLORA};
 use crate::sim::rival::Rival;
-use crate::sim::structure::GrowthForm;
+use crate::sim::structure::{GrowthForm, VectorKind};
 use crate::sim::World;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
@@ -376,10 +375,13 @@ fn ensure_skin(
     ensure_skin_for(assets, kit.binomial, Some(kit), None, plan, variant, meshes, materials, images).expect("static kit")
 }
 
-/// Optional `FLORA` binomial for a rival.
+/// Optional static binomial for a rival (from `species_db` or `species::catalog`, decoupled from `FLORA`).
 fn binomial_for(r: &Rival, w: &World) -> Option<&'static str> {
-    let flora_idx = w.species.get(r.species as usize)?.flora? as usize;
-    FLORA.get(flora_idx).map(|f| f.binomial)
+    let name = &w.species.get(r.species as usize)?.name;
+    if let Some(info) = super::species_db::lookup(name) {
+        return Some(info.binomial);
+    }
+    crate::sim::species::catalog_by_binomial(name).map(|c| c.binomial)
 }
 
 fn is_fern_binomial(binomial: &str) -> bool {
@@ -390,42 +392,34 @@ fn is_fern_binomial(binomial: &str) -> bool {
         || binomial.starts_with("Platycerium")
 }
 
-/// Optional `OrganCard` for a rival, if its assigned `FLORA` species has one.
+/// Optional `OrganCard` for a rival, if its binomial has an organ art card.
 fn kit_for(r: &Rival, w: &World) -> Option<&'static OrganCard> {
-    let flora_idx = w.species.get(r.species as usize)?.flora? as usize;
-    let f = FLORA.get(flora_idx)?;
-    organs::kit(f.binomial)
+    let name = &w.species.get(r.species as usize)?.name;
+    organs::kit(name)
 }
 
-/// Choose the 3D `BodyPlan` for a rival based on its age, species form/habit, and biome.
+/// Choose the 3D `BodyPlan` for a rival purely from its age, `PlantBody`, binomial skin hints, and biome.
 fn plan_for(r: &Rival, w: &World, rf: bool) -> BodyPlan {
     use crate::sim::biome::Biome;
     if super::rival_render::seedling_age(r.age) {
         return BodyPlan::Seedling;
     }
-    if let Some(f) = w.species.get(r.species as usize).and_then(|s| s.flora).and_then(|i| FLORA.get(i as usize)) {
-        if let Some(info) = super::species_db::lookup(f.binomial) {
-            match info.habit {
-                super::species_db::GrowthHabit::Vining => return BodyPlan::Vine,
-                super::species_db::GrowthHabit::Air if !is_fern_binomial(f.binomial) => return BodyPlan::AirPlant,
-                _ => {}
+    let bin = w.species.get(r.species as usize).map(|s| s.name.as_str());
+    match r.body.growth_form {
+        GrowthForm::SingleCrown => return BodyPlan::Palm,
+        GrowthForm::SingleTip => return BodyPlan::Vine,
+        GrowthForm::Rosette => {
+            if bin.is_some_and(is_fern_binomial) {
+                return BodyPlan::Fern;
+            }
+            if r.body.nutrients.epiphyte {
+                return BodyPlan::AirPlant;
+            }
+            if r.body.tissue == VectorKind::Succulent {
+                return BodyPlan::SucculentRosette;
             }
         }
-        match f.form {
-            FloraForm::Palm => return BodyPlan::Palm,
-            FloraForm::Understory if is_fern_binomial(f.binomial) => return BodyPlan::Fern,
-            FloraForm::Herb if is_fern_binomial(f.binomial) => return BodyPlan::Fern,
-            _ => {}
-        }
-    }
-    if r.body.growth_form == GrowthForm::SingleCrown {
-        return BodyPlan::Palm;
-    }
-    if r.body.growth_form == GrowthForm::SingleTip {
-        return BodyPlan::Vine;
-    }
-    if r.body.nutrients.epiphyte && r.body.growth_form == GrowthForm::Rosette {
-        return BodyPlan::AirPlant;
+        GrowthForm::Branching => {}
     }
     let tall = r.body.is_tall();
     let low = r.body.is_low();
@@ -598,9 +592,16 @@ fn sync_flora(
     }
 
     let w = &sim.0;
-    let alive: HashSet<u32> = w.rivals.iter().filter(|r| r.alive).map(|r| r.id).collect();
+    // Keep both living rivals and standing dead snags (`snag_days > 0`) visible so climbing vines
+    // never climb thin air.
+    let visible: HashSet<u32> = w
+        .rivals
+        .iter()
+        .filter(|r| r.alive || r.snag_days > 0.0)
+        .map(|r| r.id)
+        .collect();
     assets.shown.retain(|id, sp| {
-        if alive.contains(id) {
+        if visible.contains(id) {
             true
         } else {
             commands.entity(sp.root).despawn();
@@ -609,7 +610,7 @@ fn sync_flora(
         }
     });
 
-    for r in w.rivals.iter().filter(|r| r.alive) {
+    for r in w.rivals.iter().filter(|r| r.alive || r.snag_days > 0.0) {
         let plan = plan_for(r, w, rf);
         let variant = variant_for(r);
         let binomial = binomial_for(r, w);
@@ -622,13 +623,14 @@ fn sync_flora(
         let skin_key = if has_skin { binomial.or_else(|| kit.map(|k| k.binomial)) } else { None };
         let lk = look_for(r, w, &veil);
         let ground = super::scene::floor_at(w, r.x, r.z);
-        let (wood_scale, fol_scale, bare) = plant_scales(r, plan);
+        let (wood_scale, fol_scale, base_bare) = plant_scales(r, plan);
+        let bare = base_bare || !r.alive;
         let yaw = hash01(r.id, 33) * TAU;
         let lean_x = (hash01(r.id, 37) - 0.5) * 0.05;
         let lean_z = (hash01(r.id, 39) - 0.5) * 0.05;
-        let shadow_r = (r.crown_r * 1.15).max(0.12);
+        let shadow_r = if r.alive { (r.crown_r * 1.15).max(0.12) } else { (r.crown_r * 0.35).max(0.10) };
         let stage = if plan == BodyPlan::Seedling { 0 } else if r.height < 1.2 { 1 } else if r.height < 4.5 { 2 } else { 3 };
-        let can_repro = !bare && !matches!(plan, BodyPlan::Seedling | BodyPlan::Fern);
+        let can_repro = r.alive && !bare && !matches!(plan, BodyPlan::Seedling | BodyPlan::Fern);
         let show_flowers = can_repro && super::bloom_split::rival_blooms(r, w, *bloom_mode, stage);
         let show_fruit = can_repro
             && (*bloom_mode == super::bloom_split::BloomMode::On
@@ -810,7 +812,7 @@ fn veil_flora(
         let proj: Vec<Vec2> = pts.iter().filter_map(|q| cam.world_to_viewport(ct, *q).ok()).collect();
         if proj.len() == 4 {
             let (lo, hi) = proj.iter().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
-            for rv in w.rivals.iter().filter(|rv| rv.alive && assets.shown.contains_key(&rv.id)) {
+            for rv in w.rivals.iter().filter(|rv| (rv.alive || rv.snag_days > 0.0) && assets.shown.contains_key(&rv.id)) {
                 let g = w.soil.ground_height(rv.x, rv.z);
                 let base = Vec3::new(rv.x, g, rv.z);
                 if base.dot(back) <= mine + 0.05 {
@@ -833,7 +835,7 @@ fn veil_flora(
     let changed: Vec<u32> = veil.0.symmetric_difference(&now).copied().collect();
     veil.0 = now;
     for id in changed {
-        let Some(r) = w.rivals.iter().find(|r| r.id == id && r.alive) else { continue };
+        let Some(r) = w.rivals.iter().find(|r| r.id == id && (r.alive || r.snag_days > 0.0)) else { continue };
         let lk = look_for(r, w, &veil);
         let Some(sp) = assets.shown.get(&id) else { continue };
         let (wood, foliage, plan, skin_key) = (sp.wood, sp.foliage, sp.plan, sp.skin_key);
@@ -888,7 +890,7 @@ fn cutaway_flora(
         return;
     }
     let w = &sim.0;
-    for r in w.rivals.iter().filter(|r| r.alive) {
+    for r in w.rivals.iter().filter(|r| r.alive || r.snag_days > 0.0) {
         let Some(sp) = assets.shown.get(&r.id) else { continue };
         let hidden = cut.removes(Vec3::new(r.x, 0.0, r.z));
         let want = if hidden { Visibility::Hidden } else { Visibility::Inherited };
@@ -947,11 +949,9 @@ fn place_understory_3d(
     }
     use rand::{Rng, SeedableRng};
     let w = &sim.0;
-    let pool: Vec<usize> = FLORA
+    let pool: Vec<&super::species_db::SpeciesInfo> = super::species_db::SPECIES_DB
         .iter()
-        .enumerate()
-        .filter(|(_, f)| matches!(f.form, FloraForm::Understory | FloraForm::Herb))
-        .map(|(i, _)| i)
+        .filter(|info| info.body.growth_form == GrowthForm::Rosette || info.body.is_low())
         .collect();
     if pool.is_empty() {
         return;
@@ -975,19 +975,15 @@ fn place_understory_3d(
             if (px - po.x).powi(2) + (pz - po.z).powi(2) < 0.85 * 0.85 {
                 continue;
             }
-            let fidx = pool[rng.random_range(0..pool.len())];
-            let flora = &FLORA[fidx];
-            let plan = if let Some(info) = super::species_db::lookup(flora.binomial) {
-                match info.habit {
-                    super::species_db::GrowthHabit::Vining => BodyPlan::Vine,
-                    super::species_db::GrowthHabit::Air if !is_fern_binomial(flora.binomial) => BodyPlan::AirPlant,
-                    _ if is_fern_binomial(flora.binomial) => BodyPlan::Fern,
-                    _ => BodyPlan::Herb,
-                }
-            } else if is_fern_binomial(flora.binomial) {
-                BodyPlan::Fern
-            } else {
-                BodyPlan::Herb
+            let fidx = rng.random_range(0..pool.len());
+            let info = pool[fidx];
+            let plan = match info.body.growth_form {
+                GrowthForm::SingleTip => BodyPlan::Vine,
+                GrowthForm::SingleCrown => BodyPlan::Palm,
+                GrowthForm::Rosette if is_fern_binomial(info.binomial) => BodyPlan::Fern,
+                GrowthForm::Rosette if info.body.nutrients.epiphyte => BodyPlan::AirPlant,
+                _ if is_fern_binomial(info.binomial) => BodyPlan::Fern,
+                _ => BodyPlan::Herb,
             };
             let variant = rng.random_range(0..VARIANTS);
             let height = rng.random_range(0.24..0.62);
@@ -997,7 +993,7 @@ fn place_understory_3d(
             let phase = rng.random_range(0.0..TAU);
 
             let fm = assets.frames[&(plan, variant)].clone();
-            let (fol_mesh, fol_mat) = if let Some(kit) = organs::kit(flora.binomial) {
+            let (fol_mesh, fol_mat) = if let Some(kit) = organs::kit(info.binomial) {
                 let (cm, lm, _) = ensure_skin(&mut assets, kit, plan, variant, &mut meshes, &mut materials, &mut images);
                 (cm, lm)
             } else {
@@ -1026,7 +1022,7 @@ fn place_understory_3d(
                 ChildOf(root),
             ));
             if !matches!(plan, BodyPlan::Fern) && rng.random::<f32>() < 0.38 {
-                let fl_mat = assets.flower_mats[flower_idx(fidx as u32, Some(flora.binomial))].clone();
+                let fl_mat = assets.flower_mats[flower_idx(fidx as u32, Some(info.binomial))].clone();
                 commands.spawn((
                     Mesh3d(fm.flowers),
                     MeshMaterial3d(fl_mat),

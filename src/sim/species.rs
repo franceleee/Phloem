@@ -8,6 +8,23 @@
 use super::dna::Dna;
 use super::genes::Gene;
 use super::structure::{GrowthForm, NutrientFlags, PlantBody, PlantWays, VectorKind};
+use std::sync::OnceLock;
+
+/// Plain-English summary of a plant's ways of living ("pollinated by insects; seeds ...").
+pub fn ways_summary(ways: PlantWays) -> String {
+    let pol = match ways.pollination {
+        Pollination::Insects => "pollinated by insects",
+        Pollination::Wind => "pollinated by the wind",
+        Pollination::Selfing => "its own pollen",
+        Pollination::Spores => "spores, no flowers",
+    };
+    let run = ways
+        .runners
+        .row()
+        .map(|r| format!(", spreads by {}s", r.words.trim_start_matches("a ").trim_start_matches("an ")))
+        .unwrap_or_default();
+    format!("{pol}; seeds {}{run}", ways.travel.row().words)
+}
 
 /// How the flowers are pollinated.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -215,14 +232,7 @@ impl SpeciesRow {
 
     /// The plant words for its ways, for the Guide and the log ("exploding pods, insects").
     pub fn ways(&self) -> String {
-        let pol = match self.pollination {
-            Pollination::Insects => "pollinated by insects",
-            Pollination::Wind => "pollinated by the wind",
-            Pollination::Selfing => "its own pollen",
-            Pollination::Spores => "spores, no flowers",
-        };
-        let run = self.runners.row().map(|r| format!(", spreads by {}s", r.words.trim_start_matches("a ").trim_start_matches("an "))).unwrap_or_default();
-        format!("{pol}; seeds {}{run}", self.travel.row().words)
+        ways_summary(self.ways_struct())
     }
 }
 
@@ -379,15 +389,12 @@ impl CatalogSpecies {
         d
     }
 
+    pub fn value(&self, g: Gene) -> (f32, f32, f32) {
+        self.values.iter().find(|v| v.0 == g).map(|v| (v.1, v.2, v.3)).unwrap_or((0.5, 0.0, 1.0))
+    }
+
     pub fn ways(&self) -> String {
-        let pol = match self.pollination {
-            Pollination::Insects => "pollinated by insects",
-            Pollination::Wind => "pollinated by the wind",
-            Pollination::Selfing => "its own pollen",
-            Pollination::Spores => "spores, no flowers",
-        };
-        let run = self.runners.row().map(|r| format!(", spreads by {}s", r.words.trim_start_matches("a ").trim_start_matches("an "))).unwrap_or_default();
-        format!("{pol}; seeds {}{run}", self.travel.row().words)
+        ways_summary(self.ways_struct())
     }
 }
 
@@ -450,8 +457,33 @@ pub fn body_by_binomial(binomial: &str) -> Option<PlantBody> {
     CATALOG_BASE.iter().find(|(b, _, _)| *b == binomial).map(|(_, _, body)| *body)
 }
 
-/// Build the full list of all 43 simulation-owned playable species (decoupled from `FLORA`).
+/// Look up a species' common name by binomial in the simulation catalog.
+pub fn common_by_binomial(binomial: &str) -> Option<&'static str> {
+    CATALOG_BASE.iter().find(|(b, _, _)| *b == binomial).map(|(_, common, _)| *common)
+}
+
+/// Cached reference to all simulation-owned playable species (zero allocation after first call).
+pub fn catalog() -> &'static [CatalogSpecies] {
+    static CATALOG: OnceLock<Vec<CatalogSpecies>> = OnceLock::new();
+    CATALOG.get_or_init(build_standard_catalog)
+}
+
+/// Look up a `CatalogSpecies` by its binomial.
+pub fn catalog_by_binomial(binomial: &str) -> Option<&'static CatalogSpecies> {
+    catalog().iter().find(|c| c.binomial == binomial)
+}
+
+/// Look up a `CatalogSpecies`'s index in `catalog()` by its binomial.
+pub fn catalog_index_by_binomial(binomial: &str) -> Option<usize> {
+    catalog().iter().position(|c| c.binomial == binomial)
+}
+
+/// Build an owned copy of all 43 simulation-owned playable species (decoupled from `FLORA`).
 pub fn standard_catalog() -> Vec<CatalogSpecies> {
+    catalog().to_vec()
+}
+
+fn build_standard_catalog() -> Vec<CatalogSpecies> {
     let mut out = Vec::with_capacity(CATALOG_BASE.len());
     for &(binomial, common, body) in CATALOG_BASE {
         if EXPANSION_ONLY.contains(&binomial) {

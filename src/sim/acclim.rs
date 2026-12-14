@@ -680,6 +680,13 @@ mod tests {
                     landed: 0,
                     buried: false,
                     spore: false,
+                    binomial: None,
+                    common: None,
+                    body: None,
+                    ways: None,
+                    custom_id: None,
+                    custom_morphology: None,
+                    custom_surface: None,
                 });
             }
             for d in 1..=90 {

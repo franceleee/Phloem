@@ -208,7 +208,13 @@ fn click(
         // The bud's colour shows what happened (gold: woken, dark red: pinched).
         Some(_) => w.version += 1,
         None => {
-            toast.text = if state == Bud::Spent { "This bud has already grown into a branch.".into() } else { "Nothing to do here.".into() };
+            toast.text = if !w.player.can_toggle_bud() {
+                "Single-crown plants grow only from their top crown.".into()
+            } else if state == Bud::Spent {
+                "This bud has already grown into a branch.".into()
+            } else {
+                "Nothing to do here.".into()
+            };
             toast.timer = 3.0;
         }
     }

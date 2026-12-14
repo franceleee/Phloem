@@ -12,7 +12,9 @@ use crate::sim::biome::Biome;
 use crate::sim::site::{Site, SproutStart};
 use crate::sim::dna::Dna;
 use crate::sim::plant::Plant;
-use crate::sim::preview::{grow_preview, PREVIEW_DAYS};
+use crate::sim::preview::{grow_preview_body, PREVIEW_DAYS};
+use crate::sim::species::ways_summary;
+use crate::sim::structure::{PlantBody, PlantWays};
 use crate::sim::world::DEFAULT_NAME;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -27,11 +29,75 @@ impl Plugin for ChoosePlugin {
     }
 }
 
+/// Where an offered seed card came from (so kept cards retain their real species & `PlantBody`).
+#[derive(Clone, Debug)]
+enum CardSource {
+    Starter(usize),
+    Catalog(usize),
+    Custom(usize),
+}
+
+#[derive(Clone, Debug)]
+struct CardIdentity {
+    source: CardSource,
+    binomial: String,
+    common: String,
+    body: PlantBody,
+    ways: PlantWays,
+}
+
+impl CardIdentity {
+    fn from_starter(idx: usize) -> Self {
+        let s = &crate::sim::species::SPECIES[idx.min(crate::sim::species::SPECIES.len() - 1)];
+        Self {
+            source: CardSource::Starter(idx),
+            binomial: s.binomial.to_string(),
+            common: s.common.to_string(),
+            body: s.body,
+            ways: s.ways_struct(),
+        }
+    }
+
+    fn from_dna_any(dna: &Dna) -> Self {
+        let idx = crate::sim::species::closest(|g| dna.value(g));
+        Self::from_starter(idx)
+    }
+
+    fn from_catalog(idx: usize, cat: &crate::sim::species::CatalogSpecies) -> Self {
+        Self {
+            source: CardSource::Catalog(idx),
+            binomial: cat.binomial.to_string(),
+            common: cat.common.to_string(),
+            body: cat.body,
+            ways: cat.ways_struct(),
+        }
+    }
+
+    fn from_custom(idx: usize, cp: &crate::sim::custom::CustomPlant) -> Self {
+        Self {
+            source: CardSource::Custom(idx),
+            binomial: cp.binomial.clone(),
+            common: cp.common.clone(),
+            body: cp.body,
+            ways: cp.ways,
+        }
+    }
+
+    fn label(&self) -> String {
+        if self.common.is_empty() {
+            self.binomial.clone()
+        } else {
+            format!("{}, {}", self.binomial, self.common)
+        }
+    }
+}
+
 /// The seed screen's state. `round` counts rerolls.
 #[derive(Resource)]
 pub struct ChooseState {
     pub round: u32,
     pub offers: Vec<Dna>,
+    cards: Vec<CardIdentity>,
     previews: Vec<Plant>,
     pub selected: Option<usize>,
     /// Seeds ticked Keep: Reroll leaves them in place.
@@ -67,7 +133,7 @@ pub struct ChooseState {
     pub custom_species: Option<usize>,
     /// Optional standard-catalog species selected on the seed screen (index into `catalog`).
     pub catalog_species: Option<usize>,
-    /// All 43 standard-lifestyle `FLORA` species available to play.
+    /// All 43 simulation-owned standard species available to play.
     catalog: Vec<crate::sim::species::CatalogSpecies>,
     /// True when the full scrollable species catalog picker is open on the seed screen.
     picking_species: bool,
@@ -116,10 +182,15 @@ fn offer_catalog_seeds(world: &crate::sim::World, round: u32, cat: &crate::sim::
 
 fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
     let offers = offer_seeds(&sim.0, 0, None);
-    let previews = offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, sim.0.biome())).collect();
+    let cards: Vec<CardIdentity> = offers.iter().map(CardIdentity::from_dna_any).collect();
+    let previews = offers
+        .iter()
+        .zip(&cards)
+        .map(|(d, c)| grow_preview_body(d, c.body, PREVIEW_DAYS, sim.0.biome()))
+        .collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
     let all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, custom_species: None, catalog_species: None, catalog: crate::sim::species::standard_catalog(), picking_species: false, return_to_playing: false });
+    commands.insert_resource(ChooseState { round: 0, offers, cards, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, custom_species: None, catalog_species: None, catalog: crate::sim::species::standard_catalog(), picking_species: false, return_to_playing: false });
 }
 
 impl ChooseState {
@@ -152,7 +223,7 @@ fn game_label(h: &saves::SaveHead) -> String {
     }
     parts.push(format!("Year {}, {}", h.year, h.season));
     parts.push(saves::ago(h.saved_at));
-    parts.join("  ·  ")
+    parts.join("  |  ")
 }
 
 fn word(t: &crate::sim::dna::Tendency) -> &'static str {
@@ -266,20 +337,20 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                         row.spawn(button(
                             all_lbl,
                             Action::ToggleAllSpecies,
-                            format!("Browse all {} standard species\nPick any tree, palm, shrub, herb, or fern in the catalog (shows which ones already have art vs need textures).", st.catalog.len()),
+                            format!("Browse all {} standard species\nPick any branching tree, shrub, palm, climbing vine, rosette herb, or fern in the catalog (shows which ones already have art vs need textures).", st.catalog.len()),
                         ));
                     }
                     for (i, cp) in cache.registry.plants.iter().enumerate() {
                         if !cp.playable {
                             continue;
                         }
-                        let tip = format!("{}, {}\nCustom plant by {}.", cp.binomial, cp.common, cp.author);
+                        let tip = format!("{}, {}\n{}\nCustom plant by {}.", cp.binomial, cp.common, cp.body.summary(), cp.author);
                         row.spawn(button(format!("* {}", cp.binomial), Action::CustomSpecies(i), tip));
                     }
                 });
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
                     for (i, dna) in st.offers.iter().enumerate() {
-                        spawn_card(row, i, dna, &st.previews[i], scale, st.kept[i]);
+                        spawn_card(row, i, dna, &st.cards[i], &st.previews[i], scale, st.kept[i]);
                     }
                 });
                 panel.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|row| {
@@ -349,7 +420,7 @@ fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
                         let tip = format!("{name}\nYour manual save from {}. Plays on from it as a separate copy; the save itself stays as it is.", saves::ago(*when));
                         let confirming = st.confirm_delete == Some(j);
                         list.spawn(Node { width: percent(100), column_gap: px(8), ..default() }).with_children(|row| {
-                            row.spawn(button(format!("{name}  ·  {}", saves::ago(*when)), Action::LoadManual(j), tip));
+                            row.spawn(button(format!("{name}  |  {}", saves::ago(*when)), Action::LoadManual(j), tip));
                             row.spawn(Node { flex_grow: 1.0, ..default() });
                             if confirming {
                                 row.spawn(button("Delete for good", Action::DeleteManual(j), format!("Delete for good\nDeletes the manual save {name}. This cannot be undone.")));
@@ -390,7 +461,7 @@ fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
                         let tip = format!("{name}\nYour named save from {} ({}). Plays on from it as a separate copy; the named save stays untouched.", saves::ago(*when), saves::stamp(*when));
                         let confirming = st.confirm_delete_top_manual == Some(j);
                         list.spawn(Node { width: percent(100), column_gap: px(8), ..default() }).with_children(|row| {
-                            row.spawn(button(format!("{name}  ·  {}  ·  {}", saves::stamp(*when), saves::ago(*when)), Action::LoadTopManual(j), tip));
+                            row.spawn(button(format!("{name}  |  {}  |  {}", saves::stamp(*when), saves::ago(*when)), Action::LoadTopManual(j), tip));
                             row.spawn(Node { flex_grow: 1.0, ..default() });
                             if confirming {
                                 row.spawn(button("Delete for good", Action::DeleteTopManual(j), format!("Delete for good\nDeletes the named save {name}. This cannot be undone.")));
@@ -447,7 +518,7 @@ fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
     });
 }
 
-fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Plant, scale: f32, kept: bool) {
+fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, id: &CardIdentity, preview: &Plant, scale: f32, kept: bool) {
     let _ = kept; // shown by the Keep button's colour (menu_buttons)
     let green = species_green(dna.traits().hue);
     let card_tip = super::guide_text::tip("choose_seed");
@@ -481,15 +552,22 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
             r.spawn(Node { flex_grow: 1.0, ..default() });
             r.spawn(gbutton("Keep", Action::KeepSeed(i)));
         });
-        let sp = &crate::sim::species::SPECIES[crate::sim::species::closest(|g| dna.value(g))];
+        let label = id.label();
+        let body_summary = id.body.summary();
+        let ways_line = ways_summary(id.ways);
         card.spawn((
-            Text::new(format!("{}, {}", sp.binomial, sp.common)),
+            Text::new(label.clone()),
             font(TYPE_SMALL),
             TextColor(TEXT),
             RelativeCursorPosition::default(),
-            Tip(format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways())),
+            Tip(format!("{label}\n{body_summary}.\n{ways_line}.")),
         ));
-        card.spawn((Text::new(dna.summary()), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::bottom(px(2)), ..default() }));
+        card.spawn((
+            Text::new(format!("{} - {}", id.body.ui_label(), dna.summary())),
+            font(TYPE_BODY),
+            TextColor(MUTED),
+            Node { margin: UiRect::bottom(px(2)), ..default() },
+        ));
         for t in dna.tendencies() {
             let tip = format!("{}\nFrom {} to {}. This seed: {}.", t.name, t.low, t.high, word(&t));
             card.spawn((
@@ -814,16 +892,33 @@ fn actions(
         match a {
             Action::Reroll => {
                 st.round += 1;
-                let fresh = if let Some(ci) = st.custom_species.and_then(|i| cache.registry.plants.get(i).map(|p| (i, p))) {
-                    offer_custom_seeds(&sim.0, st.round, ci.1, ci.0)
-                } else if let Some(ci) = st.catalog_species.and_then(|i| st.catalog.get(i).map(|c| (i, c))) {
-                    offer_catalog_seeds(&sim.0, st.round, ci.1, ci.0)
+                let fresh: Vec<(Dna, CardIdentity)> = if let Some((ci, cp)) = st.custom_species.and_then(|i| cache.registry.plants.get(i).map(|p| (i, p))) {
+                    offer_custom_seeds(&sim.0, st.round, cp, ci)
+                        .into_iter()
+                        .map(|d| (d, CardIdentity::from_custom(ci, cp)))
+                        .collect()
+                } else if let Some((ci, cat)) = st.catalog_species.and_then(|i| st.catalog.get(i).map(|c| (i, c))) {
+                    offer_catalog_seeds(&sim.0, st.round, cat, ci)
+                        .into_iter()
+                        .map(|d| (d, CardIdentity::from_catalog(ci, cat)))
+                        .collect()
                 } else {
-                    offer_seeds(&sim.0, st.round, st.species)
+                    let chosen = st.species;
+                    offer_seeds(&sim.0, st.round, chosen)
+                        .into_iter()
+                        .map(|d| {
+                            let id = match chosen {
+                                Some(k) => CardIdentity::from_starter(k),
+                                None => CardIdentity::from_dna_any(&d),
+                            };
+                            (d, id)
+                        })
+                        .collect()
                 };
-                for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
+                for (i, (dna, id)) in fresh.into_iter().enumerate().take(st.offers.len()) {
                     if !st.kept[i] {
-                        st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                        st.previews[i] = grow_preview_body(&dna, id.body, PREVIEW_DAYS, st.biome);
+                        st.cards[i] = id;
                         st.offers[i] = dna;
                     }
                 }
@@ -840,7 +935,12 @@ fn actions(
                     let fresh = offer_seeds(&sim.0, st.round, st.species);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
-                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            let id = match st.species {
+                                Some(k) => CardIdentity::from_starter(k),
+                                None => CardIdentity::from_dna_any(&dna),
+                            };
+                            st.previews[i] = grow_preview_body(&dna, id.body, PREVIEW_DAYS, st.biome);
+                            st.cards[i] = id;
                             st.offers[i] = dna;
                         }
                     }
@@ -856,9 +956,11 @@ fn actions(
                     st.species = None;
                     st.catalog_species = None;
                     let fresh = offer_custom_seeds(&sim.0, st.round, cp, ci);
+                    let id = CardIdentity::from_custom(ci, cp);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
-                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            st.previews[i] = grow_preview_body(&dna, id.body, PREVIEW_DAYS, st.biome);
+                            st.cards[i] = id.clone();
                             st.offers[i] = dna;
                         }
                     }
@@ -879,9 +981,11 @@ fn actions(
                     st.custom_species = None;
                     st.picking_species = false;
                     let fresh = offer_catalog_seeds(&sim.0, st.round, &cat, ci);
+                    let id = CardIdentity::from_catalog(ci, &cat);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
-                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            st.previews[i] = grow_preview_body(&dna, id.body, PREVIEW_DAYS, st.biome);
+                            st.cards[i] = id.clone();
                             st.offers[i] = dna;
                         }
                     }
@@ -908,7 +1012,12 @@ fn actions(
                     if !Site::ALL.get(st.site).is_some_and(|s| sim.0.set_site(*s)) {
                         st.site = 0;
                     }
-                    let previews = st.offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, biome)).collect();
+                    let previews = st
+                        .offers
+                        .iter()
+                        .zip(&st.cards)
+                        .map(|(d, c)| grow_preview_body(d, c.body, PREVIEW_DAYS, biome))
+                        .collect();
                     st.previews = previews;
                     st.dirty = true;
                 }
@@ -1051,15 +1160,32 @@ fn actions(
             Action::Plant => {
                 let Some(i) = st.selected else { continue };
                 let dna = st.offers[i].clone();
+                let card = st.cards[i].clone();
                 let name = st.name.clone();
                 let start = SproutStart::ALL.get(st.start).copied().unwrap_or_default();
-                sim.0.plant_player_with_start(dna, &name, start);
-                if let Some(cp) = st.custom_species.and_then(|ci| cache.registry.plants.get(ci)) {
-                    sim.0.player.apply_custom(cp);
-                } else if let Some(cat) = st.catalog_species.and_then(|ci| st.catalog.get(ci)) {
-                    let slug = crate::sim::custom::sanitize_slug(cat.binomial);
-                    let cp = cache.registry.by_id(&slug).cloned().unwrap_or_else(|| crate::sim::custom::CustomPlant::from_catalog(cat));
-                    sim.0.player.apply_custom(&cp);
+                match card.source {
+                    CardSource::Custom(ci) => {
+                        if let Some(cp) = cache.registry.plants.get(ci) {
+                            sim.0.plant_player_custom(cp, dna, &name, start);
+                        } else {
+                            sim.0.plant_player_with_start(dna, &name, start);
+                        }
+                    }
+                    CardSource::Catalog(ci) => {
+                        if let Some(cat) = st.catalog.get(ci) {
+                            let slug = crate::sim::custom::sanitize_slug(cat.binomial);
+                            if let Some(cp) = cache.registry.by_id(&slug) {
+                                sim.0.plant_player_custom(cp, dna, &name, start);
+                            } else {
+                                sim.0.plant_player_catalog(cat, dna, &name, start);
+                            }
+                        } else {
+                            sim.0.plant_player_with_start(dna, &name, start);
+                        }
+                    }
+                    CardSource::Starter(k) => {
+                        sim.0.plant_player_starter(k, dna, &name, start);
+                    }
                 }
                 *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING };
                 // A new game: its own save file, written now so it shows in Load straight away.

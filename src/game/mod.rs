@@ -502,7 +502,14 @@ fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
     let mut w = World::new_in(seed, biome);
     w.autopilot = autopilot;
     let start = std::time::Instant::now();
-    println!("seed {seed}, biome {}, player dna {} ({}), autopilot {}", biome.name(), w.player.dna.code, w.player.kind().binomial, if autopilot { "on" } else { "off" });
+    println!(
+        "seed {seed}, biome {}, player dna {} ({}, {}), autopilot {}",
+        biome.name(),
+        w.player.dna.code,
+        w.player.display_binomial(),
+        w.player.body.ui_label(),
+        if autopilot { "on" } else { "off" }
+    );
     let mut died_on = None;
     for d in 1..=days {
         w.step_day();
@@ -535,7 +542,7 @@ fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
             let (seeded, runners, tall, top) = w.lineage_alive();
             let b = &w.lineage;
             if b.shed + b.runners > 0 {
-                println!("          lineage ({}): growing {seeded} from seed, {runners} from runners, tallest {tall:.1} m, generation {top}; in soil {}, shed {}, sprouted {}, lost {}, died {}", w.player.kind().binomial, w.seed_bank.len(), b.shed, b.sprouted, b.lost, b.died);
+                println!("          lineage ({}): growing {seeded} from seed, {runners} from runners, tallest {tall:.1} m, generation {top}; in soil {}, shed {}, sprouted {}, lost {}, died {}", w.player.display_binomial(), w.seed_bank.len(), b.shed, b.sprouted, b.lost, b.died);
             }
         }
     }
