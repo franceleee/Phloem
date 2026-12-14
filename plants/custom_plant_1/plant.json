@@ -1,0 +1,195 @@
+{
+  "id": "custom_plant_1",
+  "binomial": "Novum flora 1",
+  "common": "custom plant",
+  "author": "Franz",
+  "notes": "Hand-designed in Phloem Plant Studio.",
+  "playable": true,
+  "rival": true,
+  "biomes": [],
+  "habit": "Tree",
+  "pollination": "Insects",
+  "travel": "Animals",
+  "runners": "None",
+  "season": "Growing",
+  "body_plan": "BroadleafTree",
+  "max_height": 18.0,
+  "morphology": {
+    "stem_taper": 1.0,
+    "stem_gnarl": 0.25,
+    "root_flare": 1.0,
+    "leaf_width": 1.0,
+    "leaf_arch": 0.35,
+    "leaf_cup": 0.35,
+    "leaf_droop": 0.25,
+    "petiole_len": 1.0,
+    "flower_petals": 5,
+    "flower_size": 1.0,
+    "fruit_size": 1.0,
+    "rival_crown_ratio": 1.0,
+    "rival_lean": 0.15,
+    "vector_kind": "Woody"
+  },
+  "surface": {
+    "leaf_tint": [
+      0.48000002,
+      0.56,
+      0.24
+    ],
+    "bark_tint": [
+      0.42,
+      0.32,
+      0.23
+    ],
+    "petal_color": [
+      0.95,
+      0.78,
+      0.42
+    ],
+    "stamen_color": [
+      0.96,
+      0.82,
+      0.22
+    ],
+    "fruit_color": [
+      0.76,
+      0.3,
+      0.22
+    ],
+    "autumn_tint": [
+      0.8,
+      0.46,
+      0.18
+    ],
+    "leaf_texture": "leaf.png",
+    "bark_texture": "bark.png"
+  },
+  "genes": [
+    {
+      "gene": "InternodeLength",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "LeafSize",
+      "typical": 0.39393938,
+      "low": 0.14393938,
+      "high": 0.6439394
+    },
+    {
+      "gene": "LeafArrangement",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "BranchAngle",
+      "typical": 0.3846154,
+      "low": 0.13461539,
+      "high": 0.6346154
+    },
+    {
+      "gene": "Branching",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "Leader",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "ShadeStretch",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "RootShare",
+      "typical": 0.63,
+      "low": 0.38,
+      "high": 0.88
+    },
+    {
+      "gene": "LeafPower",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "LeafLife",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "WaterCaution",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "WoodDensity",
+      "typical": 0.55,
+      "low": 0.3,
+      "high": 0.8
+    },
+    {
+      "gene": "Hue",
+      "typical": 0.42000002,
+      "low": 0.17000002,
+      "high": 0.67
+    },
+    {
+      "gene": "SeedNumber",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "ForagingReach",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "ReserveMargin",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "FloweringEagerness",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "FungusTerms",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "ToxinStrength",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "HardeningSpeed",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    },
+    {
+      "gene": "ReadyDefence",
+      "typical": 0.5,
+      "low": 0.25,
+      "high": 0.75
+    }
+  ]
+}
