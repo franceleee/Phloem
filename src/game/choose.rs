@@ -1,6 +1,7 @@
-//! Choosing your seed: three seeds from random DNA, each with a preview of roughly what it grows
-//! into in a season (above and below ground) and its tendencies in plain words. No species
-//! names and no herb / shrub / tree labels: what the plant becomes is left open.
+//! Choosing your plant, laid out like Plant Studio: 1 a species from the library on the left
+//! (filters, your Studio plants, the stock species), shown with its Structure (`PlantBody`) and
+//! Life (`PlantWays`); 2 where it grows (biome, site, starting split); 3 one of three seeds
+//! (individuals of that species), each with a preview of a season's growth and its tendencies.
 
 use super::below::root_segments;
 use super::plant_render::species_green;
@@ -135,8 +136,8 @@ pub struct ChooseState {
     pub catalog_species: Option<usize>,
     /// All 43 simulation-owned standard species available to play.
     catalog: Vec<crate::sim::species::CatalogSpecies>,
-    /// True when the full scrollable species catalog picker is open on the seed screen.
-    picking_species: bool,
+    /// Species list filter on the seed screen (index into `SPECIES_FILTERS`).
+    pub filter: usize,
     /// True when the Load list was opened mid-game so Back/Esc returns to the running plant.
     return_to_playing: bool,
 }
@@ -151,7 +152,7 @@ struct NameText;
 const NAME_MAX: usize = 24;
 const CARD_W: f32 = 300.0;
 const PREVIEW_W: f32 = 276.0;
-const PREVIEW_H: f32 = 190.0;
+const PREVIEW_H: f32 = 150.0;
 /// Share of the preview box above the ground line.
 const ABOVE_SHARE: f32 = 0.66;
 
@@ -190,7 +191,7 @@ fn setup(mut commands: Commands, sim: Res<Sim>, dir: Res<SaveDir>) {
         .collect();
     let games = dir.0.as_deref().map(saves::list).unwrap_or_default();
     let all_manual = dir.0.as_deref().map(saves::all_manual_saves).unwrap_or_default();
-    commands.insert_resource(ChooseState { round: 0, offers, cards, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, custom_species: None, catalog_species: None, catalog: crate::sim::species::standard_catalog(), picking_species: false, return_to_playing: false });
+    commands.insert_resource(ChooseState { round: 0, offers, cards, previews, selected: None, kept: [false; 3], name: String::new(), dirty: true, loading: false, games, error: None, history_of: None, points: Vec::new(), manual: Vec::new(), confirm_delete: None, all_manual, confirm_delete_top_manual: None, confirm_delete_game: None, biome: sim.0.biome(), site: 0, start: 0, species: None, custom_species: None, catalog_species: None, catalog: crate::sim::species::standard_catalog(), filter: 0, return_to_playing: false });
 }
 
 impl ChooseState {
@@ -264,144 +265,250 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
     }
     let scale = (PREVIEW_H * ABOVE_SHARE * 0.9 / up).min(PREVIEW_H * (1.0 - ABOVE_SHARE) * 0.9 / down).min(PREVIEW_W * 0.45 / wide);
 
+    if st.loading {
+        // The Load view keeps its centred panel over the dimmed world.
+        commands
+            .spawn((
+                Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), bottom: px(0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
+                GlobalZIndex(10),
+                Panel,
+                RelativeCursorPosition::default(),
+                Overlay,
+            ))
+            .with_children(|root| {
+                root.spawn((
+                    Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(18)), row_gap: px(14), border: UiRect::all(px(1)), ..default() },
+                    BackgroundColor(PANEL_FILL),
+                    BorderColor::all(PANEL_EDGE),
+                ))
+                .with_children(|panel| spawn_games(panel, &st));
+            });
+        return;
+    }
+    spawn_seed_screen(&mut commands, &st, &cache, scale);
+}
+
+/// Species list filters on the seed screen, the same groups as Plant Studio's Library.
+pub const SPECIES_FILTERS: [&str; 7] = ["All", "Trees", "Shrubs", "Palms", "Rosettes", "Vines", "Ferns"];
+
+fn filter_matches(f: usize, body: PlantBody) -> bool {
+    use crate::sim::structure::{GrowthForm, VectorKind};
+    let fern = body.growth_form == GrowthForm::Rosette && body.tissue == VectorKind::Fibrous;
+    match f {
+        1 => body.growth_form == GrowthForm::Branching && body.is_tall(),
+        2 => body.growth_form == GrowthForm::Branching && !body.is_tall(),
+        3 => body.growth_form == GrowthForm::SingleCrown,
+        4 => body.growth_form == GrowthForm::Rosette && !fern,
+        5 => body.growth_form == GrowthForm::SingleTip,
+        6 => fern,
+        _ => true,
+    }
+}
+
+/// The chosen species as the Studio shows it: name, Structure (PlantBody) and Life (PlantWays).
+fn chosen_species(st: &ChooseState, cache: &super::custom_tex::CustomOrganCache) -> Option<(String, PlantBody, PlantWays, &'static str)> {
+    if let Some(cp) = st.custom_species.and_then(|i| cache.registry.plants.get(i)) {
+        let label = if cp.common.is_empty() { cp.binomial.clone() } else { format!("{}, {}", cp.binomial, cp.common) };
+        return Some((label, cp.body, cp.ways, "your plant"));
+    }
+    if let Some(cat) = st.catalog_species.and_then(|i| st.catalog.get(i)) {
+        return Some((format!("{}, {}", cat.binomial, cat.common), cat.body, cat.ways_struct(), "stock species"));
+    }
+    if let Some(sp) = st.species.and_then(|k| crate::sim::species::SPECIES.get(k)) {
+        return Some((format!("{}, {}", sp.binomial, sp.common), sp.body, sp.ways_struct(), "stock species"));
+    }
+    None
+}
+
+fn sheet_line(parent: &mut ChildSpawnerCommands, head: &str, text: String, tip: &str) {
+    parent
+        .spawn((Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }, RelativeCursorPosition::default(), Tip(tip.to_string())))
+        .with_children(|r| {
+            r.spawn((Text::new(head), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(64), min_width: px(64), ..default() }));
+            r.spawn((Text::new(text), font(TYPE_SMALL), TextColor(TEXT)));
+        });
+}
+
+/// The seed screen, laid out like Plant Studio: a species library on the left (filters, your
+/// plants, the stock species), and on the right the chosen species' Structure and Life, where it
+/// grows, its three seeds, and Plant.
+fn spawn_seed_screen(commands: &mut Commands, st: &ChooseState, cache: &super::custom_tex::CustomOrganCache, scale: f32) {
     let name_tip = super::guide_text::tip("name");
-    let _ = DEFAULT_NAME;
+    let replace = cache.registry.replaces_builtin_playable(st.biome);
     commands
         .spawn((
-            Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), bottom: px(0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
+            Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(0), bottom: px(0), flex_direction: FlexDirection::Column, ..default() },
             GlobalZIndex(10),
-            Panel,
-            RelativeCursorPosition::default(),
             Overlay,
         ))
         .with_children(|root| {
+            // Top bar: title and the ways into other screens.
             root.spawn((
-                Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(18)), row_gap: px(14), border: UiRect::all(px(1)), ..default() },
+                Node { width: percent(100), padding: UiRect::axes(px(12), px(7)), column_gap: px(6), align_items: AlignItems::Center, border: UiRect::bottom(px(1)), ..default() },
                 BackgroundColor(PANEL_FILL),
                 BorderColor::all(PANEL_EDGE),
+                Panel,
+                RelativeCursorPosition::default(),
             ))
-            .with_children(|panel| {
-                if st.loading {
-                    spawn_games(panel, &st);
-                    return;
-                }
-                if st.picking_species {
-                    spawn_catalog_picker(panel, &st, &cache);
-                    return;
-                }
-                panel.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                    row.spawn((Text::new("Choose your seed"), font(TYPE_FIGURE), TextColor(TEXT)));
-                    row.spawn(Node { flex_grow: 1.0, ..default() });
-                    row.spawn((Text::new(format!("Version {}", env!("CARGO_PKG_VERSION"))), font(TYPE_BODY), TextColor(MUTED)));
-                });
-                // Place, sprout site, and starting split.
-                panel.spawn(Node { column_gap: px(6), row_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
-                    row.spawn((Text::new("Place"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
-                    for (i, b) in Biome::ALL.iter().enumerate() {
-                        row.spawn(gbutton(b.name(), Action::Biome(i)));
-                    }
-                    row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(14), px(4), px(0), px(0)), ..default() }));
-                    for (i, s) in Site::ALL.iter().enumerate() {
-                        row.spawn(gbutton(s.name(), Action::Site(i)));
-                    }
-                });
-                panel.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
-                    row.spawn((Text::new("Start"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
-                    for (i, s) in SproutStart::ALL.iter().enumerate() {
-                        row.spawn(gbutton(s.name(), Action::Start(i)));
-                    }
-                });
-                // Species choice: Any, built-in species (unless replaced by custom pack), and custom Plant Studio species.
-                panel.spawn(Node { column_gap: px(6), row_gap: px(4), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
-                    row.spawn((Text::new("Species"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::right(px(4)), ..default() }));
-                    let replace = cache.registry.replaces_builtin_playable(st.biome);
-                    if !replace {
-                        row.spawn(gbutton("Any", Action::Species(None)));
-                        for (i, sp) in crate::sim::species::SPECIES.iter().enumerate() {
-                            let tip = format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways());
-                            let label = {
-                                let mut cs = sp.common.chars();
-                                match cs.next() {
-                                    Some(c) => format!("{}{}", c.to_uppercase(), cs.as_str()),
-                                    None => sp.binomial.to_string(),
-                                }
-                            };
-                            row.spawn(button(label, Action::Species(Some(i)), tip));
-                        }
-                        let all_lbl = if let Some(ci) = st.catalog_species.and_then(|i| st.catalog.get(i)) {
-                            format!("All {} ({})", st.catalog.len(), ci.binomial)
-                        } else {
-                            format!("All {} species...", st.catalog.len())
-                        };
-                        row.spawn(button(
-                            all_lbl,
-                            Action::ToggleAllSpecies,
-                            format!("Browse all {} standard species\nPick any branching tree, shrub, palm, climbing vine, rosette herb, or fern in the catalog (shows which ones already have art vs need textures).", st.catalog.len()),
-                        ));
-                    }
-                    for (i, cp) in cache.registry.plants.iter().enumerate() {
-                        if !cp.playable {
-                            continue;
-                        }
-                        let tip = format!("{}, {}\n{}\nCustom plant by {}.", cp.binomial, cp.common, cp.body.summary(), cp.author);
-                        row.spawn(button(format!("* {}", cp.binomial), Action::CustomSpecies(i), tip));
-                    }
-                });
-                panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
-                    for (i, dna) in st.offers.iter().enumerate() {
-                        spawn_card(row, i, dna, &st.cards[i], &st.previews[i], scale, st.kept[i]);
-                    }
-                });
-                panel.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                    row.spawn((Text::new("Name"), font(TYPE_BODY), TextColor(MUTED)));
-                    row.spawn((
-                        Node { width: px(240), height: px(CONTROL_HEIGHT), padding: UiRect::axes(px(8), px(0)), border: UiRect::all(px(1)), align_items: AlignItems::Center, ..default() },
-                        BackgroundColor(FIELD_FILL),
+            .with_children(|bar| {
+                bar.spawn((Text::new("Phloem"), font(TYPE_TITLE), TextColor(TEXT)));
+                bar.spawn((Text::new(format!("Version {}", env!("CARGO_PKG_VERSION"))), font(TYPE_SMALL), TextColor(MUTED), Node { margin: UiRect::left(px(8)), ..default() }));
+                bar.spawn(Node { flex_grow: 1.0, ..default() });
+                bar.spawn(gbutton("Continue", Action::Continue));
+                bar.spawn(gbutton("Load", Action::Load));
+                bar.spawn(gbutton("Plant Studio", Action::OpenStudio));
+                bar.spawn(gbutton("Settings", Action::Settings));
+                bar.spawn(gbutton("Guide", Action::Guide));
+            });
+
+            root.spawn(Node { flex_grow: 1.0, width: percent(100), min_height: px(0), flex_direction: FlexDirection::Row, ..default() }).with_children(|body| {
+                // Left: the species library.
+                body.spawn((
+                    Node { width: px(440), height: percent(100), flex_direction: FlexDirection::Column, padding: UiRect::all(px(10)), row_gap: px(7), border: UiRect::right(px(1)), ..default() },
+                    BackgroundColor(PANEL_FILL),
+                    BorderColor::all(PANEL_EDGE),
+                    Panel,
+                    RelativeCursorPosition::default(),
+                ))
+                .with_children(|left| {
+                    left.spawn((Text::new("1  Choose a species"), font(TYPE_TITLE), TextColor(TEXT)));
+                    left.spawn((
+                        Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(10)), row_gap: px(4), border: UiRect::all(px(1)), ..default() },
+                        BackgroundColor(PANEL_FILL),
                         BorderColor::all(PANEL_EDGE),
-                        RelativeCursorPosition::default(),
-                        Tip(name_tip.clone()),
-                        children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), NameText)],
-                    ));
-                    row.spawn(Node { flex_grow: 1.0, ..default() });
-                    row.spawn(gbutton("Plant Studio", Action::OpenStudio));
-                    row.spawn(gbutton("Settings", Action::Settings));
-                    row.spawn(gbutton("Guide", Action::Guide));
-                    row.spawn(gbutton("Continue", Action::Continue));
-                    row.spawn(gbutton("Load", Action::Load));
-                    row.spawn(Node { width: px(12), ..default() });
-                    row.spawn(gbutton("Reroll", Action::Reroll));
-                    row.spawn(gbutton("Plant", Action::Plant));
+                    ))
+                    .with_children(|sheet| match chosen_species(st, cache) {
+                        Some((label, body, ways, kind)) => {
+                            sheet.spawn((Text::new(label), font(TYPE_TITLE), TextColor(TEXT)));
+                            sheet.spawn((Text::new(format!("A {kind}. Each seed below is one individual: the genes differ a little inside the species' range.")), font(TYPE_SMALL), TextColor(MUTED)));
+                            sheet_line(sheet, "Structure", format!("{}, {} stem, up to {:.1} m, {}", body.growth_form.name(), body.tissue.name().to_lowercase(), body.max_height_m, body.nutrients.label().to_lowercase()),
+                                "Structure\nThe body, as on Plant Studio's Structure page: growth form (meristem rule), stem tissue, height ceiling and how it feeds.");
+                            sheet_line(sheet, "Life", format!("{}; flowers {}", ways_summary(ways), season_words(ways.season)),
+                                "Life\nWhat the body does, as on Plant Studio's Life page: pollination, how seeds travel, runners and flowering time.");
+                            if body.growth_form == crate::sim::structure::GrowthForm::SingleCrown {
+                                sheet.spawn((Text::new("One crown: it never branches, and you cannot wake its side buds."), font(TYPE_SMALL), TextColor(MUTED)));
+                            }
+                        }
+                        None => {
+                            sheet.spawn((Text::new("Any species"), font(TYPE_TITLE), TextColor(TEXT)));
+                            sheet.spawn((Text::new("Three seeds of different species. Each card names its species, its Structure and its Life."), font(TYPE_SMALL), TextColor(MUTED)));
+                        }
+                    });
+
+                    left.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
+                        for (i, lbl) in SPECIES_FILTERS.iter().enumerate() {
+                            r.spawn(button(*lbl, Action::SpeciesFilter(i), format!("Show: {lbl}\nShows only {} in the species list.", if i == 0 { "every species".to_string() } else { lbl.to_lowercase() })));
+                        }
+                    });
+                    left.spawn(Node { flex_grow: 1.0, min_height: px(0), flex_direction: FlexDirection::Row, column_gap: px(4), ..default() }).with_children(|wrap| {
+                        let area = wrap
+                            .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(5), min_height: px(0), padding: UiRect::right(px(4)), ..default() }, true))
+                            .with_children(|list| {
+                                if !replace {
+                                    list.spawn(button("Any species (a surprise)", Action::Species(None), "Any species\nThree seeds of different species, picked at random. Their names show on the cards."));
+                                }
+                                let mine: Vec<(usize, &crate::sim::custom::CustomPlant)> =
+                                    cache.registry.plants.iter().enumerate().filter(|(_, cp)| cp.playable && filter_matches(st.filter, cp.body)).collect();
+                                if !mine.is_empty() {
+                                    list.spawn((Text::new("Your plants (Plant Studio)"), font(TYPE_BODY), TextColor(TEXT), Node { margin: UiRect::top(px(4)), ..default() }));
+                                    for (i, cp) in mine {
+                                        let tip = format!("{}\n{}.\n{}.\nMade in Plant Studio by {}.", cp.binomial, cp.body.summary(), ways_summary(cp.ways), cp.author);
+                                        list.spawn(Node { column_gap: px(6), row_gap: px(2), flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                                            r.spawn(button(cp.binomial.clone(), Action::CustomSpecies(i), tip));
+                                            r.spawn((Text::new(cp.body.ui_label()), font(TYPE_SMALL), TextColor(MUTED)));
+                                        });
+                                    }
+                                }
+                                list.spawn((Text::new("Stock species"), font(TYPE_BODY), TextColor(TEXT), Node { margin: UiRect::top(px(4)), ..default() }));
+                                if replace {
+                                    list.spawn((
+                                        Text::new("Hidden: your plant pack replaces the stock species in this biome (Plant Studio, Library, Pack)."),
+                                        font(TYPE_SMALL),
+                                        TextColor(MUTED),
+                                    ));
+                                } else {
+                                    let mut shown = 0;
+                                    for (i, cat) in st.catalog.iter().enumerate() {
+                                        if !filter_matches(st.filter, cat.body) {
+                                            continue;
+                                        }
+                                        shown += 1;
+                                        let tip = format!("{}, {}\n{}.\n{}.", cat.binomial, cat.common, cat.body.summary(), cat.ways());
+                                        list.spawn(Node { column_gap: px(6), row_gap: px(2), flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                                            r.spawn(button(format!("{} ({})", cat.binomial, cat.common), Action::CatalogSpecies(i), tip));
+                                            r.spawn((Text::new(cat.body.ui_label()), font(TYPE_SMALL), TextColor(MUTED)));
+                                        });
+                                    }
+                                    if shown == 0 {
+                                        list.spawn((Text::new("No stock species of this kind."), font(TYPE_SMALL), TextColor(MUTED)));
+                                    }
+                                }
+                            })
+                            .id();
+                        wrap.spawn(scroll_bar(area));
+                    });
+                });
+
+                // Right: the chosen species, where it grows, its seeds, and Plant.
+                body.spawn((
+                    Node { flex_grow: 1.0, height: percent(100), flex_direction: FlexDirection::Column, padding: UiRect::all(px(14)), row_gap: px(10), ..default() },
+                    BackgroundColor(PANEL_FILL),
+                    Panel,
+                    RelativeCursorPosition::default(),
+                ))
+                .with_children(|right| {
+                    right.spawn((Text::new("2  Where it grows"), font(TYPE_TITLE), TextColor(TEXT)));
+                    right.spawn(Node { column_gap: px(6), row_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                        row.spawn((Text::new("Place"), font(TYPE_BODY), TextColor(MUTED), Node { width: px(48), ..default() }));
+                        for (i, b) in Biome::ALL.iter().enumerate() {
+                            row.spawn(gbutton(b.name(), Action::Biome(i)));
+                        }
+                        row.spawn((Text::new("Site"), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::new(px(14), px(4), px(0), px(0)), ..default() }));
+                        for (i, s) in Site::ALL.iter().enumerate() {
+                            row.spawn(gbutton(s.name(), Action::Site(i)));
+                        }
+                    });
+                    right.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                        row.spawn((Text::new("Start"), font(TYPE_BODY), TextColor(MUTED), Node { width: px(48), ..default() }));
+                        for (i, s) in SproutStart::ALL.iter().enumerate() {
+                            row.spawn(gbutton(s.name(), Action::Start(i)));
+                        }
+                    });
+
+                    right.spawn(Node { align_items: AlignItems::Center, column_gap: px(8), ..default() }).with_children(|row| {
+                        row.spawn((Text::new("3  Pick a seed"), font(TYPE_TITLE), TextColor(TEXT)));
+                        row.spawn(gbutton("Reroll", Action::Reroll));
+                        row.spawn(Node { flex_grow: 1.0, ..default() });
+                        row.spawn((Text::new("Name"), font(TYPE_BODY), TextColor(MUTED)));
+                        row.spawn((
+                            Node { width: px(240), height: px(CONTROL_HEIGHT), padding: UiRect::axes(px(8), px(0)), border: UiRect::all(px(1)), align_items: AlignItems::Center, ..default() },
+                            BackgroundColor(FIELD_FILL),
+                            BorderColor::all(PANEL_EDGE),
+                            RelativeCursorPosition::default(),
+                            Tip(name_tip.clone()),
+                            children![(Text::new(""), font(TYPE_BODY), TextColor(TEXT), NameText)],
+                        ));
+                        row.spawn(gbutton("Plant", Action::Plant));
+                    });
+                    right.spawn(Node { column_gap: px(14), row_gap: px(14), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+                        for (i, dna) in st.offers.iter().enumerate() {
+                            spawn_card(row, i, dna, &st.cards[i], &st.previews[i], scale, st.kept[i]);
+                        }
+                    });
                 });
             });
         });
 }
 
-/// Scrollable full-catalog species picker on the seed screen (all 43 standard species + art badges).
-fn spawn_catalog_picker(panel: &mut ChildSpawnerCommands, st: &ChooseState, cache: &super::custom_tex::CustomOrganCache) {
-    panel.spawn((Text::new(format!("Choose any of {} standard species", st.catalog.len())), font(TYPE_FIGURE), TextColor(TEXT)));
-    panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: px(6), width: px(760), height: px(500), ..default() }).with_children(|wrap| {
-        let area = wrap
-            .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(5), min_height: px(0), ..default() }, true))
-            .with_children(|list| {
-                for (i, cat) in st.catalog.iter().enumerate() {
-                    let (badge, badge_col, _) = super::studio::species_art_badge(cat.binomial, cat.body, cache);
-                    let label = format!("{} — {} ({})", cat.binomial, cat.common, cat.body.ui_label());
-                    let tip = format!("{}, {}\n{}.\nArt status: {}.", cat.binomial, cat.common, cat.ways(), badge);
-                    list.spawn(Node { width: percent(100), column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                        row.spawn(button(label, Action::CatalogSpecies(i), tip));
-                        row.spawn(Node { flex_grow: 1.0, ..default() });
-                        row.spawn((Text::new(badge), font(TYPE_SMALL), TextColor(badge_col)));
-                    });
-                }
-            })
-            .id();
-        wrap.spawn(scroll_bar(area));
-    });
-    panel.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
-        row.spawn(Node { flex_grow: 1.0, ..default() });
-        row.spawn(button("Back", Action::ToggleAllSpecies, "Back\nReturns to the seed choice screen."));
-    });
+fn season_words(s: crate::sim::species::Season) -> &'static str {
+    use crate::sim::species::Season;
+    match s {
+        Season::Growing => "any time in the growing season",
+        Season::WetStart => "as the rains (or spring) begin",
+        Season::AfterDry => "when the rains return after a dry spell",
+        Season::Once => "once in its life, then it dies",
+    }
 }
 
 /// The Load view: every saved game, newest first. Unreadable files are shown greyed out with the
@@ -788,8 +895,8 @@ fn menu_buttons(st: Res<ChooseState>, mut q: Query<(&mut Btn, &mut Tip)>) {
                     b.on = on;
                 }
             }
-            Action::ToggleAllSpecies => {
-                let on = st.catalog_species.is_some();
+            Action::SpeciesFilter(i) => {
+                let on = i == st.filter;
                 if b.on != on {
                     b.on = on;
                 }
@@ -970,8 +1077,8 @@ fn actions(
                     st.dirty = true;
                 }
             }
-            Action::ToggleAllSpecies => {
-                st.picking_species = !st.picking_species;
+            Action::SpeciesFilter(f) => {
+                st.filter = f.min(SPECIES_FILTERS.len() - 1);
                 st.dirty = true;
             }
             Action::CatalogSpecies(ci) => {
@@ -979,7 +1086,6 @@ fn actions(
                     st.catalog_species = Some(ci);
                     st.species = None;
                     st.custom_species = None;
-                    st.picking_species = false;
                     let fresh = offer_catalog_seeds(&sim.0, st.round, &cat, ci);
                     let id = CardIdentity::from_catalog(ci, &cat);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {

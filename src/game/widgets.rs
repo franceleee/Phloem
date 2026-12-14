@@ -143,13 +143,22 @@ pub enum Action {
     /// Seed screen: choose any of the 43 standard catalog species.
     CatalogSpecies(usize),
     /// Seed screen: open or close the full scrollable catalog species picker.
-    ToggleAllSpecies,
+    /// Seed screen: filter the species list (index into `choose::SPECIES_FILTERS`).
+    SpeciesFilter(usize),
     /// Plant Studio: load any of the 43 standard catalog species for live editing / re-texturing.
     StudioPickStock(usize),
     /// Plant Studio: filter the Stock Species browser (0 All, 1 Needs art, 2 Trees, 3 Palms, 4 Shrubs, 5 Herbs, 6 Ferns).
     StudioStockFilter(usize),
-    /// Plant Studio: switch inspector tab (0 Identity, 1 Vectors/Form, 2 Surface/Art, 3 DNA, 4 Environment).
+    /// Plant Studio: switch page (0 Library, 1 Structure, 2 Life, 3 Look, 4 Level).
     StudioTab(usize),
+    /// Plant Studio: switch the sub-panel of the current page (Life, Look).
+    StudioSubTab(usize),
+    /// Plant Studio: raise (+1) or lower (-1) the height ceiling by a quarter.
+    StudioAdjustHeight(i8),
+    /// Plant Studio: toggle a feeding flag (0 epiphyte, 1 carnivorous, 2 parasitic).
+    StudioToggleFeeding(usize),
+    /// Plant Studio: a planned setting that is not built yet (index into `studio::PLANNED`).
+    StudioPlanned(usize),
     /// Plant Studio: select a saved custom plant from the list.
     StudioSelectPlant(usize),
     /// Plant Studio: start a fresh blank custom plant.
@@ -273,13 +282,17 @@ impl Action {
             Action::Start(1) => "start_leaves",
             Action::Start(2) => "start_stem",
             Action::Start(_) => "start_roots",
-            Action::Species(_) | Action::CatalogSpecies(_) | Action::ToggleAllSpecies => "species",
+            Action::Species(_) | Action::CatalogSpecies(_) | Action::SpeciesFilter(_) => "species",
             Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) | Action::GaeaBloomMode | Action::GaeaBloomParam(..) | Action::GaeaBloomDefaults | Action::GaeaBloomSave => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
             Action::OpenStudio
             | Action::CloseStudio
             | Action::CustomSpecies(_)
             | Action::StudioTab(_)
+            | Action::StudioSubTab(_)
+            | Action::StudioAdjustHeight(_)
+            | Action::StudioToggleFeeding(_)
+            | Action::StudioPlanned(_)
             | Action::StudioSelectPlant(_)
             | Action::StudioNewPlant
             | Action::StudioCloneBuiltin(_)

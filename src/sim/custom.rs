@@ -600,7 +600,7 @@ impl CustomEnvironment {
         }
         self.latitude = self.latitude.clamp(0.0, 65.0);
         self.temp_mean = self.temp_mean.clamp(-2.0, 34.0);
-        self.temp_amp = self.temp_amp.clamp(1.0, 18.0);
+        self.temp_amp = self.temp_amp.clamp(0.0, 18.0);
         self.rain_chance = self.rain_chance.clamp(0.02, 0.85);
         self.fertility = self.fertility.clamp(0.25, 2.0);
         self.moisture = self.moisture.clamp(0.25, 2.0);
