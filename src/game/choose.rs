@@ -314,8 +314,8 @@ fn spawn_catalog_picker(panel: &mut ChildSpawnerCommands, st: &ChooseState, cach
             .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(5), min_height: px(0), ..default() }, true))
             .with_children(|list| {
                 for (i, cat) in st.catalog.iter().enumerate() {
-                    let (badge, badge_col, _) = super::studio::species_art_badge(cat.binomial, cat.habit, cache);
-                    let label = format!("{} — {} ({:?})", cat.binomial, cat.common, cat.habit);
+                    let (badge, badge_col, _) = super::studio::species_art_badge(cat.binomial, cat.body, cache);
+                    let label = format!("{} — {} ({})", cat.binomial, cat.common, cat.body.ui_label());
                     let tip = format!("{}, {}\n{}.\nArt status: {}.", cat.binomial, cat.common, cat.ways(), badge);
                     list.spawn(Node { width: percent(100), column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|row| {
                         row.spawn(button(label, Action::CatalogSpecies(i), tip));

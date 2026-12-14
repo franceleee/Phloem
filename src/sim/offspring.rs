@@ -9,8 +9,8 @@
 use super::biome::Rest;
 use super::dna::Dna;
 use super::genes::Gene;
-use super::rival::{Form, Rival};
-use super::species::{Aim, Habit, SpeciesRow, SPECIES};
+use super::rival::Rival;
+use super::species::{Aim, SpeciesRow, SPECIES};
 use super::world::{Species, World, MAX_RIVALS};
 use bevy::math::Vec3;
 use rand::Rng;
@@ -100,15 +100,6 @@ pub struct Shed {
     pub seeds: u32,
     pub kept: u32,
     pub lost: u32,
-}
-
-/// A plant's growth form as a neighbour.
-fn form_of(habit: Habit) -> Form {
-    match habit {
-        Habit::Tree | Habit::Palm => Form::Tree,
-        Habit::Shrub | Habit::Climber => Form::Shrub,
-        Habit::Herb | Habit::Epiphyte | Habit::Fern => Form::Herb,
-    }
 }
 
 /// A seed's DNA: each value from the mother or the father, then a small mutation, inside the
@@ -352,10 +343,10 @@ impl World {
                 continue;
             }
             let sp = self.lineage_species(s.species as usize);
-            let form = form_of(SPECIES[s.species as usize].habit);
+            let row_sp = &SPECIES[s.species as usize];
             let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new_as(form, id, sp, s.x, s.z, s.dna.clone(), 0.0);
+            let mut r = Rival::new_with_body(row_sp.body, row_sp.ways_struct(), id, sp, s.x, s.z, s.dna.clone(), 0.0);
             r.last_update = day;
             r.lineage = Some(Lineage { generation: s.generation, mother: s.mother, born: day, runner: false, species: s.species });
             self.rivals.push(r);
@@ -484,7 +475,9 @@ impl World {
         let sp = self.lineage_species(k);
         let id = self.next_id;
         self.next_id += 1;
-        let mut r = Rival::new_as(form_of(SPECIES[k].habit), id, sp, nx, nz, dna.clone(), row.start_age);
+        let body = if parent == 0 { self.player.body } else { SPECIES[k].body };
+        let ways = if parent == 0 { self.player.ways } else { SPECIES[k].ways_struct() };
+        let mut r = Rival::new_with_body(body, ways, id, sp, nx, nz, dna.clone(), row.start_age);
         r.last_update = self.climate.day;
         r.lineage = Some(Lineage { generation, mother: parent, born: self.climate.day, runner: true, species: k as u16 });
         self.rivals.push(r);
@@ -527,7 +520,7 @@ impl World {
             let id = self.next_id;
             self.next_id += 1;
             let age_years = (self.player.age_days() / 365.0).max(0.05);
-            let mut old_r = Rival::new_as(form_of(SPECIES[old_k].habit), id, sp, self.player.origin.x, self.player.origin.z, self.player.dna.clone(), age_years);
+            let mut old_r = Rival::new_with_body(self.player.body, self.player.ways, id, sp, self.player.origin.x, self.player.origin.z, self.player.dna.clone(), age_years);
             old_r.height = self.player.height().max(0.05);
             old_r.leaf_area = self.player.leaf_area().max(0.004);
             old_r.root_c = self.player.root_mass.max(0.1);
@@ -549,6 +542,8 @@ impl World {
         let origin = Vec3::new(target.x, self.soil.ground_height(target.x, target.z), target.z);
         let mut next = super::plant::Plant::new(target.dna.clone(), origin);
         next.species = Some(lin.species);
+        next.body = target.body;
+        next.ways = target.ways;
         next.season_rest = self.biome().params().climate.rest;
         if lin.runner {
             next.acclim = self.player.acclim.carried(1.0);
@@ -609,7 +604,7 @@ impl World {
             let sp = self.lineage_species(k);
             let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new_as(form_of(SPECIES[k].habit), id, sp, nx, nz, dna, 0.25);
+            let mut r = Rival::new_with_body(self.player.body, self.player.ways, id, sp, nx, nz, dna, 0.25);
             r.last_update = self.climate.day;
             r.lineage = Some(Lineage { generation: self.lineage.current_gen, mother: 0, born: self.climate.day, runner: true, species: k as u16 });
             self.rivals.push(r);
@@ -742,7 +737,7 @@ mod tests {
         assert_eq!(w.lineage.sprouted as usize, line.len());
         let r = line[0];
         assert_eq!(r.lineage.as_ref().unwrap().generation, 1);
-        assert_eq!(r.form, Form::Tree, "a mango grows as a tree");
+        assert!(r.body.is_tall(), "a mango grows as a tall tree");
         assert_eq!(w.species[r.species as usize].name, "Mangifera indica");
         assert!(w.events.iter().any(|e| e.text.contains("the first seedling of your line")));
         // Old seeds rot.
@@ -809,7 +804,7 @@ mod tests {
         let sp = w.lineage_species(k("Hura crepitans"));
         let cid = w.next_id;
         w.next_id += 1;
-        let mut child = Rival::new_as(Form::Tree, cid, sp, 2.0, -1.5, child_dna.clone(), 0.2);
+        let mut child = Rival::new_with_body(SPECIES[k("Hura crepitans")].body, SPECIES[k("Hura crepitans")].ways_struct(), cid, sp, 2.0, -1.5, child_dna.clone(), 0.2);
         child.lineage = Some(Lineage { generation: 1, mother: 0, born: 100, runner: false, species: k("Hura crepitans") as u16 });
         w.rivals.push(child);
 
@@ -836,7 +831,7 @@ mod tests {
         let sp = w.lineage_species(fern);
         let rid = w.next_id;
         w.next_id += 1;
-        let mut runner = Rival::new_as(Form::Herb, rid, sp, w.player.origin.x + 1.0, w.player.origin.z, dna, 0.5);
+        let mut runner = Rival::new_with_body(SPECIES[fern].body, SPECIES[fern].ways_struct(), rid, sp, w.player.origin.x + 1.0, w.player.origin.z, dna, 0.5);
         runner.lineage = Some(Lineage { generation: 0, mother: 0, born: 10, runner: true, species: fern as u16 });
         runner.reserve = 10.0;
         runner.water_status = 0.9;

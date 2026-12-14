@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-14 [Antigravity], branch 0.0.59 (version 0.0.59): Meristem-First plant architecture rework
+Shell: PowerShell on Franz's desktop PC (`CARGO_HOME=E:\dev\toolchains\cargo-home`, `CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target`, `CARGO_BUILD_JOBS=4`), in `E:\dev\ai_clones\Phloem\workspace\agy-0.0.59` (branched from `origin/0.0.58`).
+- **Unified `PlantBody` & `PlantWays` (`src/sim/structure.rs`, `src/sim/plant.rs`, `src/sim/rival.rs`, `src/sim/offspring.rs`, `src/sim/world.rs`)**: replaced five disconnected form/habit enums (`Form`, `Habit`, `FloraForm` sim reads, `GrowthHabit` sim reads, duplicate `VectorKind`) with one compact `PlantBody` (`GrowthForm`: `Branching`, `SingleCrown`, `SingleTip`, `Rosette`; `VectorKind` tissue; explicit `max_height_m`; additive `NutrientFlags`: `epiphyte`, `carnivorous`, `parasitic`) and `PlantWays` shared identically by `Plant` and `Rival` (preserving structure and dispersal across lineage forking).
+- **4 mechanical meristem rules (`src/sim/plant.rs`, `src/sim/preview.rs`, `src/sim/rival.rs`)**:
+  - `Branching`: axillary bud waking bounded by `max_height_m`, O(N) reverse-pass `nodes_to_tip`.
+  - `SingleCrown`: suppresses side buds, sheds mature fronds in storms and oldest leaf in bankruptcy, protects apex.
+  - `SingleTip`: lateral buds stay dormant automatically unless the main tip is cut or the player explicitly wakes a bud (`woken == true`) to grow extra vine tips; latches onto nearby living trunks or standing dead snags (`DEAD_SNAG_DAYS = 180`), slumping only if the snag falls without bridging to another host (with a trellis post in previews).
+  - `Rosette`: short basal internodes, basal spring re-leafing exempt from the `dist <= 4` tip cap, exempt from buckling/storm-joint trunk snaps.
+- **Universal last-tip protection & petiole-handle leaf pruning (`src/sim/plant.rs`, `src/game/interact.rs`, `src/game/plant_render.rs`, `src/game/ui.rs`)**: `can_prune_stem()` blocks any stem cut that would leave zero active tips and zero wakeable buds; `prune_leaf()` + outward petiole cut handle lets Ctrl+click on any leaf strip the entire leaf and petiole cleanly back to the stem node (including lower `order == 0` trunk leaves against snails, palm fronds, and rosettes).
+- **Additive alternative nutrition (`src/sim/lifestyles.rs`, `src/sim/plant.rs`)**: `epiphyte`, `carnivorous`, and `parasitic` evaluate independently (fixing the mutual-exclusion bug) and scale down solo ground-soil nitrogen/water uptake (`soil_n_uptake_factor` / `soil_water_uptake_factor`).
+- **Simulation decoupled from `FLORA` art + Plant Studio visual split + saves (`src/sim/species.rs`, `src/sim/custom.rs`, `src/game/studio.rs`, `src/game/saves.rs`)**: 43-species `standard_catalog()` is now defined directly in `src/sim/species.rs` without reading art-generated `FLORA`; `CustomPlant::apply_custom` now applies `PlantBody` and `PlantWays`; Plant Studio splits `visual_dirty` from `preview_dirty` so pure colour/morphology tweaks update instantly without re-running 4-year simulations; save `FORMAT` bumped to `2` (older saves cleanly reported without modifying/deleting).
+- **Guide & docs (`Cargo.toml`, `src/game/guide_text.rs`, `AGENTS.md`)**: version bumped to `0.0.59`, `pruning` and `whats_new` updated, `AGENTS.md` updated to the Meristem-First rule.
+### Checked
+- `cargo build`: 0 warnings.
+- `cargo test --lib`: 206 passed, 0 failed, 1 ignored (including 4 new `sim::structure::tests::*` and Guide checks).
+- `--smoke-test --shots --saves` (Run 1) + `--smoke-test --saves` (Run 2, Continue to Year 4): both `EXIT=0`, 34 screenshots generated; inspected `0a_choose_seed.png`, `2_plant_summer.png`, `9a_rainforest_close.png`, and `14_neighbours.png` (clean UI, version 0.0.59, Neighbourhood labels, and Below cut-away).
+- Not checked: live interactive mouse clicking of petiole leaf pruning in a desktop window; `SingleTip` dead-snag slump over 180+ in-game days in a full UI session.
+
 ## 2026-12-14 [Claude], branch 0.0.58 (version stays 0.0.55): open plant work closed before the classification rework
 Shell: Git Bash through Claude Code, in E:\dev\ai_clones\Phloem (new worktree workspace\claude-close from origin/main).
 Franz is about to rework how plants are classified and how each class works (the 3-layer model: Body, Anchor, Traits). Every open thread about what a plant is, or how it behaves, looks or grows, is closed here, not finished. Pick one up again only if it still applies after the rework. Work that does not touch plants (GUI, insects, birds) carries on as normal. Nothing below is merged into main.

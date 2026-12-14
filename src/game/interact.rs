@@ -68,7 +68,10 @@ fn pick(
             }
         }
         if let Some(l) = &ph.leaf {
-            if let Ok(v) = cam.world_to_viewport(ct, l.pos) {
+            // Place the leaf's pick/cut handle further out along the petiole/blade so aiming
+            // at a leaf stays separated from the stem/branch node.
+            let handle = ph.top().lerp(l.pos, 1.25);
+            if let Ok(v) = cam.world_to_viewport(ct, handle) {
                 let d = v.distance(cursor);
                 if d < best.0 {
                     best = (d, HoverTarget::Leaf(i));
@@ -170,18 +173,32 @@ fn click(
         }
         return;
     }
-    let i = match hover.target {
-        HoverTarget::Node(i) | HoverTarget::Leaf(i) => i,
+    let (i, is_leaf) = match hover.target {
+        HoverTarget::Node(i) => (i, false),
+        HoverTarget::Leaf(i) => (i, true),
         _ => return,
     };
     let w = &mut sim.0;
     // Touching a control yourself hands the plant back to you.
     w.autopilot = false;
     if ctrl {
-        // Only what could not be done gets a message; the plant itself shows the cut.
+        if is_leaf {
+            // Petiole-handle leaf prune: removes the entire leaf + petiole cleanly back to the
+            // stem node, leaving the stem and its axillary bud intact (works on basal trunk leaves,
+            // palm fronds, and rosettes).
+            if w.player.prune_leaf(i) {
+                w.version += 1;
+            }
+            return;
+        }
+        // Stem/branch prune: enforces universal last-growing-tip protection.
         let (ok, _) = w.prune_and_root_cutting(i);
         if !ok {
-            toast.text = "The seedling's base cannot be pruned.".into();
+            toast.text = if i == 0 {
+                "The seedling's base cannot be pruned.".into()
+            } else {
+                "Cannot prune the plant's last growing tip.".into()
+            };
             toast.timer = 3.0;
         }
         return;

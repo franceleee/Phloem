@@ -7,6 +7,7 @@
 
 use super::dna::Dna;
 use super::genes::Gene;
+use super::structure::{GrowthForm, NutrientFlags, PlantBody, PlantWays, VectorKind};
 
 /// How the flowers are pollinated.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -143,20 +144,6 @@ impl Runners {
     }
 }
 
-/// Growth form.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Habit {
-    #[default]
-    Tree,
-    Shrub,
-    Herb,
-    Palm,
-    Climber,
-    Epiphyte,
-    /// Spores instead of flowers.
-    Fern,
-}
-
 /// When in the year it flowers.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Season {
@@ -186,7 +173,7 @@ pub struct SpeciesRow {
     /// The only identifier (Franz): the binomial.
     pub binomial: &'static str,
     pub common: &'static str,
-    pub habit: Habit,
+    pub body: PlantBody,
     pub pollination: Pollination,
     pub travel: SeedTravel,
     pub runners: Runners,
@@ -196,6 +183,14 @@ pub struct SpeciesRow {
 }
 
 impl SpeciesRow {
+    pub fn ways_struct(&self) -> PlantWays {
+        PlantWays {
+            pollination: self.pollination,
+            travel: self.travel,
+            runners: self.runners,
+            season: self.season,
+        }
+    }
     /// A value's typical setting and range in this species.
     pub fn value(&self, g: Gene) -> (f32, f32, f32) {
         self.values.iter().find(|v| v.0 == g).map(|v| (v.1, v.2, v.3)).unwrap_or((0.5, 0.0, 1.0))
@@ -233,12 +228,15 @@ impl SpeciesRow {
 
 use Gene::*;
 
-/// The first species (Franz, 2026-12-11), one for each way of seed travel and one with runners.
+const SOIL_NUTRIENTS: NutrientFlags = NutrientFlags { epiphyte: false, carnivorous: false, parasitic: false };
+
+/// Starter dispersal presets built on top of `PlantBody` + `PlantWays` (one for each way of seed
+/// travel and one with runners).
 pub const SPECIES: &[SpeciesRow] = &[
     SpeciesRow {
         binomial: "Hura crepitans",
         common: "sandbox tree",
-        habit: Habit::Tree,
+        body: PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 28.0, SOIL_NUTRIENTS),
         pollination: Pollination::Insects,
         travel: SeedTravel::Pods,
         runners: Runners::None,
@@ -249,7 +247,7 @@ pub const SPECIES: &[SpeciesRow] = &[
     SpeciesRow {
         binomial: "Mangifera indica",
         common: "mango",
-        habit: Habit::Tree,
+        body: PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 24.0, SOIL_NUTRIENTS),
         pollination: Pollination::Insects,
         travel: SeedTravel::Animals,
         runners: Runners::None,
@@ -260,7 +258,7 @@ pub const SPECIES: &[SpeciesRow] = &[
     SpeciesRow {
         binomial: "Bertholletia excelsa",
         common: "Brazil nut",
-        habit: Habit::Tree,
+        body: PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 40.0, SOIL_NUTRIENTS),
         pollination: Pollination::Insects,
         travel: SeedTravel::Drop,
         runners: Runners::None,
@@ -271,7 +269,7 @@ pub const SPECIES: &[SpeciesRow] = &[
     SpeciesRow {
         binomial: "Cinchona officinalis",
         common: "quina",
-        habit: Habit::Shrub,
+        body: PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 5.0, SOIL_NUTRIENTS),
         pollination: Pollination::Insects,
         travel: SeedTravel::Wind,
         runners: Runners::None,
@@ -282,7 +280,7 @@ pub const SPECIES: &[SpeciesRow] = &[
     SpeciesRow {
         binomial: "Mauritia flexuosa",
         common: "moriche palm",
-        habit: Habit::Palm,
+        body: PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 25.0, SOIL_NUTRIENTS),
         pollination: Pollination::Insects,
         travel: SeedTravel::Water,
         runners: Runners::None,
@@ -293,7 +291,7 @@ pub const SPECIES: &[SpeciesRow] = &[
     SpeciesRow {
         binomial: "Nephrolepis exaltata",
         common: "Boston fern",
-        habit: Habit::Fern,
+        body: PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 0.9, SOIL_NUTRIENTS),
         pollination: Pollination::Spores,
         travel: SeedTravel::Wind,
         runners: Runners::Stolons,
@@ -342,13 +340,12 @@ pub const EXPANSION_ONLY: &[&str] = &[
     "Rhizanthes lowii",
 ];
 
-/// One playable & editable standard-lifestyle species in the full catalog (all 43 standard `FLORA`
-/// species that fit the 6 seed-dispersal + runner mechanics).
+/// One playable & editable species in the simulation-owned catalog (decoupled from art-generated `FLORA`).
 #[derive(Clone, Debug)]
 pub struct CatalogSpecies {
     pub binomial: &'static str,
     pub common: &'static str,
-    pub habit: Habit,
+    pub body: PlantBody,
     pub pollination: Pollination,
     pub travel: SeedTravel,
     pub runners: Runners,
@@ -360,6 +357,14 @@ pub struct CatalogSpecies {
 }
 
 impl CatalogSpecies {
+    pub fn ways_struct(&self) -> PlantWays {
+        PlantWays {
+            pollination: self.pollination,
+            travel: self.travel,
+            runners: self.runners,
+            season: self.season,
+        }
+    }
     pub fn typical(&self) -> Dna {
         self.values.iter().fold(Dna::from_str(""), |d, &(g, t, _, _)| d.with(g, t))
     }
@@ -386,21 +391,78 @@ impl CatalogSpecies {
     }
 }
 
-/// Build the full list of all 43 standard-lifestyle `FLORA` species (trees, palms, shrubs, herbs,
-/// and ferns) that fit Phloem's existing 6 seed-dispersal and runner rules.
+/// Simulation-owned species table (independent of art-generated `FLORA`).
+/// Each entry specifies `(binomial, common, PlantBody)` so adding or testing species never requires PNGs.
+const CATALOG_BASE: &[(&str, &str, PlantBody)] = &[
+    // Trees (Branching + Woody)
+    ("Hevea brasiliensis", "rubber tree", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 30.0, SOIL_NUTRIENTS)),
+    ("Bertholletia excelsa", "Brazil nut", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 40.0, SOIL_NUTRIENTS)),
+    ("Couroupita guianensis", "cannonball tree", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 28.0, SOIL_NUTRIENTS)),
+    ("Mangifera indica", "mango", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 24.0, SOIL_NUTRIENTS)),
+    ("Spondias mombin", "hog plum", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 22.0, SOIL_NUTRIENTS)),
+    ("Macaranga gigantea", "giant mahang", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 24.0, SOIL_NUTRIENTS)),
+    ("Cariniana legalis", "jequitiba-rosa", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 38.0, SOIL_NUTRIENTS)),
+    ("Lecythis pisonis", "monkey pot", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 30.0, SOIL_NUTRIENTS)),
+    ("Hura crepitans", "sandbox tree", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 28.0, SOIL_NUTRIENTS)),
+    ("Anacardium occidentale", "cashew", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 12.0, SOIL_NUTRIENTS)),
+    ("Annona muricata", "soursop", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 9.0, SOIL_NUTRIENTS)),
+    ("Annona squamosa", "sugar apple", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 7.0, SOIL_NUTRIENTS)),
+    ("Annona reticulata", "custard apple", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 9.0, SOIL_NUTRIENTS)),
+    ("Cananga odorata", "ylang-ylang", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 18.0, SOIL_NUTRIENTS)),
+    // Palms (SingleCrown + Fibrous)
+    ("Socratea exorrhiza", "walking palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 20.0, SOIL_NUTRIENTS)),
+    ("Euterpe oleracea", "acai palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 22.0, SOIL_NUTRIENTS)),
+    ("Licuala grandis", "ruffled fan palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 2.5, SOIL_NUTRIENTS)),
+    ("Roystonea regia", "royal palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 28.0, SOIL_NUTRIENTS)),
+    ("Mauritia flexuosa", "moriche palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 25.0, SOIL_NUTRIENTS)),
+    // Woody shrubs (Branching + Woody, lower stature)
+    ("Cinchona officinalis", "quina", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 5.0, SOIL_NUTRIENTS)),
+    ("Gardenia taitensis", "tiare", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 3.5, SOIL_NUTRIENTS)),
+    ("Warszewiczia coccinea", "wild poinsettia", PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 4.5, SOIL_NUTRIENTS)),
+    // Forest-floor rosettes & giant arums
+    ("Alocasia macrorrhizos", "giant taro", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 2.2, SOIL_NUTRIENTS)),
+    ("Alocasia amazonica", "Amazonian elephant ear", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.8, SOIL_NUTRIENTS)),
+    ("Alocasia cuprea", "mirror plant", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.6, SOIL_NUTRIENTS)),
+    ("Alocasia reginula", "black velvet", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.45, SOIL_NUTRIENTS)),
+    ("Alocasia baginda", "dragon scale", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.45, SOIL_NUTRIENTS)),
+    ("Alocasia sanderiana", "kris plant", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.75, SOIL_NUTRIENTS)),
+    ("Caladium bicolor", "caladium", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.6, SOIL_NUTRIENTS)),
+    ("Calathea makoyana", "peacock plant", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.65, SOIL_NUTRIENTS)),
+    ("Calathea orbifolia", "round-leaf calathea", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.8, SOIL_NUTRIENTS)),
+    ("Calathea zebrina", "zebra plant", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.9, SOIL_NUTRIENTS)),
+    ("Goeppertia insignis", "rattlesnake plant", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 0.75, SOIL_NUTRIENTS)),
+    ("Amorphophallus titanum", "titan arum", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 3.0, SOIL_NUTRIENTS)),
+    ("Amorphophallus gigas", "giant arum", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 2.8, SOIL_NUTRIENTS)),
+    // Climbing & creeping aroids (SingleTip + GreenStem)
+    ("Monstera deliciosa", "monstera", PlantBody::new(GrowthForm::SingleTip, VectorKind::GreenStem, 10.0, SOIL_NUTRIENTS)),
+    ("Philodendron gloriosum", "velvet philodendron", PlantBody::new(GrowthForm::SingleTip, VectorKind::GreenStem, 1.2, SOIL_NUTRIENTS)),
+    ("Philodendron verrucosum", "warty philodendron", PlantBody::new(GrowthForm::SingleTip, VectorKind::GreenStem, 6.0, SOIL_NUTRIENTS)),
+    ("Anthurium regale", "royal anthurium", PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 1.2, SOIL_NUTRIENTS)),
+    // Ferns (Rosette + Fibrous)
+    ("Pteris ensiformis", "sword brake fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 0.6, SOIL_NUTRIENTS)),
+    ("Nephrolepis exaltata", "Boston fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 0.9, SOIL_NUTRIENTS)),
+    ("Asplenium nidus", "bird's nest fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 1.0, NutrientFlags { epiphyte: true, carnivorous: false, parasitic: false })),
+    ("Adiantum tenerum", "maidenhair fern", PlantBody::new(GrowthForm::Rosette, VectorKind::Fibrous, 0.6, SOIL_NUTRIENTS)),
+];
+
+/// Look up a simulation `PlantBody` by binomial (returns `None` for unknown/custom binomials).
+pub fn body_by_binomial(binomial: &str) -> Option<PlantBody> {
+    CATALOG_BASE.iter().find(|(b, _, _)| *b == binomial).map(|(_, _, body)| *body)
+}
+
+/// Build the full list of all 43 simulation-owned playable species (decoupled from `FLORA`).
 pub fn standard_catalog() -> Vec<CatalogSpecies> {
-    use super::flora::{FloraForm, FLORA};
-    let mut out = Vec::new();
-    for f in FLORA {
-        if EXPANSION_ONLY.contains(&f.binomial) {
+    let mut out = Vec::with_capacity(CATALOG_BASE.len());
+    for &(binomial, common, body) in CATALOG_BASE {
+        if EXPANSION_ONLY.contains(&binomial) {
             continue;
         }
-        if let Some(si) = by_binomial(f.binomial) {
+        if let Some(si) = by_binomial(binomial) {
             let s = &SPECIES[si];
             out.push(CatalogSpecies {
                 binomial: s.binomial,
                 common: s.common,
-                habit: s.habit,
+                body: s.body,
                 pollination: s.pollination,
                 travel: s.travel,
                 runners: s.runners,
@@ -410,18 +472,7 @@ pub fn standard_catalog() -> Vec<CatalogSpecies> {
             });
             continue;
         }
-        let is_fern = matches!(f.binomial, "Pteris ensiformis" | "Asplenium nidus" | "Adiantum tenerum");
-        let habit = if is_fern {
-            Habit::Fern
-        } else {
-            match f.form {
-                FloraForm::Tree => Habit::Tree,
-                FloraForm::Palm => Habit::Palm,
-                FloraForm::Shrub => Habit::Shrub,
-                FloraForm::Herb | FloraForm::Understory => Habit::Herb,
-            }
-        };
-        let (pollination, travel, runners, season, values) = match f.binomial {
+        let (pollination, travel, runners, season, values) = match binomial {
             // Trees
             "Hevea brasiliensis" => (Pollination::Insects, SeedTravel::Pods, Runners::None, Season::Growing, vec![
                 (WoodDensity, 0.50, 0.30, 0.72), (Leader, 0.78, 0.55, 0.96), (InternodeLength, 0.62, 0.40, 0.84),
@@ -498,9 +549,9 @@ pub fn standard_catalog() -> Vec<CatalogSpecies> {
             ),
         };
         out.push(CatalogSpecies {
-            binomial: f.binomial,
-            common: f.common,
-            habit,
+            binomial,
+            common,
+            body,
             pollination,
             travel,
             runners,
@@ -518,9 +569,9 @@ mod tests {
     use rand::SeedableRng;
 
     #[test]
-    fn each_species_is_a_real_drawn_species_with_sane_ranges() {
+    fn each_species_has_sane_ranges_and_body_without_requiring_art() {
         for s in SPECIES {
-            assert!(crate::sim::flora::FLORA.iter().any(|f| f.binomial == s.binomial), "{} has no card", s.binomial);
+            assert!(s.body.max_height_m > 0.2, "{} height", s.binomial);
             for &(g, t, lo, hi) in s.values {
                 assert!((0.0..=1.0).contains(&lo) && lo <= t && t <= hi && hi <= 1.0, "{} {g:?}", s.binomial);
             }

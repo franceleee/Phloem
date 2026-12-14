@@ -108,21 +108,22 @@ fn lines(w: &World) -> Vec<Line> {
 /// Carnivory, aerial dust/raindrop nitrogen, and root parasitism lines in the ledger.
 fn lifestyle_lines(w: &World) -> Vec<Line> {
     let ls = &w.lifestyles;
-    let active = w.player.traps || w.player.parasite || !ls.leeches.is_empty() || w.player.kind().habit == crate::sim::species::Habit::Epiphyte;
+    let nut = w.player.body.nutrients;
+    let active = nut.any() || !ls.leeches.is_empty();
     if !active {
         return Vec::new();
     }
     let mut out = vec![Line { text: "Traps & parasites".to_string(), head: true, tip: String::new() }];
-    if w.player.traps || w.player.kind().habit == crate::sim::species::Habit::Epiphyte {
+    if nut.carnivorous || nut.epiphyte {
         let tip = super::guide_text::tip("carnivory");
-        let text = if w.player.traps {
+        let text = if nut.carnivorous {
             format!("Pitcher traps: {:.1} mg insect N today\nAerial dust & rainwash: {:.2} mg N", ls.today_insect_n * 1000.0, ls.today_aerial_n * 1000.0)
         } else {
             format!("Aerial dust & rainwash: {:.2} mg N today", ls.today_aerial_n * 1000.0)
         };
         out.push(Line { text, head: false, tip });
     }
-    if w.player.parasite {
+    if nut.parasitic {
         let tip = super::guide_text::tip("parasite");
         let text = match ls.tapped_host.and_then(|id| w.rivals.iter().find(|r| r.id == id)) {
             Some(r) if ls.host_burned => format!("Tapping {} ({})\nChemical Bully sap burns your haustoria!", w.species_title(r), r.form_name()),

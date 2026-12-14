@@ -29,6 +29,7 @@ pub mod site;
 pub mod species;
 pub mod soil;
 pub mod steer;
+pub mod structure;
 pub mod world;
 
 pub use world::World;

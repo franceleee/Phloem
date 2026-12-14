@@ -227,7 +227,7 @@ impl World {
         got *= deal_n_mult;
         // Strong toxins and parasitic root hormones slow the plant's own fungus.
         let p = &self.player;
-        if p.parasite {
+        if p.body.nutrients.parasitic {
             got *= 0.75;
         }
         got *= 1.0 - TOXIN_LEAK * p.toxin.clamp(0.0, 1.0) * ((p.traits.toxin_strength - super::genes::MIDDLE) * 2.0).max(0.0);

@@ -14,7 +14,7 @@ use flate2::write::GzEncoder;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// Where saves go (None: saving is off).
 #[derive(Resource, Clone)]
@@ -199,6 +199,9 @@ pub fn read_save(path: &Path) -> Result<(World, f32, u64), String> {
     let s: SaveIn = serde_json::from_str(&text).map_err(|e| format!("is damaged or from another version: {e}"))?;
     if s.format > FORMAT {
         return Err("was saved by a newer Phloem".into());
+    }
+    if s.format < FORMAT {
+        return Err("was saved by an older version of Phloem".into());
     }
     let mut world = s.world;
     // A rainforest save from before the real species: its species get theirs now.

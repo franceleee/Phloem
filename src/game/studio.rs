@@ -24,8 +24,9 @@ use crate::sim::custom::{
     test_biome_survival, BiomeSurvival, CustomEnvironment, CustomPlant,
 };
 use crate::sim::genes::Gene;
-use crate::sim::preview::grow_preview;
-use crate::sim::species::{standard_catalog, CatalogSpecies, Habit, Pollination, Runners, Season, SeedTravel, SPECIES};
+use crate::sim::preview::grow_preview_body;
+use crate::sim::species::{standard_catalog, CatalogSpecies, Pollination, Runners, Season, SeedTravel, SPECIES};
+use crate::sim::structure::{GrowthForm, PlantBody, VectorKind};
 use crate::sim::World;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -77,6 +78,7 @@ pub struct StudioState {
     pub confirm_delete_env: bool,
     pub ui_dirty: bool,
     pub preview_dirty: bool,
+    pub visual_dirty: bool,
     hot_reload_timer: f32,
     clone_cursor: usize,
 }
@@ -100,6 +102,7 @@ impl Default for StudioState {
             confirm_delete_env: false,
             ui_dirty: true,
             preview_dirty: true,
+            visual_dirty: true,
             hot_reload_timer: 0.0,
             clone_cursor: 0,
         }
@@ -336,14 +339,14 @@ fn rebuild_ui(
 
 /// Texture readiness status for any stock species so Franz can immediately see which species
 /// already have stock or custom textures and which ones still use generic 3D leaves/bark.
-pub fn species_art_badge(binomial: &str, habit: Habit, cache: &CustomOrganCache) -> (&'static str, Color, bool) {
+pub fn species_art_badge(binomial: &str, body: PlantBody, cache: &CustomOrganCache) -> (&'static str, Color, bool) {
     let slug = crate::sim::custom::sanitize_slug(binomial);
     if let Some(cp) = cache.registry.by_id(&slug) {
         if cp.surface.leaf_texture.is_some() || cp.surface.bark_texture.is_some() {
             return ("[Custom]", ON_GREEN, false);
         }
     }
-    let woody = matches!(habit, Habit::Tree | Habit::Palm | Habit::Shrub);
+    let woody = body.tissue == VectorKind::Woody || body.growth_form == GrowthForm::SingleCrown;
     match super::organs::kit(binomial) {
         Some(k) if !woody || k.bark.is_some() => ("[Art ready]", TEXT, false),
         Some(_) => ("[Needs bark]", Color::srgb(0.95, 0.78, 0.35), true),
@@ -353,30 +356,30 @@ pub fn species_art_badge(binomial: &str, habit: Habit, cache: &CustomOrganCache)
 }
 
 fn build_tab_stock(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &CustomOrganCache) {
-    let needs_count = st.catalog.iter().filter(|c| species_art_badge(c.binomial, c.habit, cache).2).count();
+    let needs_count = st.catalog.iter().filter(|c| species_art_badge(c.binomial, c.body, cache).2).count();
     parent.spawn((
         Text::new(format!("All {} standard species · {} need textures", st.catalog.len(), needs_count)),
         font(TYPE_SMALL),
         TextColor(MUTED),
     ));
 
-    // Filter row: All | Needs art | Trees | Palms | Shrubs | Herbs | Ferns.
+    // Filter row: All | Needs art | Trees | Palms | Shrubs | Rosettes | Vines.
     parent.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
-        for (i, lbl) in ["All", "Needs art", "Trees", "Palms", "Shrubs", "Herbs", "Ferns"].iter().enumerate() {
+        for (i, lbl) in ["All", "Needs art", "Trees", "Palms", "Shrubs", "Rosettes", "Vines"].iter().enumerate() {
             let text = if st.stock_filter == i { format!("[{lbl}]") } else { (*lbl).to_string() };
             r.spawn(button(text, Action::StudioStockFilter(i), format!("Filter: {lbl}\nShow only {lbl} in the stock species browser.")));
         }
     });
 
     for (i, cat) in st.catalog.iter().enumerate() {
-        let (badge, badge_col, needs_art) = species_art_badge(cat.binomial, cat.habit, cache);
+        let (badge, badge_col, needs_art) = species_art_badge(cat.binomial, cat.body, cache);
         let show = match st.stock_filter {
             1 => needs_art,
-            2 => cat.habit == Habit::Tree,
-            3 => cat.habit == Habit::Palm,
-            4 => cat.habit == Habit::Shrub,
-            5 => cat.habit == Habit::Herb,
-            6 => cat.habit == Habit::Fern,
+            2 => cat.body.growth_form == GrowthForm::Branching && cat.body.is_tall(),
+            3 => cat.body.growth_form == GrowthForm::SingleCrown,
+            4 => cat.body.growth_form == GrowthForm::Branching && !cat.body.is_tall(),
+            5 => cat.body.growth_form == GrowthForm::Rosette,
+            6 => cat.body.growth_form == GrowthForm::SingleTip,
             _ => true,
         };
         if !show {
@@ -384,7 +387,7 @@ fn build_tab_stock(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &
         }
         let active = st.plant.binomial == cat.binomial;
         let label = if active { format!("* {} ({})", cat.binomial, cat.common) } else { format!("{} ({})", cat.binomial, cat.common) };
-        let tip = format!("{}, {} ({:?})\n{}.\nArt status: {}. Click to open in Studio and customize or replace its textures.", cat.binomial, cat.common, cat.habit, cat.ways(), badge);
+        let tip = format!("{}, {} ({})\n{}.\nArt status: {}. Click to open in Studio and customize or replace its textures.", cat.binomial, cat.common, cat.body.ui_label(), cat.ways(), badge);
         parent.spawn(Node { width: percent(100), column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
             r.spawn(button(label, Action::StudioPickStock(i), tip));
             r.spawn(Node { flex_grow: 1.0, ..default() });
@@ -445,13 +448,13 @@ fn build_tab_identity(parent: &mut ChildSpawnerCommands, st: &StudioState) {
     // Ecological ways of living.
     parent.spawn((Text::new("Ways of living"), font(TYPE_BODY), TextColor(TEXT)));
     let rows: [(&str, String, Action, &str); 7] = [
-        ("Habit", format!("{:?}", p.habit), Action::StudioCycleHabit, "Growth habit\nSets player silhouette behaviour (Tree, Shrub, Herb, Palm, Climber, Epiphyte, Fern)."),
+        ("Growth form", p.body.growth_form.name().to_string(), Action::StudioCycleHabit, "Growth form (meristem rule)\nBranching, Single crown (palms/bananas/tree ferns), Climbing vine, or Basal rosette."),
         ("Rival 3D", p.body_plan.name().to_string(), Action::StudioCycleBodyPlan, "Rival 3D skeleton\nWhich of the 16 3D frameworks rivals of this species use."),
-        ("Tissue", p.morphology.vector_kind.name().to_string(), Action::StudioCycleVectorKind, "Stem vector tissue kind\nWoody (strong), Green stem (photosynthetic), Succulent (water-storing), or Fibrous (ringed)."),
-        ("Pollination", format!("{:?}", p.pollination), Action::StudioCyclePollination, "Pollination\nInsects, Wind, Selfing, or Spores."),
-        ("Seed travel", format!("{:?}", p.travel), Action::StudioCycleTravel, "Seed travel\nAnimals, Drop, Wind, Pods, Water, or Ants."),
-        ("Runners", format!("{:?}", p.runners), Action::StudioCycleRunners, "Clonal spread\nNone, Stolons, Rhizomes, or Corms."),
-        ("Bloom time", format!("{:?}", p.season), Action::StudioCycleSeason, "Flowering season\nWhen flower buds open in the growing year."),
+        ("Tissue", p.body.tissue.name().to_string(), Action::StudioCycleVectorKind, "Stem vector tissue kind\nWoody (strong, thickens), Green stem (photosynthetic), Succulent (water-storing), or Fibrous (palms/ferns)."),
+        ("Pollination", format!("{:?}", p.ways.pollination), Action::StudioCyclePollination, "Pollination\nInsects, Wind, Selfing, or Spores."),
+        ("Seed travel", format!("{:?}", p.ways.travel), Action::StudioCycleTravel, "Seed travel\nAnimals, Drop, Wind, Pods, Water, or Ants."),
+        ("Runners", format!("{:?}", p.ways.runners), Action::StudioCycleRunners, "Clonal spread\nNone, Stolons, Rhizomes, or Corms."),
+        ("Bloom time", format!("{:?}", p.ways.season), Action::StudioCycleSeason, "Flowering season\nWhen flower buds open in the growing year."),
     ];
     for (lbl, val, act, tip) in rows {
         parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
@@ -801,9 +804,7 @@ fn handle_actions(
                 }
             }
             Action::StudioCycleHabit => {
-                let all = [Habit::Tree, Habit::Shrub, Habit::Herb, Habit::Palm, Habit::Climber, Habit::Epiphyte, Habit::Fern];
-                let i = all.iter().position(|&h| h == st.plant.habit).unwrap_or(0);
-                st.plant.habit = all[(i + 1) % all.len()];
+                st.plant.body.growth_form = st.plant.body.growth_form.next();
                 st.ui_dirty = true;
                 st.preview_dirty = true;
             }
@@ -812,33 +813,34 @@ fn handle_actions(
                 st.ui_dirty = true;
             }
             Action::StudioCycleVectorKind => {
-                st.plant.morphology.vector_kind = st.plant.morphology.vector_kind.next();
+                st.plant.body.tissue = st.plant.body.tissue.next();
+                st.plant.morphology.vector_kind = st.plant.body.tissue;
                 st.ui_dirty = true;
                 st.preview_dirty = true;
             }
             Action::StudioCyclePollination => {
                 let all = [Pollination::Insects, Pollination::Wind, Pollination::Selfing, Pollination::Spores];
-                let i = all.iter().position(|&x| x == st.plant.pollination).unwrap_or(0);
-                st.plant.pollination = all[(i + 1) % all.len()];
+                let i = all.iter().position(|&x| x == st.plant.ways.pollination).unwrap_or(0);
+                st.plant.ways.pollination = all[(i + 1) % all.len()];
                 st.ui_dirty = true;
             }
             Action::StudioCycleTravel => {
                 let all = [SeedTravel::Animals, SeedTravel::Drop, SeedTravel::Wind, SeedTravel::Pods, SeedTravel::Water, SeedTravel::Ants];
-                let i = all.iter().position(|&x| x == st.plant.travel).unwrap_or(0);
-                st.plant.travel = all[(i + 1) % all.len()];
+                let i = all.iter().position(|&x| x == st.plant.ways.travel).unwrap_or(0);
+                st.plant.ways.travel = all[(i + 1) % all.len()];
                 st.ui_dirty = true;
-                st.preview_dirty = true;
+                st.visual_dirty = true;
             }
             Action::StudioCycleRunners => {
                 let all = [Runners::None, Runners::Stolons, Runners::Rhizomes, Runners::Corms];
-                let i = all.iter().position(|&x| x == st.plant.runners).unwrap_or(0);
-                st.plant.runners = all[(i + 1) % all.len()];
+                let i = all.iter().position(|&x| x == st.plant.ways.runners).unwrap_or(0);
+                st.plant.ways.runners = all[(i + 1) % all.len()];
                 st.ui_dirty = true;
             }
             Action::StudioCycleSeason => {
                 let all = [Season::Growing, Season::WetStart, Season::AfterDry, Season::Once];
-                let i = all.iter().position(|&x| x == st.plant.season).unwrap_or(0);
-                st.plant.season = all[(i + 1) % all.len()];
+                let i = all.iter().position(|&x| x == st.plant.ways.season).unwrap_or(0);
+                st.plant.ways.season = all[(i + 1) % all.len()];
                 st.ui_dirty = true;
             }
             Action::StudioEditField(idx) => {
@@ -866,7 +868,7 @@ fn handle_actions(
                 }
                 m.clamp();
                 st.ui_dirty = true;
-                st.preview_dirty = true;
+                st.visual_dirty = true;
             }
             Action::StudioSyncDna => {
                 st.plant.sync_dna_from_vectors();
@@ -1208,10 +1210,12 @@ fn sync_studio_preview(
     mut world_gen: ResMut<WorldGen>,
     mut home: ResMut<HomeRequest>,
 ) {
-    if *phase != Phase::Studio || !st.preview_dirty {
+    if *phase != Phase::Studio || (!st.preview_dirty && !st.visual_dirty) {
         return;
     }
+    let need_sim = st.preview_dirty;
     st.preview_dirty = false;
+    st.visual_dirty = false;
 
     let biome_changed = sim.0.biome() != st.preview_biome;
     if biome_changed || !sim.0.rivals.is_empty() {
@@ -1223,8 +1227,12 @@ fn sync_studio_preview(
         home.0 = true;
     }
 
-    let dna = st.plant.typical_dna();
-    let mut p = grow_preview(&dna, st.preview_days, st.preview_biome);
+    let mut p = if need_sim || biome_changed {
+        let dna = st.plant.typical_dna();
+        grow_preview_body(&dna, st.plant.body, st.preview_days, st.preview_biome)
+    } else {
+        sim.0.player.clone()
+    };
     p.apply_custom(&st.plant);
 
     // Optional live stress preview so colour/contrast tuning is immediate.

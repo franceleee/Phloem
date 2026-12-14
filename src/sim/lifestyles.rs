@@ -14,7 +14,6 @@
 use super::biome::{Biome, Rest};
 use super::genes::Gene;
 use super::rival::Rival;
-use super::species::Habit;
 use super::world::World;
 
 /// Dry airborne dust nitrogen caught per m² of living leaf per day, g N.
@@ -62,9 +61,10 @@ impl Rival {
     /// Opportunistic root-hemiparasitic neighbours: light on their own root investment, wide in
     /// foraging reach, tapping overlapping roots instead of building deep solo root systems.
     pub fn is_parasite(&self) -> bool {
-        self.lineage.is_none()
-            && self.dna.value(Gene::RootShare) < 0.36
-            && self.dna.value(Gene::ForagingReach) > 0.56
+        self.body.nutrients.parasitic
+            || (self.lineage.is_none()
+                && self.dna.value(Gene::RootShare) < 0.36
+                && self.dna.value(Gene::ForagingReach) > 0.56)
     }
 }
 
@@ -94,23 +94,24 @@ impl World {
         }
 
         // 1. Aerial dust & raindrop foliar nitrogen ("aerial snow").
+        // Epiphyte and carnivorous trap catch bonuses stack independently.
         let leaf_area = self.player.leaf_area();
         if leaf_area > 1e-6 {
-            let habit = self.player.kind().habit;
+            let nut = self.player.body.nutrients;
             let rain_k = (rain.max(0.0) / 10.0).min(1.8);
             let base_n = (AERIAL_DUST_N_PER_M2 + AERIAL_RAIN_N_PER_M2 * rain_k) * leaf_area;
-            let mult = if habit == Habit::Epiphyte {
-                EPIPHYTE_CATCH_MULT
-            } else if self.player.traps {
-                TRAP_CATCH_MULT
-            } else {
-                1.0
-            };
+            let mut mult = 1.0f32;
+            if nut.epiphyte {
+                mult *= EPIPHYTE_CATCH_MULT;
+            }
+            if nut.carnivorous {
+                mult *= TRAP_CATCH_MULT;
+            }
             let aerial_n = base_n * mult;
             self.player.n_pool += aerial_n;
             self.player.report.n_got += aerial_n;
             self.lifestyles.today_aerial_n = aerial_n;
-            if habit == Habit::Epiphyte && rain > 0.5 {
+            if nut.epiphyte && rain > 0.5 {
                 let wet = (rain / 10.0).min(1.0);
                 self.player.water_status = (self.player.water_status + 0.09 * wet).min(1.0);
             }
@@ -142,7 +143,7 @@ impl World {
         }
 
         // 3. Player root parasitism (haustoria): tap the richest overlapping non-lineage neighbour.
-        if self.player.parasite {
+        if self.player.body.nutrients.parasitic {
             let p_reach = self.player.root_radius();
             let best = self
                 .rivals
@@ -242,16 +243,26 @@ mod tests {
         assert!(wet.lifestyles.today_aerial_n > dry.lifestyles.today_aerial_n * 2.5, "raindrops wash extra dissolved N onto leaves");
 
         let mut trapped = World::new_in(11, Biome::Rainforest);
-        trapped.player.traps = true;
+        trapped.player.body.nutrients.carnivorous = true;
         trapped.player.root_sugar = 0.0; // isolate foliar catch from active insect lure
         trapped.lifestyles_step(Rest::None, 14.0, 26.0);
         assert!(trapped.lifestyles.today_aerial_n > wet.lifestyles.today_aerial_n * 1.5, "pitcher cups catch extra rainwash");
+
+        let mut stacked = World::new_in(11, Biome::Rainforest);
+        stacked.player.body.nutrients.epiphyte = true;
+        stacked.player.body.nutrients.carnivorous = true;
+        stacked.player.root_sugar = 0.0;
+        stacked.lifestyles_step(Rest::None, 14.0, 26.0);
+        assert!(
+            stacked.lifestyles.today_aerial_n > trapped.lifestyles.today_aerial_n * 3.0,
+            "epiphyte and carnivorous aerial catch stack cleanly"
+        );
     }
 
     #[test]
     fn carnivorous_traps_digest_insects_for_nitrogen_and_clean_aphids_with_biome_scaling() {
         let mut bog = World::new_in(15, Biome::Wetland);
-        bog.player.traps = true;
+        bog.player.body.nutrients.carnivorous = true;
         bog.player.root_sugar = 2.0;
         bog.player.water_status = 0.9;
         bog.player.phytomers[0].pests = 0.5;
@@ -272,7 +283,7 @@ mod tests {
     #[test]
     fn player_haustoria_steal_from_hosts_and_burn_on_chemical_bullies() {
         let mut w = World::new_in(19, Biome::Woodland);
-        w.player.parasite = true;
+        w.player.body.nutrients.parasitic = true;
         w.player.root_sugar = 1.0;
         w.player.root_mass = 0.6;
         w.player.water_status = 0.5;

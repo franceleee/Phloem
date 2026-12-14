@@ -17,7 +17,8 @@ use super::ui::PointerOverUi;
 use super::{DayTicked, Layer, Phase, Sim};
 use crate::sim::climate::Season;
 use crate::sim::flora::{FloraForm as PaperForm, FLORA};
-use crate::sim::rival::{Form, Rival};
+use crate::sim::rival::Rival;
+use crate::sim::structure::GrowthForm;
 use crate::sim::World;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
@@ -300,11 +301,14 @@ fn card_for(r: &Rival, w: &World) -> usize {
             return f as usize;
         }
     }
-    let want = match r.form {
-        Form::Tree if hash01(r.species, 41) < 1.0 / 6.0 => PaperForm::Palm,
-        Form::Tree => PaperForm::Tree,
-        Form::Shrub => PaperForm::Shrub,
-        Form::Herb => PaperForm::Herb,
+    let want = if r.body.growth_form == GrowthForm::SingleCrown {
+        PaperForm::Palm
+    } else if r.body.is_tall() {
+        if hash01(r.species, 41) < 1.0 / 6.0 { PaperForm::Palm } else { PaperForm::Tree }
+    } else if !r.body.is_low() {
+        PaperForm::Shrub
+    } else {
+        PaperForm::Herb
     };
     let pool: Vec<usize> = FLORA.iter().enumerate().filter(|(i, f)| f.form == want && !crate::sim::flora::retired(*i)).map(|(i, _)| i).collect();
     if pool.is_empty() {
@@ -320,11 +324,8 @@ fn stage_thresholds(r: &Rival, card: usize) -> [f32; 3] {
         let max_h = info.max_height_m.max(0.3);
         return [(max_h * 0.04).clamp(0.08, 0.45), (max_h * 0.18).clamp(0.25, 3.0), (max_h * 0.48).clamp(0.55, 10.0)];
     }
-    match r.form {
-        Form::Tree => [0.3, 2.0, 8.0],
-        Form::Shrub => [0.3, 0.8, 1.6],
-        Form::Herb => [0.15, 0.35, 0.7],
-    }
+    let max_h = r.body.max_height_m.max(0.3);
+    [(max_h * 0.04).clamp(0.08, 0.45), (max_h * 0.18).clamp(0.25, 3.0), (max_h * 0.48).clamp(0.55, 10.0)]
 }
 
 /// Life stage: the seedling card through the first six months, then from height: sapling,
@@ -454,7 +455,7 @@ fn place(r: &Rival, ground: f32, card: usize, stage: usize) -> Transform {
     let h = r.height.max(0.05) / fill;
     // A little stable variety, and a tiny lift so the paper base does not fight the ground.
     let s = 0.92 + 0.16 * hash01(r.id, 47);
-    let slender = if r.form == Form::Tree && stage >= 2 {
+    let slender = if r.body.is_tall() && stage >= 2 {
         let card_aspect = (fw / fill).max(0.28);
         let real_aspect = (r.crown_r * 2.0 / r.height.max(0.1)).clamp(0.28, 1.5);
         (real_aspect / card_aspect).powf(0.42).clamp(0.76, 1.12)

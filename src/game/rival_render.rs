@@ -5,7 +5,8 @@ use super::palette::{self as pal, hash01, mix};
 use super::plant_render::species_green;
 use super::{DayTicked, Sim};
 use crate::sim::climate::Season;
-use crate::sim::rival::{Form, Rival};
+use crate::sim::rival::Rival;
+use crate::sim::structure::GrowthForm;
 use bevy::prelude::*;
 use std::collections::HashMap;
 
@@ -182,12 +183,15 @@ fn crown_kind(r: &Rival, rf: bool) -> usize {
     if seedling(r) {
         return SEEDLING_KIND;
     }
-    match r.form {
-        Form::Tree if rf => palm_species(r) as usize,
-        Form::Tree if !deciduous(r) => 1,
-        Form::Tree => 0,
-        Form::Shrub => 2,
-        Form::Herb => 3,
+    if r.body.growth_form == GrowthForm::SingleCrown {
+        return 1;
+    }
+    if r.body.is_tall() {
+        if rf { palm_species(r) as usize } else if !deciduous(r) { 1 } else { 0 }
+    } else if !r.body.is_low() {
+        2
+    } else {
+        3
     }
 }
 
@@ -222,7 +226,7 @@ const YOUNG_DIPTEROCARP: f32 = 6.0;
 const DIPTEROCARP_DEPTH: f32 = 0.9;
 
 fn dipterocarp(r: &Rival, rf: bool) -> bool {
-    rf && r.form == Form::Tree && !palm_species(r)
+    rf && r.body.is_tall() && r.body.growth_form != GrowthForm::SingleCrown && !palm_species(r)
 }
 
 use super::tree_shapes::{self as shapes, VARIANTS};
@@ -298,11 +302,12 @@ fn transforms(r: &Rival, ground: f32, leafy: f32, rf: bool) -> (Transform, Trans
     } else {
         Transform::from_translation(crown_c).with_scale(Vec3::new(r.crown_r * width, depth * 0.5, r.crown_r * width))
     };
-    let trunk_r = match r.form {
-        _ if seedling(r) => 0.004,
-        Form::Tree => 0.03 + 0.022 * r.height,
-        Form::Shrub => 0.015 + 0.01 * r.height,
-        Form::Herb => 0.004,
+    let trunk_r = if seedling(r) || r.body.is_low() {
+        0.004
+    } else if r.body.is_tall() {
+        0.03 + 0.022 * r.height
+    } else {
+        0.015 + 0.01 * r.height
     };
     let trunk_h = (r.height - depth * 0.6).max(0.01);
     // Each plant turned its own way, so shared shapes never line up.
@@ -341,7 +346,7 @@ fn sway_crowns(time: Res<Time<Real>>, sim: Res<Sim>, mut q: Query<(&mut Transfor
 /// Bark: old trees (3 and 8 years) grow moss, more of it in the rainforest; a fixed share of
 /// each species stays clean, and old woodland ones may wear lichen instead. Herbs have green stems.
 fn bark_for(r: &Rival, rf: bool, a: &RivalAssets) -> Handle<StandardMaterial> {
-    if r.form == Form::Herb {
+    if r.body.is_low() {
         return a.herb_stem.clone();
     }
     let years = r.age / 365.0;
@@ -470,7 +475,7 @@ fn sync_rivals(
                     *t = tt;
                 }
                 commands.entity(ce).insert(MeshMaterial3d(mat));
-                if r.form != Form::Herb {
+                if !r.body.is_low() {
                     commands.entity(te).insert(MeshMaterial3d(bark_for(r, rf, &assets)));
                 }
                 // A young dipterocarp grown into the canopy, or the look switched: new shapes.
@@ -509,7 +514,7 @@ fn sync_rivals(
         let (Some(_), Some(&(ce, _, _))) = (ripe, assets.shown.get(&r.id)) else { continue };
         let leafy = if deciduous(r) { r.foliage() } else { 1.0 };
         // Rainforest shrubs are tree ferns: they make spores, not fruit.
-        if r.seeded_year != year || r.form == Form::Herb || (rf && r.form == Form::Shrub) || seedling(r) || leafy < 0.5 || (!rf && day_of_year_before_seed(c)) {
+        if r.seeded_year != year || r.body.is_low() || (rf && !r.body.is_tall()) || seedling(r) || leafy < 0.5 || (!rf && day_of_year_before_seed(c)) {
             continue;
         }
         fruiting.insert(r.id);
@@ -595,7 +600,7 @@ mod tests {
         let (mut palms, mut trees) = (0, 0);
         for s in 0..600 {
             let mut r = Rival::new(s, s, 0.0, 0.0, dna.clone(), 0.0);
-            r.form = Form::Tree;
+            r.body.max_height_m = 14.0; r.body.growth_form = GrowthForm::Branching;
             r.height = 5.0;
             r.age = 400.0; // not a seedling
             trees += 1;
@@ -611,7 +616,7 @@ mod tests {
         assert!(share > 0.08 && share < 0.25, "palm share {share}");
         // A young dipterocarp wears the young crown, a grown one one of the three grown styles.
         let mut r = Rival::new(1, 7, 0.0, 0.0, dna, 0.0);
-        r.form = Form::Tree;
+        r.body.max_height_m = 14.0; r.body.growth_form = GrowthForm::Branching;
         r.species = (0..1000).find(|s| hash01(*s, 41) >= PALM_SHARE).unwrap();
         r.age = 400.0;
         r.height = 3.0;
@@ -641,7 +646,7 @@ mod tests {
         use rand::SeedableRng;
         let dna = crate::sim::dna::Dna::random(&mut rand_chacha::ChaCha8Rng::seed_from_u64(9));
         let mut r = Rival::new(5, 3, 0.0, 0.0, dna, 0.0);
-        r.form = Form::Shrub;
+        r.body.max_height_m = 3.2; r.body.growth_form = GrowthForm::Branching;
         r.height = 1.0;
         assert!(seedling(&r), "a young rival stays a seedling even if tall");
         assert_eq!(crown_kind(&r, false), SEEDLING_KIND);
@@ -650,7 +655,7 @@ mod tests {
         r.age = SEEDLING_DAYS;
         assert!(!seedling(&r));
         assert_eq!(crown_kind(&r, false), 2);
-        r.form = Form::Herb;
+        r.body.max_height_m = 1.0; r.body.growth_form = GrowthForm::Branching;
         r.age = 0.0;
         assert!(seedling(&r));
         r.age = SEEDLING_DAYS;

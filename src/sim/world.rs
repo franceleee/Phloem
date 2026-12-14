@@ -8,7 +8,9 @@ use super::light::LightField;
 use super::plant::Plant;
 use super::autopilot::AutopilotState;
 use super::flora::{FloraForm, FLORA};
-use super::rival::{species_name, Form, Rival};
+use super::rival::{species_name, Rival};
+use super::species::body_by_binomial;
+use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor, VectorKind};
 use super::seeds::SeedSource;
 use super::light::EXTINCTION_K;
 use super::soil::{share_uptake_detailed, RootZone, Soil, LAYERS};
@@ -282,7 +284,10 @@ impl World {
             }
         }
         let mut player = Plant::new(player_dna, origin);
-        player.species = Some(player.kind_index() as u16);
+        let sp_idx = player.kind_index();
+        player.species = Some(sp_idx as u16);
+        player.body = super::species::SPECIES[sp_idx].body;
+        player.ways = super::species::SPECIES[sp_idx].ways_struct();
         let mut w = Self {
             gaea: Default::default(),
             seed,
@@ -371,7 +376,10 @@ impl World {
         let origin = self.player.origin;
         self.player = Plant::new(dna, origin);
         self.player.apply_sprout_start(start);
-        self.player.species = Some(self.player.kind_index() as u16);
+        let sp_idx = self.player.kind_index();
+        self.player.species = Some(sp_idx as u16);
+        self.player.body = super::species::SPECIES[sp_idx].body;
+        self.player.ways = super::species::SPECIES[sp_idx].ways_struct();
         self.player.refresh_geometry();
         self.season_stats = SeasonStats::begin(self.player.height());
         self.canopy_war_announced = false;
@@ -466,11 +474,13 @@ impl World {
             }
             // From the world's seed, not its random stream: the plot grows the same either way.
             let h = flora_hash(self.seed ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-            let want = match Form::from_traits(&self.species[k].dna.traits()) {
-                Form::Tree if h % 6 == 0 => FloraForm::Palm,
-                Form::Tree => FloraForm::Tree,
-                Form::Shrub => FloraForm::Shrub,
-                Form::Herb => FloraForm::Herb,
+            let body = PlantBody::from_traits(&self.species[k].dna.traits());
+            let want = if body.is_tall() {
+                if h % 6 == 0 { FloraForm::Palm } else { FloraForm::Tree }
+            } else if !body.is_low() {
+                FloraForm::Shrub
+            } else {
+                FloraForm::Herb
             };
             let pool: Vec<u16> = FLORA.iter().enumerate().filter(|(i, f)| f.form == want && !crate::sim::flora::retired(*i)).map(|(i, _)| i as u16).collect();
             let fresh: Vec<u16> = pool.iter().copied().filter(|i| !used.contains(i)).collect();
@@ -485,20 +495,25 @@ impl World {
         }
     }
 
-    /// The growth form every plant of a species takes when it is drawn as a real species.
-    pub fn species_form(&self, sp: u32) -> Option<Form> {
+    /// The `PlantBody` every plant of a species takes when it is drawn as a real species.
+    pub fn species_body(&self, sp: u32) -> Option<PlantBody> {
         let f = self.species.get(sp as usize)?.flora?;
-        Some(match FLORA.get(f as usize)?.form {
-            FloraForm::Tree | FloraForm::Palm => Form::Tree,
-            FloraForm::Shrub => Form::Shrub,
-            FloraForm::Herb | FloraForm::Understory => Form::Herb,
+        let fl = FLORA.get(f as usize)?;
+        if let Some(body) = body_by_binomial(fl.binomial) {
+            return Some(body);
+        }
+        Some(match fl.form {
+            FloraForm::Tree => PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 18.0, Default::default()),
+            FloraForm::Palm => PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 16.0, Default::default()),
+            FloraForm::Shrub => PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 3.5, Default::default()),
+            FloraForm::Herb | FloraForm::Understory => PlantBody::new(GrowthForm::Rosette, VectorKind::GreenStem, 1.0, Default::default()),
         })
     }
 
-    /// A new neighbour of species `sp`, in its species' form where it has one.
+    /// A new neighbour of species `sp`, in its species' `PlantBody` where it has one.
     fn new_rival(&self, id: u32, sp: u32, x: f32, z: f32, dna: Dna, age: f32) -> Rival {
-        match self.species_form(sp) {
-            Some(form) => Rival::new_as(form, id, sp, x, z, dna, age),
+        match self.species_body(sp) {
+            Some(body) => Rival::new_with_body(body, PlantWays::default(), id, sp, x, z, dna, age),
             None => Rival::new(id, sp, x, z, dna, age),
         }
     }
@@ -603,7 +618,14 @@ impl World {
 
         let was_alive = self.player.alive;
         let before = self.player.living().count();
-        self.player.step(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light);
+        // Dead snags decay over ~2 seasons while still offering trunk anchors to climbing vines.
+        for r in self.rivals.iter_mut() {
+            if !r.alive && r.snag_days > 0.0 {
+                r.snag_days = (r.snag_days - 1.0).max(0.0);
+            }
+        }
+        let anchors: Vec<TrunkAnchor> = self.rivals.iter().filter_map(|r| r.trunk_anchor()).collect();
+        self.player.step_with_anchors(got[0].0, got[0].1, c.par, c.temp, c.temp_min, rest, &mut self.rng, &self.light, &anchors);
         self.lifestyles_step(rest, c.rain, c.temp);
         self.allelopathy_step(rest);
         let reach_before = self.player.root_shift[0].hypot(self.player.root_shift[1]);
@@ -1168,7 +1190,7 @@ impl World {
             let n = (r.traits.fecundity * (1.0 + r.leaf_area * 0.5)).min(4.0) as usize + 1;
             if let Some(l) = &r.lineage {
                 // Your line seeds once grown (a seedling makes no seed), and its seeds travel its species' way and lie in the soil like yours.
-                if r.age > 730.0 && r.height >= r.form.params().establish_height * 0.3 {
+                if r.age > 730.0 && r.height >= r.body.allometry().establish_height * 0.3 {
                     line.push((l.species as usize, r.dna.clone(), r.id, l.generation, Vec3::new(r.x, r.height, r.z), r.crown_r, n as u32 * 3));
                 }
                 continue;
@@ -1516,7 +1538,7 @@ mod tests {
         assert!(!w.canopy_war_announced || w.events.iter().any(|e| e.text.starts_with("Canopy war")));
         w.canopy_war_announced = false;
         let o = w.player.origin;
-        let k = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
+        let k = w.rivals.iter().position(|r| r.alive && r.body.is_tall()).expect("a tree");
         let r = &mut w.rivals[k];
         r.x = o.x + 0.2;
         r.z = o.z;
@@ -1545,7 +1567,7 @@ mod tests {
             w.step_day();
         }
         let o = w.player.origin;
-        let k = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
+        let k = w.rivals.iter().position(|r| r.alive && r.body.is_tall()).expect("a tree");
         let r = &mut w.rivals[k];
         r.x = o.x + 0.2;
         r.z = o.z;
@@ -1641,8 +1663,8 @@ mod tests {
         }
         let o = w.player.origin;
         // A small neighbour at the roots and a big tree just as close.
-        let small = w.rivals.iter().position(|r| r.alive && r.form != super::super::rival::Form::Tree).expect("a small plant");
-        let big = w.rivals.iter().position(|r| r.alive && r.form == super::super::rival::Form::Tree).expect("a tree");
+        let small = w.rivals.iter().position(|r| r.alive && !r.body.is_tall()).expect("a small plant");
+        let big = w.rivals.iter().position(|r| r.alive && r.body.is_tall()).expect("a tree");
         for (k, h) in [(small, 0.3f32), (big, w.player.height() + 6.0)] {
             let r = &mut w.rivals[k];
             r.x = o.x + 0.1;
@@ -1679,7 +1701,7 @@ mod tests {
             w.step_day();
         }
         let o = w.player.origin;
-        let small = w.rivals.iter().position(|r| r.alive && r.form != super::super::rival::Form::Tree).expect("a small plant");
+        let small = w.rivals.iter().position(|r| r.alive && !r.body.is_tall()).expect("a small plant");
         let r = &mut w.rivals[small];
         r.x = o.x + 0.1;
         r.z = o.z + 0.1;
@@ -1829,13 +1851,13 @@ mod tests {
         uniq.dedup();
         assert_eq!(uniq.len(), names.len(), "a different species each: {names:?}");
         for r in &w.rivals {
-            assert_eq!(Some(r.form), w.species_form(r.species), "a plant grows in its species' form");
+            assert_eq!(Some(r.body), w.species_body(r.species), "a plant grows in its species' body");
         }
-        // Seedlings keep their species' form too.
+        // Seedlings keep their species' body too.
         for _ in 0..800 {
             w.step_day();
         }
-        assert!(w.rivals.iter().all(|r| Some(r.form) == w.species_form(r.species)));
+        assert!(w.rivals.iter().all(|r| Some(r.body) == w.species_body(r.species)));
         // The same world comes out the same (the choice does not draw on the random stream).
         let a = World::new_in(12, Biome::Rainforest);
         assert_eq!(a.species.iter().map(|s| s.flora).collect::<Vec<_>>(), World::new_in(12, Biome::Rainforest).species.iter().map(|s| s.flora).collect::<Vec<_>>());

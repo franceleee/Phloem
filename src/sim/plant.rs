@@ -12,6 +12,7 @@ use super::acclim::Acclim;
 use super::dna::{Dna, Traits};
 use super::genes::{Gene, MIDDLE};
 use super::species::{closest, SpeciesRow, SPECIES};
+use super::structure::{GrowthForm, PlantBody, PlantWays, TrunkAnchor};
 use super::light::LightField;
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
@@ -322,14 +323,16 @@ pub struct Plant {
     /// Optional custom colour/surface overrides from Plant Studio.
     #[serde(default)]
     pub custom_surface: Option<super::custom::SurfaceStyle>,
-    /// Carnivorous pitcher/dew traps on leaf tips: spends nectar sugar and water to lure and
-    /// digest insects for nitrogen on warm days, trading off 12% flat-leaf photosynthesis.
+    /// Unified Meristem-First physical body (growth form, tissue, height ceiling, alternative nutrients).
     #[serde(default)]
-    pub traps: bool,
-    /// Root hemiparasitism (haustoria): taps overlapping neighbour roots for sugar, nitrogen
-    /// and water, at the cost of weaker solo soil root uptake and Chemical Bully backfire.
+    pub body: PlantBody,
+    /// Fixed ways of living (pollination, seed travel, runners, flowering season) stored directly
+    /// on the plant instead of looked up through the 6-entry `SPECIES` index.
     #[serde(default)]
-    pub parasite: bool,
+    pub ways: PlantWays,
+    /// Host trunk id this `SingleTip` vine is currently anchored to (living tree or standing dead snag).
+    #[serde(default)]
+    pub anchored_host: Option<u32>,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -340,6 +343,7 @@ fn perpendicular(d: Vec3) -> Vec3 {
 impl Plant {
     pub fn new(dna: Dna, origin: Vec3) -> Self {
         let traits = dna.traits();
+        let body = PlantBody::from_traits(&traits);
         let first = Phytomer {
             parent: None,
             base: origin,
@@ -410,18 +414,21 @@ impl Plant {
             custom_binomial: None,
             custom_morphology: None,
             custom_surface: None,
-            traps: false,
-            parasite: false,
+            body,
+            ways: PlantWays::default(),
+            anchored_host: None,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
         p
     }
 
-    /// Attach a custom Plant Studio design's identity, 3D morphology, and surface colours.
+    /// Attach a custom Plant Studio design's identity, structure, ecology, 3D morphology, and surface colours.
     pub fn apply_custom(&mut self, cp: &super::custom::CustomPlant) {
         self.custom_id = Some(cp.id.clone());
         self.custom_binomial = Some(cp.binomial.clone());
+        self.body = cp.body;
+        self.ways = cp.ways;
         self.custom_morphology = Some(cp.morphology.clone());
         self.custom_surface = Some(cp.surface.clone());
     }
@@ -643,16 +650,19 @@ impl Plant {
     }
 
     /// A joint a storm can snap: where a branch leaves its axis, or the top of the main axis.
-    /// Never the base. `height` is the plant's height (passed in so callers compute it once).
+    /// Never the base, never a `Rosette` basal frond, and never a cut that would destroy the
+    /// plant's last recoverable growing tip.
     fn storm_joint(&self, i: usize, height: f32) -> bool {
         let ph = &self.phytomers[i];
         let Some(p) = ph.parent else { return false };
-        if i == 0 {
+        if i == 0 || self.body.growth_form == GrowthForm::Rosette {
             return false;
         }
         let joint = self.phytomers[p].order != ph.order;
-        let crown_top = ph.order == 0 && ph.base.y - self.origin.y > height * 0.7;
-        joint || crown_top
+        let crown_top = self.body.growth_form != GrowthForm::SingleCrown
+            && ph.order == 0
+            && ph.base.y - self.origin.y > height * 0.7;
+        (joint || crown_top) && self.can_prune_stem(i)
     }
 
     /// Structural load ratio at phytomer `i`: lever (carried leaf area × length) divided by
@@ -676,7 +686,7 @@ impl Plant {
     /// (long, leafy, thin-stemmed, or soft-wooded) snaps under its own weight. At most one limb
     /// buckles per day, and never the main stem base. Returns the number of buckled branches.
     pub fn buckling_step(&mut self) -> usize {
-        if !self.alive {
+        if !self.alive || self.body.growth_form == GrowthForm::Rosette {
             return 0;
         }
         let mut worst: Option<(usize, f32)> = None;
@@ -789,12 +799,13 @@ impl Plant {
                 leaf_area += l.area;
             }
         }
-        if self.traps {
+        if self.body.nutrients.carnivorous {
             w *= 1.08;
         }
-        // Roots can only pull so much; parasitic roots invest less in solo soil uptake.
-        let solo_root = if self.parasite { 0.82 } else { 1.0 };
-        let solo_n = if self.parasite { 0.75 } else { 1.0 };
+        // Alternative-nutrition plants (epiphytes, carnivores, parasites) have reduced or near-zero
+        // ground-soil root uptake as a real trade-off for their ambient/host nutrient channels.
+        let solo_root = self.body.nutrients.soil_water_uptake_factor();
+        let solo_n = self.body.nutrients.soil_n_uptake_factor();
         let root_cap = self.root_mass * 0.6 * solo_root;
         self.water_demand = w.min(root_cap.max(0.002));
         self.report.water_demand = w;
@@ -803,12 +814,27 @@ impl Plant {
         self.n_demand = (n_target - self.n_pool).max(0.0).min(n_cap);
     }
 
-    /// Phase 2: live through the day with the water and nitrogen the soil gave.
-    /// `rest`: in the cold rest (after midsummer, once days shorten) and the dry rest
-    /// (aestivation), tips set bud, growth stops and the plant stores sugar in its roots.
-    /// `temp` is the day's mean, `temp_min` the night's low (frost harms leaves by the night low).
+    /// Phase 2: live through the day with the water and nitrogen the soil gave (no trunk anchors).
     #[allow(clippy::too_many_arguments)]
     pub fn step(&mut self, water_got: f32, n_got: f32, par: f32, temp: f32, temp_min: f32, rest: Rest, rng: &mut impl Rng, field: &LightField) {
+        self.step_with_anchors(water_got, n_got, par, temp, temp_min, rest, rng, field, &[]);
+    }
+
+    /// Phase 2: live through the day with the water and nitrogen the soil gave, plus nearby
+    /// trunk anchors (living trees or standing dead snags) for `SingleTip` climbers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_with_anchors(
+        &mut self,
+        water_got: f32,
+        n_got: f32,
+        par: f32,
+        temp: f32,
+        temp_min: f32,
+        rest: Rest,
+        rng: &mut impl Rng,
+        field: &LightField,
+        anchors: &[TrunkAnchor],
+    ) {
         if !self.alive {
             return;
         }
@@ -848,7 +874,7 @@ impl Plant {
             if let Some(l) = &mut ph.leaf {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
                 let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
-                let trap_lamina = if self.traps { 0.88 } else { 1.0 };
+                let trap_lamina = if self.body.nutrients.carnivorous { 0.88 } else { 1.0 };
                 let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp) * trap_lamina;
                 // Stronger leaves (higher leaf_capacity) carry more photosynthetic machinery and pay more upkeep.
                 let power_upkeep = 0.6 + 0.4 * self.traits.leaf_capacity;
@@ -947,9 +973,44 @@ impl Plant {
         // 3. Phloem: sugar flows from rich to poor along the stem, and between stem and roots.
         self.transport();
 
+        // 3b. SingleTip dead-snag check: if our anchored host snag finally rotted away and fell
+        // and no tip has bridged onto another anchor, slump unsupported upper segments down.
+        if self.body.growth_form == GrowthForm::SingleTip {
+            if let Some(hid) = self.anchored_host {
+                let still_standing = anchors.iter().any(|a| a.id == hid);
+                if !still_standing {
+                    // Check if any living tip already reached another standing trunk anchor.
+                    let alt = self.living().filter(|(_, p)| p.tip).find_map(|(_, p)| {
+                        let top = p.top();
+                        anchors.iter().find(|a| {
+                            let dx = top.x - a.x;
+                            let dz = top.z - a.z;
+                            (dx * dx + dz * dz).sqrt() <= a.radius + 0.45 && a.height > top.y - self.origin.y
+                        }).map(|a| a.id)
+                    });
+                    if let Some(new_id) = alt {
+                        self.anchored_host = Some(new_id);
+                    } else {
+                        self.anchored_host = None;
+                        for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
+                            if ph.base.y - self.origin.y > 0.35 {
+                                ph.dir.y = ph.dir.y.min(0.15);
+                                let horiz = Vec3::new(ph.dir.x, 0.0, ph.dir.z);
+                                if horiz.length_squared() < 1e-4 {
+                                    ph.dir = Vec3::new(1.0, 0.1, 0.0).normalize();
+                                } else {
+                                    ph.dir = Vec3::new(ph.dir.x, ph.dir.y, ph.dir.z).normalize();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Growth.
         if tf > 0.05 && self.water_status > 0.35 {
-            self.grow(tf * self.hardened_growth(), short_days, rng, field, &mut rep);
+            self.grow(tf * self.hardened_growth(), short_days, rng, field, anchors, &mut rep);
         }
 
         // 5. Roots grow from the stored sugar.
@@ -1056,9 +1117,11 @@ impl Plant {
         self.root_sugar = sugar[n] + self.root_sugar.min(0.0);
     }
 
-    fn grow(&mut self, tf: f32, short_days: bool, rng: &mut impl Rng, field: &LightField, rep: &mut DayReport) {
+    fn grow(&mut self, tf: f32, short_days: bool, rng: &mut impl Rng, field: &LightField, anchors: &[TrunkAnchor], rep: &mut DayReport) {
         let t = self.traits.clone();
         let density = t.wood_density;
+        let gform = self.body.growth_form;
+        let max_h = self.body.max_height_m.max(0.25);
         let shoot_drive = ((2.0 - 2.0 * self.root_priority) * (1.375 - t.root_share)).clamp(0.2, 2.0);
         let n_now = self.phytomers.len();
         // Thrift: when the stored sugar is below half of what the coming rest needs, new shoots come slowly.
@@ -1118,7 +1181,10 @@ impl Plant {
             }
             for i in 0..n {
                 let ph = &self.phytomers[i];
-                if ph.dead || ph.leaf.is_some() || dist[i] > 4 || ph.light < 0.15 {
+                // Rosettes regrow fronds directly from their basal crown after frost or drought,
+                // rather than only at the last 4 segments near a tall growing tip.
+                let tip_ok = gform == GrowthForm::Rosette || dist[i] <= 4;
+                if ph.dead || ph.leaf.is_some() || !tip_ok || ph.light < 0.15 {
                     continue;
                 }
                 let cost = t.leaf_area * 0.15 * LEAF_COST_PER_M2;
@@ -1132,13 +1198,16 @@ impl Plant {
             }
         }
 
-        // Secondary thickening: pipe model, stems thicken to carry the leaves above them.
+        // Secondary thickening: woody stems thicken continuously via the pipe model; fibrous
+        // palms/bananas/tree ferns establish girth early without continuous cambium thickening.
+        let thickens = self.body.tissue.thickens_secondarily();
         for i in 0..n_now {
             let ph = &mut self.phytomers[i];
             if ph.dead {
                 continue;
             }
-            let target = (R0 * R0 + ph.area_above * 1.6e-4 * (1.2 - 0.4 * density)).sqrt();
+            let cap_r = if thickens { f32::MAX } else { (R0 * 3.2).max(0.008) };
+            let target = (R0 * R0 + ph.area_above * 1.6e-4 * (1.2 - 0.4 * density)).sqrt().min(cap_r);
             if ph.radius < target && !short_days {
                 let nr = (ph.radius + (target - ph.radius) * 0.08 * tf).min(target);
                 let cost = std::f32::consts::PI * (nr * nr - ph.radius * ph.radius) * ph.length * WOOD_C_PER_M3 * density;
@@ -1150,14 +1219,24 @@ impl Plant {
             }
         }
 
-        // Apical meristems: lay down a new phytomer every plastochron.
+        // Apical meristems: lay down a new phytomer every plastochron, tapering near `max_height_m`.
         let mut births: Vec<(usize, bool)> = Vec::new(); // (parent, is_branch)
+        let origin_y = self.origin.y;
         for i in 0..n_now {
             let ph = &mut self.phytomers[i];
             if ph.dead || !ph.tip || short_days {
                 continue;
             }
-            ph.tip_timer += 0.33 * tf * shoot_drive.min(1.5) * thrift;
+            let h_here = (ph.top().y - origin_y).max(0.0);
+            if h_here >= max_h && ph.dir.y > 0.25 && gform != GrowthForm::SingleTip {
+                continue;
+            }
+            let height_taper = if h_here > max_h * 0.85 {
+                ((max_h - h_here) / (max_h * 0.15)).clamp(0.15, 1.0)
+            } else {
+                1.0
+            };
+            ph.tip_timer += 0.33 * tf * shoot_drive.min(1.5) * thrift * height_taper;
             if ph.tip_timer >= 1.0 && ph.length >= ph.target_len * 0.7 {
                 let cost = self.new_cost();
                 if self.phytomers[i].sugar >= cost.0 && self.n_pool >= cost.1 * 0.3 {
@@ -1170,16 +1249,50 @@ impl Plant {
             }
         }
 
-        // Axillary buds: wake if well lit, fed, and far enough from the dominant tip.
+        // Precompute same-order nodes-to-tip in a single O(N) reverse pass.
+        let mut axis_dist = vec![0usize; n_now];
+        for i in (0..n_now).rev() {
+            if self.phytomers[i].dead {
+                continue;
+            }
+            if let Some(p) = self.phytomers[i].parent {
+                if p < n_now && self.phytomers[p].order == self.phytomers[i].order {
+                    axis_dist[p] = axis_dist[p].max((axis_dist[i] + 1).min(13));
+                }
+            }
+        }
+
+        // Axillary buds: wake by GrowthForm rule.
+        let main_has_tip = self.living().any(|(_, p)| p.order == 0 && p.tip);
         for i in 0..n_now {
             let ph = &self.phytomers[i];
             if short_days || ph.dead || ph.axil != Bud::Dormant || ph.order >= MAX_ORDER || ph.age < 4.0 {
                 continue;
             }
-            let dist = self.nodes_to_tip(i) as f32;
+            match gform {
+                GrowthForm::SingleCrown => {
+                    // SingleCrown palms/bananas/tree ferns never wake side buds along the stem.
+                    continue;
+                }
+                GrowthForm::SingleTip => {
+                    // SingleTip vines keep side buds dormant automatically while the main tip lives,
+                    // UNLESS the player explicitly woke this bud (`ph.woken`) to grow extra tips.
+                    if main_has_tip && !ph.woken {
+                        continue;
+                    }
+                }
+                GrowthForm::Rosette => {
+                    // Rosettes only sprout basal fronds near the crown, never high side limbs.
+                    if ph.order > 0 || ph.base.y - origin_y > max_h * 0.5 + 0.15 {
+                        continue;
+                    }
+                }
+                GrowthForm::Branching => {}
+            }
+            let dist = axis_dist[i] as f32;
             let suppression = t.apical_dominance * (-dist / 4.0).exp();
             let mut p = t.branching * ph.light * (1.0 - suppression) * tf * shoot_drive * thrift;
-            if ph.woken {
+            if ph.woken || (gform == GrowthForm::SingleTip && !main_has_tip) {
                 p = 1.0;
             }
             let cost = self.new_cost();
@@ -1192,7 +1305,7 @@ impl Plant {
             if self.phytomers.len() >= MAX_PHYTOMERS {
                 break;
             }
-            self.spawn(parent, branch, field, rng);
+            self.spawn(parent, branch, field, anchors, rng);
             rep.new_phytomers += 1;
             let cost = self.new_cost();
             self.phytomers[parent].sugar -= cost.0;
@@ -1209,42 +1322,58 @@ impl Plant {
         (stem + leaf * LEAF_COST_PER_M2, leaf * LEAF_N_PER_M2)
     }
 
-    fn nodes_to_tip(&self, i: usize) -> usize {
-        // Count how many phytomers continue this axis above i (same order).
-        let order = self.phytomers[i].order;
-        let mut count = 0;
-        let mut cur = i;
-        loop {
-            let next = self
-                .phytomers
-                .iter()
-                .enumerate()
-                .skip(cur + 1)
-                .find(|(_, p)| p.parent == Some(cur) && p.order == order && !p.dead)
-                .map(|(k, _)| k);
-            match next {
-                Some(k) => {
-                    count += 1;
-                    cur = k;
-                    if count > 12 {
-                        break;
-                    }
-                }
-                None => break,
-            }
-        }
-        count
-    }
-
-    fn spawn(&mut self, parent: usize, branch: bool, field: &LightField, rng: &mut impl Rng) {
+    fn spawn(&mut self, parent: usize, branch: bool, field: &LightField, anchors: &[TrunkAnchor], rng: &mut impl Rng) {
         let t = self.traits.clone();
         let p = self.phytomers[parent].clone();
         let top = p.top();
+        let gform = self.body.growth_form;
         let (dir, order, azimuth) = if branch {
             // Branch leaves along the parent's leaf direction, at the DNA's branch angle.
             let out = Quat::from_axis_angle(p.dir, p.azimuth) * perpendicular(p.dir);
-            let d = (p.dir * t.branch_angle.cos() + out * t.branch_angle.sin()).normalize();
+            let d = if gform == GrowthForm::Rosette {
+                (Vec3::Y * 0.45 + out * 0.85).normalize()
+            } else {
+                (p.dir * t.branch_angle.cos() + out * t.branch_angle.sin()).normalize()
+            };
             (d, p.order + 1, p.azimuth + std::f32::consts::FRAC_PI_2)
+        } else if gform == GrowthForm::SingleTip {
+            // Climbing vine: latch onto a nearby trunk anchor to climb vertically; otherwise
+            // creep horizontally/low toward the nearest taller trunk anchor or best light.
+            let h_here = (top.y - self.origin.y).max(0.0);
+            let mut latched: Option<&TrunkAnchor> = None;
+            let mut nearest_tall: Option<(&TrunkAnchor, f32)> = None;
+            for a in anchors {
+                if a.height <= h_here + 0.15 {
+                    continue;
+                }
+                let dx = a.x - top.x;
+                let dz = a.z - top.z;
+                let dist = (dx * dx + dz * dz).sqrt();
+                if dist <= a.radius + 0.45 {
+                    if latched.is_none_or(|b| a.height > b.height) {
+                        latched = Some(a);
+                    }
+                } else if dist < 6.0 && nearest_tall.is_none_or(|(_, bd)| dist < bd) {
+                    nearest_tall = Some((a, dist));
+                }
+            }
+            let d = if let Some(a) = latched {
+                self.anchored_host = Some(a.id);
+                let toward = Vec3::new(a.x - top.x, 0.0, a.z - top.z);
+                let hug = if toward.length() > a.radius + 0.05 { toward.normalize() * 0.25 } else { Vec3::ZERO };
+                let jitter = Vec3::new(rng.random_range(-0.06..0.06), 0.0, rng.random_range(-0.06..0.06));
+                (Vec3::Y * 1.4 + hug + jitter).normalize()
+            } else if let Some((a, _)) = nearest_tall {
+                let toward = Vec3::new(a.x - top.x, 0.0, a.z - top.z).normalize_or_zero();
+                let jitter = Vec3::new(rng.random_range(-0.08..0.08), 0.0, rng.random_range(-0.08..0.08));
+                (toward * 1.2 + Vec3::Y * 0.15 + jitter).normalize()
+            } else {
+                let horiz = Vec3::new(p.dir.x, 0.0, p.dir.z).normalize_or_zero();
+                let base_h = if horiz.length_squared() < 1e-4 { Vec3::X } else { horiz };
+                let jitter = Vec3::new(rng.random_range(-0.18..0.18), 0.0, rng.random_range(-0.18..0.18));
+                (base_h + Vec3::Y * 0.12 + jitter).normalize()
+            };
+            (d, p.order, p.azimuth + t.phyllotaxis)
         } else {
             // Phototropism: bend toward the best light; main axis also wants to stay upright.
             let probe = 0.15;
@@ -1253,13 +1382,24 @@ impl Plant {
                 let l = field.daily_light((top + d * probe + Vec3::Y * 0.05).to_array(), 0.1);
                 best += d * l;
             }
-            let up = if p.order == 0 { 1.4 } else { 0.5 };
+            let up = if gform == GrowthForm::SingleCrown {
+                2.4
+            } else if p.order == 0 {
+                1.4
+            } else {
+                0.5
+            };
             let jitter = Vec3::new(rng.random_range(-0.08..0.08), 0.0, rng.random_range(-0.08..0.08));
             let d = (p.dir * 2.0 + Vec3::Y * up + best * 0.6 + jitter).normalize();
             (d, p.order, p.azimuth + t.phyllotaxis)
         };
         let shade = (1.0 - p.light).clamp(0.0, 1.0);
-        let target_len = t.internode_len * (1.0 + 1.2 * t.shade_avoidance * shade) * if order > 0 { 0.85 } else { 1.0 };
+        let form_len = match gform {
+            GrowthForm::Rosette => 0.35,
+            GrowthForm::SingleCrown => 0.80,
+            _ => 1.0,
+        };
+        let target_len = t.internode_len * form_len * (1.0 + 1.2 * t.shade_avoidance * shade) * if order > 0 { 0.85 } else { 1.0 };
         if branch {
             self.phytomers[parent].axil = Bud::Spent;
         } else {
@@ -1318,6 +1458,21 @@ impl Plant {
         }
         if let Some((i, _)) = worst {
             self.kill_subtree(i, rep);
+        } else {
+            // Unbranched forms (SingleCrown palms, SingleTip vines, young seedlings) have no
+            // side branches: shed the oldest / lowest-earning individual leaf instead, never
+            // touching the growing tip.
+            let worst_leaf = self
+                .living()
+                .filter_map(|(i, ph)| ph.leaf.as_ref().map(|l| (i, l.balance - l.age * 1e-4)))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i);
+            if let Some(i) = worst_leaf {
+                if let Some(l) = self.phytomers[i].leaf.take() {
+                    self.litter += l.area * LEAF_COST_PER_M2;
+                    rep.leaves_lost += 1;
+                }
+            }
         }
     }
 
@@ -1365,9 +1520,49 @@ impl Plant {
         }
     }
 
+    /// Universal growing-tip safety: returns `true` iff pruning the stem subtree at `root`
+    /// is allowed without destroying the plant's last recoverable growing tip (at least one
+    /// living active tip or wakeable axillary bud must remain after the cut).
+    pub fn can_prune_stem(&self, root: usize) -> bool {
+        if root == 0 || root >= self.phytomers.len() || self.phytomers[root].dead {
+            return false;
+        }
+        let n = self.phytomers.len();
+        let mut in_tree = vec![false; n];
+        in_tree[root] = true;
+        for i in root..n {
+            if i != root {
+                if let Some(p) = self.phytomers[i].parent {
+                    in_tree[i] = in_tree[p];
+                }
+            }
+        }
+        let buds_can_wake = self.body.growth_form != GrowthForm::SingleCrown;
+        let parent_revives = self.phytomers[root].parent.is_some_and(|p| {
+            !self.phytomers[p].dead
+                && self.phytomers[p].order == self.phytomers[root].order
+                && self.body.growth_form != GrowthForm::SingleCrown
+        });
+        if parent_revives {
+            return true;
+        }
+        for (i, ph) in self.living() {
+            if in_tree[i] {
+                continue;
+            }
+            if ph.tip {
+                return true;
+            }
+            if buds_can_wake && ph.axil == Bud::Dormant && ph.order < MAX_ORDER {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Player action: prune a phytomer and everything above it.
     pub fn prune(&mut self, i: usize) -> bool {
-        if i == 0 || i >= self.phytomers.len() || self.phytomers[i].dead {
+        if !self.can_prune_stem(i) {
             return false;
         }
         let mut rep = DayReport::default();
@@ -1376,6 +1571,20 @@ impl Plant {
         if let Some(p) = self.phytomers[i].parent {
             self.phytomers[p].woken = true;
         }
+        self.refresh_geometry();
+        true
+    }
+
+    /// Player action: prune a single leaf (and its entire petiole) at node `i`, leaving the
+    /// stem node and its axillary bud intact. Works on basal trunk leaves (`order == 0`),
+    /// palm fronds (`SingleCrown`), and rosette fronds (`Rosette`).
+    pub fn prune_leaf(&mut self, i: usize) -> bool {
+        let Some(ph) = self.phytomers.get_mut(i) else { return false };
+        if ph.dead {
+            return false;
+        }
+        let Some(l) = ph.leaf.take() else { return false };
+        self.litter += l.area * LEAF_COST_PER_M2;
         self.refresh_geometry();
         true
     }
@@ -1528,7 +1737,7 @@ impl Plant {
 
     /// Whether carnivorous pitcher/dew traps are actively secreting nectar and digesting prey today.
     pub fn traps_active(&self) -> bool {
-        self.traps && self.root_sugar > 0.04 && self.water_status > 0.30 && self.rest == Rest::None
+        self.body.nutrients.carnivorous && self.root_sugar > 0.04 && self.water_status > 0.30 && self.rest == Rest::None
     }
 
     /// Emergency abscission: intentionally drop up to 30% of living leaves (never the last leaf),
@@ -1576,8 +1785,29 @@ impl Plant {
     }
 
     /// A windstorm. Long, heavy limbs on thin stems are the ones that snap; thick stems hold.
-    /// Fairness caps: never the base, never more than 15% of the plant.
+    /// Fairness caps: never the base, never the last recoverable growing tip, never more than 15%
+    /// of the plant. `SingleCrown` palms shed mature fronds instead of snapping the apical crown.
     pub fn storm(&mut self, strength: f32, rng: &mut impl Rng) -> usize {
+        if self.body.growth_form == GrowthForm::SingleCrown {
+            // Flexible palms shed oldest mature fronds under wind load without harming the apex.
+            let mut fronds: Vec<(usize, f32)> = self
+                .living()
+                .filter_map(|(i, ph)| ph.leaf.as_ref().map(|l| (i, l.age)))
+                .collect();
+            fronds.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let cap = ((fronds.len() as f32 * 0.25) as usize).max(1).min(fronds.len().saturating_sub(1));
+            let mut shed = 0;
+            for (i, _) in fronds.into_iter().take(cap) {
+                if rng.random::<f32>() < (strength * 0.45).min(0.8) {
+                    if let Some(l) = self.phytomers[i].leaf.take() {
+                        self.litter += l.area * LEAF_COST_PER_M2;
+                        shed += 1;
+                    }
+                }
+            }
+            self.refresh_geometry();
+            return shed;
+        }
         let living = self.living().count();
         let cap = (living as f32 * 0.15) as usize;
         let mut candidates: Vec<(usize, f32)> = Vec::new();
@@ -1594,7 +1824,7 @@ impl Plant {
         let mut broken = 0;
         let before = living;
         for (i, risk) in candidates {
-            if self.phytomers[i].dead {
+            if self.phytomers[i].dead || !self.can_prune_stem(i) {
                 continue;
             }
             if rng.random::<f32>() < risk {

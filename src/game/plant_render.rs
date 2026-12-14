@@ -607,7 +607,7 @@ fn leaf_colour(start: Color, l: &Leaf) -> Color {
 /// lateral camber (5 columns across), baked 3D hemisphere/sun/AO vertex shading so the texture
 /// carries rich botanical detail over a tactile low-poly 3D frame (Metroid Prime 3 style).
 #[allow(clippy::too_many_arguments)]
-fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: OrganView, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, habit: crate::sim::species::Habit, morph: Option<&Morphology>, bitten: f32, seed: u32, sapped: f32) {
+fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: OrganView, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, body: crate::sim::structure::PlantBody, morph: Option<&Morphology>, bitten: f32, seed: u32, sapped: f32) {
     let width_mul = morph.map(|m| m.leaf_width).unwrap_or(1.0);
     let arch_mul = morph.map(|m| 0.4 + m.leaf_arch * 1.7).unwrap_or(1.0);
     // Aphid damage curls the blade.
@@ -617,15 +617,15 @@ fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 
     let w = k.half * len * width_mul;
     let point = |t: f32, s: f32| -> Vec3 {
         let tc = t.clamp(0.0, 1.0);
-        // Natural lengthwise midrib arch + water-stress droop; palms and ferns arch higher then fountain outward.
-        let arch = match habit {
-            crate::sim::species::Habit::Palm => (tc * std::f32::consts::PI).sin() * 0.24 * arch_mul - tc * tc * (0.26 + eff_droop * 0.35),
-            crate::sim::species::Habit::Fern => (tc * std::f32::consts::PI).sin() * 0.22 * arch_mul - tc * tc * (0.28 + eff_droop * 0.38),
+        // Natural lengthwise midrib arch + water-stress droop; single-crown palms and fibrous rosettes arch higher.
+        let arch = match body.growth_form {
+            crate::sim::structure::GrowthForm::SingleCrown => (tc * std::f32::consts::PI).sin() * 0.24 * arch_mul - tc * tc * (0.26 + eff_droop * 0.35),
+            crate::sim::structure::GrowthForm::Rosette if body.tissue == crate::sim::structure::VectorKind::Fibrous => (tc * std::f32::consts::PI).sin() * 0.22 * arch_mul - tc * tc * (0.28 + eff_droop * 0.38),
             _ => (tc * std::f32::consts::PI).sin() * 0.13 * arch_mul - tc * tc * (0.11 + eff_droop * 0.38),
         };
         // Organic 3D cupped lamina camber: palms get a pleated fan wave across the blade.
         let as_ = s.abs();
-        let camber = if habit == crate::sim::species::Habit::Palm {
+        let camber = if body.growth_form == crate::sim::structure::GrowthForm::SingleCrown {
             let pleat = (as_ * std::f32::consts::PI * 2.0).cos() * 0.10;
             ((as_ * 0.18 - as_ * as_ * 0.14 + pleat) * cup_mul) * (0.35 + 0.65 * (tc * std::f32::consts::PI).sin())
         } else {
@@ -717,9 +717,10 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
     }
     let (petal, ripe) = flower_colours(p);
     let stamen = surf.map(|s| Color::srgb(s.stamen_color[0], s.stamen_color[1], s.stamen_color[2])).unwrap_or(pal::FLOWER_HEART);
-    let kind = p.kind();
-    let habit = kind.habit;
-    let travel = kind.travel;
+    let body = p.body;
+    let is_fern = body.growth_form == crate::sim::structure::GrowthForm::Rosette && body.tissue == crate::sim::structure::VectorKind::Fibrous;
+    let is_palm = body.growth_form == crate::sim::structure::GrowthForm::SingleCrown;
+    let travel = p.ways.travel;
     let stem_taper = morph.map(|m| m.stem_taper).unwrap_or(1.0);
     let stem_gnarl = morph.map(|m| m.stem_gnarl).unwrap_or(0.0);
     let flare_scale = morph.map(|m| m.root_flare).unwrap_or(1.0);
@@ -770,14 +771,14 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
             target = pal::mix(target, pal::STEM_STRAIN, 0.2 + 0.4 * t);
         }
         if ph.parent.is_none() {
-            if habit == crate::sim::species::Habit::Fern {
+            if is_fern {
                 fern_rhizome(&mut bp, &mut bn, &mut bc, &mut bu, a, r, bark_col);
             } else {
                 root_flare(&mut bp, &mut bn, &mut bc, &mut bu, a, r, target, bark_col, flare_scale);
             }
         }
-        // Ringed palm leaf-scar banding on woody palm trunks.
-        if habit == crate::sim::species::Habit::Palm && ph.order == 0 && woody > 0.25 {
+        // Ringed palm leaf-scar banding on SingleCrown trunks.
+        if is_palm && ph.order == 0 && woody > 0.25 {
             let ring_band = if i % 2 == 0 { 1.06 } else { 0.92 };
             target = shade(target, ring_band);
         }
@@ -809,7 +810,7 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
         // shrivelled one when hungry, or a fat red-brown resting bud when resting.
         if ph.tip {
             let (col, len, fat) = tip_look(ph.starved, p.rest != crate::sim::biome::Rest::None);
-            if habit == crate::sim::species::Habit::Fern && p.rest == crate::sim::biome::Rest::None {
+            if is_fern && p.rest == crate::sim::biome::Rest::None {
                 fiddlehead_tip(&mut sp, &mut sn, &mut sc, b, axis, side, up2, r, col);
             } else {
                 let base_r = r * fat;
@@ -845,7 +846,7 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
             let vary = 0.95 + hash01(i as u32, 99) * 0.1;
 
             // Carnivorous pitcher trap hanging from a curved tendril at the leaf tip.
-            if p.traps && l.age > 3.0 && (i % 2 == 0 || p.phytomers.len() <= 4) {
+            if p.body.nutrients.carnivorous && l.age > 3.0 && (i % 2 == 0 || p.phytomers.len() <= 4) {
                 let tip_pos = ph.top() + dir * (len * 0.96) - Vec3::Y * (len * (0.12 + droop * 0.30));
                 pitcher_trap_mesh(&mut sp, &mut sn, &mut sc, tip_pos, dir, side, len);
             }
@@ -865,7 +866,7 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
                 let pet_r = (r * 0.38).clamp(0.0012, 0.0045);
                 let start_in_stem = ph.top() - dir * (r * 0.35);
                 petiole_tube(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, start_in_stem, leaf_base + dir * 0.002, pet_r, pal::mix(pal::STEM_GREEN, col, 0.3), [k.patch_u, 0.5], phase, petiole_len * 0.25);
-                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, habit, morph, l.bitten, i as u32, l.sapped);
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, body, morph, l.bitten, i as u32, l.sapped);
                 honeydew(&mut sp, &mut sn, &mut sc, i as u32, leaf_base, dir, side, normal, len, l.sapped);
                 continue;
             }
@@ -1173,8 +1174,17 @@ fn honeydew(p: &mut Vec<[f32; 3]>, n: &mut Vec<[f32; 3]>, c: &mut Vec<[f32; 4]>,
 fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact::Hover>, keys: Res<ButtonInput<KeyCode>>) {
     let p = &sim.0.player;
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
-    if let (true, super::interact::HoverTarget::Node(root) | super::interact::HoverTarget::Leaf(root)) = (ctrl, hover.target) {
-        if root != 0 {
+    match (ctrl, hover.target) {
+        (true, super::interact::HoverTarget::Leaf(idx)) => {
+            if let Some(ph) = p.phytomers.get(idx).filter(|ph| !ph.dead) {
+                if let Some(l) = &ph.leaf {
+                    let handle = ph.top().lerp(l.pos, 1.25);
+                    gizmos.line(ph.top(), l.pos, pal::PRUNE_PREVIEW);
+                    gizmos.sphere(Isometry3d::from_translation(handle), 0.008, pal::PRUNE_PREVIEW);
+                }
+            }
+        }
+        (true, super::interact::HoverTarget::Node(root)) if p.can_prune_stem(root) => {
             for i in subtree(p, root) {
                 let ph = &p.phytomers[i];
                 gizmos.line(ph.base, ph.top(), pal::PRUNE_PREVIEW);
@@ -1183,6 +1193,7 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
                 gizmos.sphere(Isometry3d::from_translation(ph.base), 0.008, pal::PRUNE_PREVIEW);
             }
         }
+        _ => {}
     }
     // The toxin ring, the fungal network and the steering marks are drawn in signals.rs.
     for (i, ph) in p.living() {
@@ -1293,7 +1304,7 @@ mod sway_tests {
         let mut cp = Plant::new(crate::sim::dna::Dna::from_str(""), Vec3::ZERO);
         cp.phytomers[0].leaf.as_mut().unwrap().age = 10.0;
         let (s_plain, _, _, _) = plant_meshes_swaying(&cp, None);
-        cp.traps = true;
+        cp.body.nutrients.carnivorous = true;
         let (s_traps, _, _, _) = plant_meshes_swaying(&cp, None);
         assert!(s_traps.count_vertices() > s_plain.count_vertices() + 30, "pitcher trap 3D geometry added");
     }

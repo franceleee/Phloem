@@ -14,48 +14,12 @@
 use super::biome::Biome;
 use super::dna::Dna;
 use super::genes::Gene;
-use super::preview::grow_preview;
-use super::species::{Habit, Pollination, Runners, Season, SeedTravel, SPECIES};
+use super::preview::grow_preview_body;
+use super::species::{Pollination, Runners, Season, SeedTravel, SPECIES};
+pub use super::structure::{GrowthForm, NutrientFlags, PlantBody, PlantWays, VectorKind};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// Typed tissue role of the plant's stem/support vectors.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum VectorKind {
-    /// Standard lignified wood (strongest in storms, highest carbon construction cost).
-    #[default]
-    Woody,
-    /// Photosynthetic green stem (lighter wood, earns a little sugar even when leaves drop).
-    GreenStem,
-    /// Water-storing succulent tissue (buffers drought water loss, slower vertical race).
-    Succulent,
-    /// Fibrous palm/fern bundle (flexible in wind, moderate weight).
-    Fibrous,
-}
-
-impl VectorKind {
-    pub const ALL: [VectorKind; 4] = [
-        VectorKind::Woody,
-        VectorKind::GreenStem,
-        VectorKind::Succulent,
-        VectorKind::Fibrous,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            VectorKind::Woody => "Woody",
-            VectorKind::GreenStem => "Green stem",
-            VectorKind::Succulent => "Succulent",
-            VectorKind::Fibrous => "Fibrous",
-        }
-    }
-
-    pub fn next(self) -> Self {
-        let i = Self::ALL.iter().position(|&k| k == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
-    }
-}
 
 /// Serializable mirror of the 16 3D rival skeletons (`flora_mesh::BodyPlan`).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -125,15 +89,33 @@ impl BodyPlanKind {
         Self::ALL[(i + 1) % Self::ALL.len()]
     }
 
-    pub fn from_habit(h: Habit) -> Self {
-        match h {
-            Habit::Tree => BodyPlanKind::BroadleafTree,
-            Habit::Shrub => BodyPlanKind::Shrub,
-            Habit::Herb => BodyPlanKind::Herb,
-            Habit::Palm => BodyPlanKind::Palm,
-            Habit::Climber => BodyPlanKind::Vine,
-            Habit::Epiphyte => BodyPlanKind::AirPlant,
-            Habit::Fern => BodyPlanKind::Fern,
+    pub fn from_body(body: PlantBody) -> Self {
+        if body.nutrients.epiphyte && body.growth_form == GrowthForm::Rosette {
+            return BodyPlanKind::AirPlant;
+        }
+        match body.growth_form {
+            GrowthForm::Branching => {
+                if body.tissue == VectorKind::Succulent {
+                    BodyPlanKind::ColumnarCactus
+                } else if body.is_tall() {
+                    BodyPlanKind::BroadleafTree
+                } else if !body.is_low() {
+                    BodyPlanKind::Shrub
+                } else {
+                    BodyPlanKind::Herb
+                }
+            }
+            GrowthForm::SingleCrown => BodyPlanKind::Palm,
+            GrowthForm::SingleTip => BodyPlanKind::Vine,
+            GrowthForm::Rosette => {
+                if body.tissue == VectorKind::Fibrous {
+                    BodyPlanKind::Fern
+                } else if body.tissue == VectorKind::Succulent {
+                    BodyPlanKind::SucculentRosette
+                } else {
+                    BodyPlanKind::Herb
+                }
+            }
         }
     }
 }
@@ -321,15 +303,12 @@ pub struct CustomPlant {
     pub rival: bool,
     /// Biomes this species is tagged for. Empty = open natural-selection pool (all biomes).
     pub biomes: Vec<Biome>,
-    pub habit: Habit,
-    pub pollination: Pollination,
-    pub travel: SeedTravel,
-    pub runners: Runners,
-    pub season: Season,
+    /// Unified Meristem-First physical body (growth form, tissue, height ceiling, nutrient flags).
+    pub body: PlantBody,
+    /// Fixed ways of living (pollination, seed travel, runners, flowering season).
+    pub ways: PlantWays,
     pub body_plan: BodyPlanKind,
-    /// Typical mature canopy height, m (used for rival scaling and field-guide info).
-    pub max_height: f32,
-    /// Layer 1: Vector & 3D morphology controls.
+    /// Layer 1: Vector & 3D morphology controls (visual skin).
     pub morphology: Morphology,
     /// Layer 2: Colour, contrast, and texture filenames.
     pub surface: SurfaceStyle,
@@ -356,13 +335,14 @@ impl CustomPlant {
             playable: true,
             rival: true,
             biomes: Vec::new(),
-            habit: Habit::Tree,
-            pollination: Pollination::Insects,
-            travel: SeedTravel::Animals,
-            runners: Runners::None,
-            season: Season::Growing,
+            body: PlantBody::new(GrowthForm::Branching, VectorKind::Woody, 18.0, NutrientFlags::default()),
+            ways: PlantWays {
+                pollination: Pollination::Insects,
+                travel: SeedTravel::Animals,
+                runners: Runners::None,
+                season: Season::Growing,
+            },
             body_plan: BodyPlanKind::BroadleafTree,
-            max_height: 18.0,
             morphology: Morphology::default(),
             surface: SurfaceStyle::default(),
             genes,
@@ -375,20 +355,10 @@ impl CustomPlant {
         let mut p = Self::new_blank(cat.binomial);
         p.binomial = cat.binomial.to_string();
         p.common = cat.common.to_string();
-        p.habit = cat.habit;
-        p.pollination = cat.pollination;
-        p.travel = cat.travel;
-        p.runners = cat.runners;
-        p.season = cat.season;
-        p.body_plan = BodyPlanKind::from_habit(cat.habit);
-        p.max_height = match cat.habit {
-            Habit::Tree => 26.0,
-            Habit::Palm => 20.0,
-            Habit::Shrub => 6.0,
-            Habit::Fern | Habit::Herb => 2.0,
-            Habit::Climber => 18.0,
-            Habit::Epiphyte => 1.5,
-        };
+        p.body = cat.body;
+        p.ways = cat.ways_struct();
+        p.body_plan = BodyPlanKind::from_body(cat.body);
+        p.morphology.vector_kind = cat.body.tissue;
         for &(g, t, lo, hi) in &cat.values {
             p.set_gene(g, t, lo, hi);
         }
@@ -401,20 +371,10 @@ impl CustomPlant {
         let mut p = Self::new_blank(&format!("{}_custom", sp.binomial));
         p.binomial = format!("{} (Custom)", sp.binomial);
         p.common = sp.common.to_string();
-        p.habit = sp.habit;
-        p.pollination = sp.pollination;
-        p.travel = sp.travel;
-        p.runners = sp.runners;
-        p.season = sp.season;
-        p.body_plan = BodyPlanKind::from_habit(sp.habit);
-        p.max_height = match sp.habit {
-            Habit::Tree => 26.0,
-            Habit::Palm => 20.0,
-            Habit::Shrub => 6.0,
-            Habit::Fern | Habit::Herb => 2.0,
-            Habit::Climber => 18.0,
-            Habit::Epiphyte => 1.5,
-        };
+        p.body = sp.body;
+        p.ways = sp.ways_struct();
+        p.body_plan = BodyPlanKind::from_body(sp.body);
+        p.morphology.vector_kind = sp.body.tissue;
         for &(g, t, lo, hi) in sp.values {
             p.set_gene(g, t, lo, hi);
         }
@@ -431,7 +391,8 @@ impl CustomPlant {
         if self.binomial.trim().is_empty() {
             self.binomial = "Novum flora".to_string();
         }
-        self.max_height = self.max_height.clamp(0.4, 65.0);
+        self.body.max_height_m = self.body.max_height_m.clamp(0.25, 65.0);
+        self.morphology.vector_kind = self.body.tissue;
         self.morphology.clamp();
         self.surface.clamp();
         for g in Gene::ALL {
@@ -838,7 +799,7 @@ pub fn test_biome_survival(plant: &CustomPlant, days: u32) -> Vec<BiomeSurvival>
     Biome::ALL
         .iter()
         .map(|&biome| {
-            let p = grow_preview(&dna, days, biome);
+            let p = grow_preview_body(&dna, plant.body, days, biome);
             let leaves = p.living().filter(|(_, ph)| ph.leaf.is_some()).count();
             let height = p.height();
             let verdict = if !p.alive || leaves == 0 {

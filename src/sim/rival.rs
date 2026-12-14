@@ -9,57 +9,10 @@ use super::dna::{Dna, Traits};
 use super::light::{LightField, EXTINCTION_K};
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
+use super::structure::{PlantBody, PlantWays, TrunkAnchor};
 
-/// A rival's growth form. Each form's numbers live in one table row (`Form::params`), so new
-/// forms (lianas, creeping figs, epiphytes...) join as a new variant and a new row.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Form {
-    Herb,
-    Shrub,
-    Tree,
-}
-
-/// The numbers that make a growth form.
-pub struct FormParams {
-    pub name: &'static str,
-    /// Height an established plant of this form reaches (when placed at the start), m.
-    pub establish_height: f32,
-    /// Years it takes an established plant to get most of the way there.
-    pub establish_years: f32,
-    /// Height growth stops here, m.
-    pub max_height: f32,
-    /// Stem carbon per height^2.5 at wood density 0.5.
-    pub wood_k: f32,
-    /// Crown radius = a + b * height^c.
-    pub crown: (f32, f32, f32),
-    /// Crown depth as a share of the height.
-    pub crown_depth: f32,
-}
-
-const FORMS: [FormParams; 3] = [
-    FormParams { name: "herb", establish_height: 0.9, establish_years: 3.0, max_height: 1.0, wood_k: 25.0, crown: (0.05, 0.35, 1.0), crown_depth: 0.8 },
-    FormParams { name: "shrub", establish_height: 2.8, establish_years: 3.0, max_height: 3.2, wood_k: 250.0, crown: (0.08, 0.45, 0.9), crown_depth: 0.75 },
-    FormParams { name: "tree", establish_height: 11.0, establish_years: 18.0, max_height: 14.0, wood_k: 900.0, crown: (0.1, 0.3, 0.9), crown_depth: 0.55 },
-];
-
-impl Form {
-    pub const ALL: [Form; 3] = [Form::Herb, Form::Shrub, Form::Tree];
-
-    pub fn params(self) -> &'static FormParams {
-        &FORMS[self as usize]
-    }
-
-    /// Which form a plant with these traits grows into.
-    pub fn from_traits(t: &Traits) -> Form {
-        if t.wood_density > 0.6 && t.leaf_life > 200.0 {
-            Form::Tree
-        } else if t.wood_density > 0.4 {
-            Form::Shrub
-        } else {
-            Form::Herb
-        }
-    }
-}
+/// Days a tall dead rival stands as a bare snag supporting climbing vines before rotting away.
+pub const DEAD_SNAG_DAYS: f32 = 180.0;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Rival {
@@ -69,7 +22,15 @@ pub struct Rival {
     pub z: f32,
     pub dna: Dna,
     pub traits: Traits,
-    pub form: Form,
+    /// Unified Meristem-First physical body shared identically with `Plant`.
+    #[serde(default)]
+    pub body: PlantBody,
+    /// Ways of living preserved across lineage forking (`Plant -> SoilSeed -> Rival -> Plant`).
+    #[serde(default)]
+    pub ways: PlantWays,
+    /// Remaining days a dead tall trunk stands as a bare snag supporting climbing vines.
+    #[serde(default)]
+    pub snag_days: f32,
     pub age: f32,
     pub height: f32,
     pub crown_r: f32,
@@ -99,12 +60,22 @@ pub struct Rival {
 
 impl Rival {
     pub fn new(id: u32, species: u32, x: f32, z: f32, dna: Dna, age_years: f32) -> Self {
-        let form = Form::from_traits(&dna.traits());
-        Self::new_as(form, id, species, x, z, dna, age_years)
+        let body = PlantBody::from_traits(&dna.traits());
+        Self::new_with_body(body, PlantWays::default(), id, species, x, z, dna, age_years)
     }
 
-    /// A plant of a given growth form (its species' form, when the species is drawn as a real one).
-    pub fn new_as(form: Form, id: u32, species: u32, x: f32, z: f32, dna: Dna, age_years: f32) -> Self {
+    /// A rival with an explicit `PlantBody` and `PlantWays`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_body(
+        body: PlantBody,
+        ways: PlantWays,
+        id: u32,
+        species: u32,
+        x: f32,
+        z: f32,
+        dna: Dna,
+        age_years: f32,
+    ) -> Self {
         let traits = dna.traits();
         let mut r = Self {
             id,
@@ -113,7 +84,9 @@ impl Rival {
             z,
             dna,
             traits,
-            form,
+            body,
+            ways,
+            snag_days: 0.0,
             age: age_years * 365.0,
             height: 0.04,
             crown_r: 0.04,
@@ -135,8 +108,7 @@ impl Rival {
             lineage: None,
         };
         if age_years > 0.0 {
-            // An established plant: size from a simple allometry of its age and form.
-            let fp = r.form.params();
+            let fp = r.body.allometry();
             let h = fp.establish_height * (1.0 - (-age_years / fp.establish_years).exp());
             r.set_height(h.max(0.05));
             r.crown_r = r.target_crown();
@@ -148,9 +120,26 @@ impl Rival {
         r
     }
 
+    /// Trunk anchor representation when this rival is tall enough to support a climbing vine
+    /// (either alive or standing as a dead snag).
+    pub fn trunk_anchor(&self) -> Option<TrunkAnchor> {
+        if (!self.alive && self.snag_days <= 0.0) || self.height < 1.0 {
+            return None;
+        }
+        let radius = (0.04 + self.height * 0.025).clamp(0.05, 0.65);
+        Some(TrunkAnchor {
+            id: self.id,
+            x: self.x,
+            z: self.z,
+            height: self.height,
+            radius,
+            alive: self.alive,
+        })
+    }
+
     fn wood_k(&self) -> f32 {
         // Stem carbon needed per height^2.5: denser wood costs more per metre.
-        self.form.params().wood_k * (0.5 + self.traits.wood_density)
+        self.body.allometry().wood_k * (0.5 + self.traits.wood_density)
     }
 
     fn set_height(&mut self, h: f32) {
@@ -159,12 +148,12 @@ impl Rival {
     }
 
     pub fn target_crown(&self) -> f32 {
-        let (a, b, c) = self.form.params().crown;
+        let (a, b, c) = self.body.allometry().crown;
         a + b * if c == 1.0 { self.height } else { self.height.powf(c) }
     }
 
     pub fn crown_depth(&self) -> f32 {
-        self.height * self.form.params().crown_depth
+        self.height * self.body.allometry().crown_depth
     }
 
     fn crown_area(&self) -> f32 {
@@ -317,7 +306,7 @@ impl Rival {
                 self.leaf_area += to_leaf / LEAF_COST_PER_M2 * n_frac;
                 self.n_pool -= n_needed * n_frac;
                 let to_wood = left - to_leaf * n_frac;
-                let cap = self.form.params().max_height;
+                let cap = self.body.allometry().max_height;
                 self.stem_c += to_wood;
                 let h = (self.stem_c / self.wood_k()).powf(0.4);
                 self.height = h.min(cap);
@@ -347,12 +336,13 @@ impl Rival {
             return;
         }
         self.alive = false;
+        self.snag_days = if self.height >= 1.2 { DEAD_SNAG_DAYS } else { 0.0 };
         self.litter += self.leaf_area * LEAF_COST_PER_M2 + self.stem_c * 0.5 + self.root_c;
         self.leaf_area = 0.0;
     }
 
     pub fn form_name(&self) -> &'static str {
-        self.form.params().name
+        self.body.ui_label()
     }
 }
 

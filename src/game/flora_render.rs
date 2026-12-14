@@ -18,7 +18,8 @@ use super::plant_render::species_green;
 use super::{DayTicked, Layer, Phase, Sim};
 use crate::sim::climate::Season;
 use crate::sim::flora::{FloraForm, FLORA};
-use crate::sim::rival::{Form, Rival};
+use crate::sim::rival::Rival;
+use crate::sim::structure::GrowthForm;
 use crate::sim::World;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
@@ -417,31 +418,40 @@ fn plan_for(r: &Rival, w: &World, rf: bool) -> BodyPlan {
             _ => {}
         }
     }
+    if r.body.growth_form == GrowthForm::SingleCrown {
+        return BodyPlan::Palm;
+    }
+    if r.body.growth_form == GrowthForm::SingleTip {
+        return BodyPlan::Vine;
+    }
+    if r.body.nutrients.epiphyte && r.body.growth_form == GrowthForm::Rosette {
+        return BodyPlan::AirPlant;
+    }
+    let tall = r.body.is_tall();
+    let low = r.body.is_low();
     match w.biome() {
-        Biome::Desert => match r.form {
-            Form::Tree => BodyPlan::ColumnarCactus,
-            Form::Shrub => BodyPlan::DesertScrub,
-            Form::Herb => BodyPlan::SucculentRosette,
-        },
-        Biome::Wetland => match r.form {
-            Form::Tree if hash01(r.species, 41) < 0.65 => BodyPlan::CypressTree,
-            Form::Tree => BodyPlan::BroadleafTree,
-            Form::Shrub => BodyPlan::Shrub,
-            Form::Herb => BodyPlan::ReedClump,
-        },
-        Biome::Alpine => match r.form {
-            Form::Tree if hash01(r.species, 41) < 0.60 => BodyPlan::Krummholz,
-            Form::Tree => BodyPlan::Conifer,
-            Form::Shrub => BodyPlan::Krummholz,
-            Form::Herb => BodyPlan::CushionPlant,
-        },
-        Biome::Rainforest | Biome::Woodland => match r.form {
-            Form::Tree if rf && hash01(r.species, 41) < 1.0 / 6.0 => BodyPlan::Palm,
-            Form::Tree if !rf && !r.deciduous() => BodyPlan::Conifer,
-            Form::Tree => BodyPlan::BroadleafTree,
-            Form::Shrub => BodyPlan::Shrub,
-            Form::Herb => BodyPlan::Herb,
-        },
+        Biome::Desert => {
+            if tall { BodyPlan::ColumnarCactus } else if !low { BodyPlan::DesertScrub } else { BodyPlan::SucculentRosette }
+        }
+        Biome::Wetland => {
+            if tall && hash01(r.species, 41) < 0.65 { BodyPlan::CypressTree }
+            else if tall { BodyPlan::BroadleafTree }
+            else if !low { BodyPlan::Shrub }
+            else { BodyPlan::ReedClump }
+        }
+        Biome::Alpine => {
+            if tall && hash01(r.species, 41) < 0.60 { BodyPlan::Krummholz }
+            else if tall { BodyPlan::Conifer }
+            else if !low { BodyPlan::Krummholz }
+            else { BodyPlan::CushionPlant }
+        }
+        Biome::Rainforest | Biome::Woodland => {
+            if tall && rf && hash01(r.species, 41) < 1.0 / 6.0 { BodyPlan::Palm }
+            else if tall && !rf && !r.deciduous() { BodyPlan::Conifer }
+            else if tall { BodyPlan::BroadleafTree }
+            else if !low { BodyPlan::Shrub }
+            else { BodyPlan::Herb }
+        }
     }
 }
 

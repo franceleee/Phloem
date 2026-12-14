@@ -354,9 +354,9 @@ fn toggle_nodules(sim: &mut Sim) {
 
 fn toggle_carnivory(sim: &mut Sim) {
     let w = &mut sim.0;
-    w.player.traps = !w.player.traps;
-    let msg = if w.player.traps {
-        "You grow digestive pitcher traps on your leaf tips: they catch extra rainwash and lure insects and aphids for rich nitrogen, trading off 12% flat-leaf photosynthesis."
+    w.player.body.nutrients.carnivorous = !w.player.body.nutrients.carnivorous;
+    let msg = if w.player.body.nutrients.carnivorous {
+        "You grow digestive pitcher traps on your leaf tips: they catch extra rainwash and lure insects and aphids for rich nitrogen, trading off 12% flat-leaf photosynthesis and reduced soil nitrogen uptake."
     } else {
         "You stop growing pitcher traps; new leaf energy returns to flat photosynthetic blades."
     };
@@ -367,9 +367,9 @@ fn toggle_carnivory(sim: &mut Sim) {
 
 fn toggle_parasite(sim: &mut Sim) {
     let w = &mut sim.0;
-    w.player.parasite = !w.player.parasite;
-    let msg = if w.player.parasite {
-        "Your roots extend parasitic haustoria to tap overlapping neighbours for sugar, nitrogen and water (solo soil foraging drops 25%; beware Chemical Bullies!)."
+    w.player.body.nutrients.parasitic = !w.player.body.nutrients.parasitic;
+    let msg = if w.player.body.nutrients.parasitic {
+        "Your roots extend parasitic haustoria to tap overlapping neighbours for sugar, nitrogen and water (solo soil root uptake drops sharply; beware Chemical Bullies!)."
     } else {
         "You withdraw your parasitic haustoria and rely on your own soil roots again."
     };
@@ -528,8 +528,8 @@ fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
                 p.water_status * 100.0,
                 w.alive_rivals()
             );
-            let trees = w.rivals.iter().filter(|r| r.alive && r.form == crate::sim::rival::Form::Tree).count();
-            let shrubs = w.rivals.iter().filter(|r| r.alive && r.form == crate::sim::rival::Form::Shrub).count();
+            let trees = w.rivals.iter().filter(|r| r.alive && r.body.is_tall()).count();
+            let shrubs = w.rivals.iter().filter(|r| r.alive && !r.body.is_tall() && !r.body.is_low()).count();
             let tallest = w.rivals.iter().filter(|r| r.alive).map(|r| r.height).fold(0.0, f32::max);
             println!("          rivals: trees {trees}, shrubs {shrubs}, herbs {}, tallest {tallest:.1} m", w.alive_rivals() - trees - shrubs);
             let (seeded, runners, tall, top) = w.lineage_alive();

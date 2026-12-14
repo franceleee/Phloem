@@ -542,6 +542,9 @@ fn prune_line(p: &Plant, i: usize) -> String {
     if i == 0 {
         return "\nThe base cannot be pruned".into();
     }
+    if !p.can_prune_stem(i) {
+        return "\nCannot prune the last growing tip".into();
+    }
     let st = p.subtree_stats(i);
     format!("\nPrune: cuts {}, {}", count(st.nodes, "node", "nodes"), count(st.leaves, "leaf", "leaves"))
 }
@@ -590,8 +593,8 @@ fn update_buttons(sim: Res<Sim>, clock: Res<Clock>, mode: Res<MapMode>, layer: R
             Action::InnerView => inner.0,
             Action::AntPact => sim.0.player.ant_pact,
             Action::Nodules => sim.0.player.nodules,
-            Action::Carnivory => sim.0.player.traps,
-            Action::Parasite => sim.0.player.parasite,
+            Action::Carnivory => sim.0.player.body.nutrients.carnivorous,
+            Action::Parasite => sim.0.player.body.nutrients.parasitic,
             _ => continue,
         };
         if b.on != on {
@@ -792,7 +795,9 @@ fn tooltip(
                 s.push_str("\nYoung, tender leaf (frost-sensitive)");
             }
             if ctrl {
-                s.push_str(&prune_line(p, i));
+                s.push_str("\nPrune leaf: removes blade and petiole (keeps stem)");
+            } else {
+                s.push_str("\nCtrl+click to prune this leaf");
             }
             s
         }),
