@@ -14,6 +14,7 @@ Franz is about to rework how plants are classified and how each class works (the
 - DNA value tests (worktrees claude-vt-a to claude-vt-d, from 0.0.27): only empty placeholder files, never written. Closed; the worktrees are left in place.
 - HANDOFF_RAINFOREST.md: item 5 (dry-season balance proposal) and item 6 (art backlog) closed. Item 4's last part (a screenshot that fails to write still gives SMOKE OK) is not plant work and stays open.
 Still open and not affected: the smoke-test screenshot check above; the birds' fruit visits were never seen in a smoke run (0.0.55).
+Checked against Gemini's plant_architecture_report.md (Franz's Downloads folder): all the closed threads hang on Form / Habit / the SPECIES index, which that report replaces. Worth reusing: 0.0.56 puts pollination, seed travel, runners and season on the plant itself (the report's step 2); its unsolved "a dead single tip never regrows" is the report's SingleCrown / SingleTip rule. The caterpillars and 0.0.57's animal spacing could count as insect work rather than plant work, and could come back without waiting for the rework.
 Checked: documentation only, no code changed, nothing built.
 
 ## 2026-12-13 [Claude], branch 0.0.55 (version 0.0.55): animals that live in the world, and the damage they leave
