@@ -24,7 +24,7 @@ use crate::sim::custom::{
     test_biome_survival, BiomeSurvival, CustomEnvironment, CustomPlant,
 };
 use crate::sim::genes::Gene;
-use crate::sim::preview::grow_preview;
+use crate::sim::preview::grow_preview_as;
 use crate::sim::species::{standard_catalog, CatalogSpecies, Habit, Pollination, Runners, Season, SeedTravel, SPECIES};
 use crate::sim::World;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -1224,7 +1224,7 @@ fn sync_studio_preview(
     }
 
     let dna = st.plant.typical_dna();
-    let mut p = grow_preview(&dna, st.preview_days, st.preview_biome);
+    let mut p = grow_preview_as(&dna, st.preview_days, st.preview_biome, Some(&st.plant.profile()));
     p.apply_custom(&st.plant);
 
     // Optional live stress preview so colour/contrast tuning is immediate.

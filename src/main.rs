@@ -37,12 +37,13 @@ fn main() {
     let mut autopilot = false;
     let mut smoke_saves: Option<String> = None;
     let mut biome = Biome::Woodland;
+    let mut species: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "--smoke-test" => {
                 if !matches!(mode, RunMode::Smoke { .. }) {
-                    mode = RunMode::Smoke { shots: None, saves: None, biome: Biome::Woodland };
+                    mode = RunMode::Smoke { shots: None, saves: None, biome: Biome::Woodland, species: None };
                 }
             }
             "--shots" => {
@@ -57,7 +58,7 @@ fn main() {
                     eprintln!("phloem: --shots needs a folder");
                     std::process::exit(2);
                 }
-                mode = RunMode::Smoke { shots: dir, saves: None, biome: Biome::Woodland };
+                mode = RunMode::Smoke { shots: dir, saves: None, biome: Biome::Woodland, species: None };
                 i += 1;
             }
             "--biome" => {
@@ -77,10 +78,14 @@ fn main() {
             }
             "--sim-days" => {
                 let days = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(365);
-                mode = RunMode::Headless { days, autopilot: false, biome: Biome::Woodland };
+                mode = RunMode::Headless { days, autopilot: false, biome: Biome::Woodland, species: None };
                 i += 1;
             }
             "--autopilot" => autopilot = true,
+            "--species" => {
+                species = args.get(i + 1).cloned();
+                i += 1;
+            }
             "--classic" => phloem::game::paper::start_classic(),
             "--studio" => mode = RunMode::Studio,
             "--split-cards" => {
@@ -113,6 +118,7 @@ fn main() {
                 println!("  --saves DIR    with --smoke-test: save there on exit; if a game is there, continue it first");
                 println!("  --sim-days N   run the simulation only (no window) for N days and print a summary");
                 println!("  --autopilot    with --sim-days: the autopilot makes the player's choices");
+                println!("  --species NAME with --sim-days or --smoke-test: play as this catalog species (binomial, e.g. \"Asplenium nidus\")");
                 println!("  --classic      draw the rainforest neighbours in 3D instead of the paper look");
                 println!("  --studio       open directly into Phloem Plant & Environment Studio");
                 return;
@@ -124,13 +130,15 @@ fn main() {
         }
         i += 1;
     }
-    if let RunMode::Headless { autopilot: a, biome: b, .. } = &mut mode {
+    if let RunMode::Headless { autopilot: a, biome: b, species: s, .. } = &mut mode {
         *a = autopilot;
         *b = biome;
+        *s = species.clone();
     }
-    if let RunMode::Smoke { saves, biome: b, .. } = &mut mode {
+    if let RunMode::Smoke { saves, biome: b, species: s, .. } = &mut mode {
         *saves = smoke_saves;
         *b = biome;
+        *s = species.clone();
     }
     if seed == 0 {
         seed = std::time::SystemTime::now()

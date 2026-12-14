@@ -283,6 +283,8 @@ impl World {
         }
         let mut player = Plant::new(player_dna, origin);
         player.species = Some(player.kind_index() as u16);
+        let starter = player.kind().clone();
+        player.set_profile(starter);
         let mut w = Self {
             gaea: Default::default(),
             seed,
@@ -372,6 +374,9 @@ impl World {
         self.player = Plant::new(dna, origin);
         self.player.apply_sprout_start(start);
         self.player.species = Some(self.player.kind_index() as u16);
+        // Its species, whole (the seed screen may make it any catalog or Plant Studio species after).
+        let starter = self.player.kind().clone();
+        self.player.set_profile(starter);
         self.player.refresh_geometry();
         self.season_stats = SeasonStats::begin(self.player.height());
         self.canopy_war_announced = false;
@@ -521,6 +526,8 @@ impl World {
 
     /// Advance one day.
     pub fn step_day(&mut self) {
+        // Seeds and plants of your line from older saves get their species' id.
+        self.migrate_lineage_kinds();
         if self.autopilot {
             self.autopilot_day();
         }
@@ -1169,7 +1176,7 @@ impl World {
             if let Some(l) = &r.lineage {
                 // Your line seeds once grown (a seedling makes no seed), and its seeds travel its species' way and lie in the soil like yours.
                 if r.age > 730.0 && r.height >= r.form.params().establish_height * 0.3 {
-                    line.push((l.species as usize, r.dna.clone(), r.id, l.generation, Vec3::new(r.x, r.height, r.z), r.crown_r, n as u32 * 3));
+                    line.push((l.kind.unwrap_or(0), r.dna.clone(), r.id, l.generation, Vec3::new(r.x, r.height, r.z), r.crown_r, n as u32 * 3));
                 }
                 continue;
             }
@@ -1178,7 +1185,7 @@ impl World {
             }
         }
         for (k, dna, id, generation, at, crown, n) in line {
-            let spores = super::species::SPECIES[k].pollination == super::species::Pollination::Spores;
+            let spores = self.kind_at(k).pollination == super::species::Pollination::Spores;
             self.shed_seeds(k, &dna, id, generation, at, crown, n, spores);
         }
         let h = self.half_extent() - 0.2;

@@ -17,8 +17,17 @@ pub const PREVIEW_DAYS: u32 = 120;
 /// Grow `dna` alone in open ground for `days` days of the biome's sunny, well-watered growing
 /// weather (woodland: mild; rainforest: warm, humid, 12 h days).
 pub fn grow_preview(dna: &Dna, days: u32, biome: Biome) -> Plant {
+    grow_preview_as(dna, days, biome, None)
+}
+
+/// As `grow_preview`, as a plant of `species` (it grows by its own growth form: a herb stays
+/// low and leafy, a fern earns in dim light, a palm keeps one stem).
+pub fn grow_preview_as(dna: &Dna, days: u32, biome: Biome, species: Option<&super::species::Profile>) -> Plant {
     let mut rng = ChaCha8Rng::seed_from_u64(0xB1D);
     let mut p = Plant::new(dna.clone(), Vec3::ZERO);
+    if let Some(s) = species {
+        p.set_profile(s.clone());
+    }
     let mut field = LightField::new(16, 16, 0.5, 24, 0.25);
     let soil = Soil::generate_with(16, 16, 0.5, 1, &biome.params().soil);
     let (par, temp, vpd) = match biome {

@@ -667,7 +667,7 @@ fn update_texts(
     let rest_need = p.rest_need();
     for (mut t, mut colour, s) in &mut texts.p2() {
         let (text, c) = match s.0 {
-            Stat::Height => (format!("{:.2} m", p.height()), TEXT),
+            Stat::Height => (format!("{:.2} of {} m", p.height(), crate::sim::species::metres(p.max_height())), TEXT),
             Stat::Leaves => (p.leaf_count().to_string(), TEXT),
             Stat::LeafArea => (format!("{:.0} cm2", (p.leaf_area() * 10_000.0).max(0.0)), TEXT),
             Stat::Sugar => (format!("{:.3} g", r.gross), TEXT),

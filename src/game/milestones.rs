@@ -25,7 +25,7 @@ const YOUNG_DAYS: f32 = 400.0;
 /// rest are not a first).
 const TRUE_LEAF_DAYS: f32 = 90.0;
 /// Height marks (m) announced as the plant passes them.
-const MARKS: [f32; 6] = [0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
+const MARKS: [f32; 7] = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
 
 /// What the plant had yesterday.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -94,6 +94,11 @@ pub fn lines(w: &World, before: &Seen, now: &Seen, told: &mut HashSet<String>) -
                 out.push(format!("Your plant came through {what}."));
             }
         }
+    }
+    // Near its natural height a plant stops climbing: say so once, so the limit is never a mystery.
+    let top = 0.9 * p.max_height();
+    if before.height < top && now.height >= top && told.insert("natural height".into()) {
+        out.push(format!("Your plant is nearly at its natural height, about {} m for this {}. From here it stops climbing and puts its sugar into more leaves, its store underground, flowers and runners.", crate::sim::species::metres(p.max_height()), p.habit().name));
     }
     for (id, _) in &before.shaders {
         let Some(r) = w.rivals.iter().find(|r| r.id == *id && r.alive) else { continue };

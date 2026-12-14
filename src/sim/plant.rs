@@ -11,7 +11,7 @@ use super::bloom::{Bloom, Flower};
 use super::acclim::Acclim;
 use super::dna::{Dna, Traits};
 use super::genes::{Gene, MIDDLE};
-use super::species::{closest, SpeciesRow, SPECIES};
+use super::species::{closest, SPECIES};
 use super::light::LightField;
 use super::physiology::*;
 use super::soil::{RootZone, Soil};
@@ -330,6 +330,11 @@ pub struct Plant {
     /// and water, at the cost of weaker solo soil root uptake and Chemical Bully backfire.
     #[serde(default)]
     pub parasite: bool,
+    /// Its species, whole: ways of living, growth form, natural height and value ranges (a
+    /// starter, any catalog species or a Plant Studio design). None in saves before 0.0.56:
+    /// then the catalog species named by `custom_binomial`, else the starter `species` names.
+    #[serde(default)]
+    pub profile: Option<super::species::Profile>,
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -412,6 +417,7 @@ impl Plant {
             custom_surface: None,
             traps: false,
             parasite: false,
+            profile: None,
         };
         // Cotyledon-like first leaf.
         p.attach_leaf(0, 0.5);
@@ -424,11 +430,21 @@ impl Plant {
         self.custom_binomial = Some(cp.binomial.clone());
         self.custom_morphology = Some(cp.morphology.clone());
         self.custom_surface = Some(cp.surface.clone());
+        self.set_profile(cp.profile());
     }
 
-    /// The plant's species name (custom Plant Studio binomial if set, else built-in species).
+    /// Make this plant a plant of `profile`'s species (its ways, form and ranges).
+    pub fn set_profile(&mut self, profile: super::species::Profile) {
+        if let Some(k) = super::species::by_binomial(&profile.binomial) {
+            self.species = Some(k as u16);
+        }
+        self.profile = Some(profile);
+        self.refresh_traits();
+    }
+
+    /// The plant's species name (custom Plant Studio binomial if set, else its species').
     pub fn display_binomial(&self) -> &str {
-        self.custom_binomial.as_deref().unwrap_or(self.kind().binomial)
+        self.custom_binomial.as_deref().unwrap_or(&self.kind().binomial)
     }
 
     /// Split the seed's starting reserves at sprouting (ROADMAP 0.0.19).
@@ -475,7 +491,8 @@ impl Plant {
     }
 
     fn attach_leaf(&mut self, i: usize, start_frac: f32) {
-        let max_area = self.traits.leaf_area;
+        // A palm, herb or fern carries a few big leaves; a tree many small ones.
+        let max_area = self.traits.leaf_area * self.habit().leaf_scale;
         let ph = &self.phytomers[i];
         let out = Quat::from_axis_angle(ph.dir, ph.azimuth) * perpendicular(ph.dir);
         let area = max_area * start_frac;
@@ -510,7 +527,13 @@ impl Plant {
     }
 
     pub fn height(&self) -> f32 {
-        self.living().map(|(_, p)| p.top().y - self.origin.y).fold(0.0, f32::max)
+        let stem = self.living().map(|(_, p)| p.top().y - self.origin.y).fold(0.0, f32::max);
+        if self.habit().crown == usize::MAX {
+            return stem;
+        }
+        // A crown or a clump of big leaves stands as tall as its highest leaf blade.
+        let leaves = self.living().filter_map(|(_, p)| p.leaf.as_ref()).map(|l| l.pos.y - self.origin.y + 0.5 * l.area.sqrt()).fold(0.0, f32::max);
+        stem.max(leaves)
     }
 
     pub fn shoot_sugar(&self) -> f32 {
@@ -525,19 +548,41 @@ impl Plant {
     /// including its own DNA value.
     pub fn range(&self, g: Gene) -> (f32, f32) {
         let own = self.dna.value(g);
-        let (lo, hi) = match self.species {
-            Some(_) => {
-                let (_, lo, hi) = self.kind().value(g);
-                (lo, hi)
-            }
-            None => (0.0, 1.0),
+        let (lo, hi) = if self.species.is_some() || self.profile.is_some() {
+            let (_, lo, hi) = self.kind().value(g);
+            (lo, hi)
+        } else {
+            (0.0, 1.0)
         };
         (lo.min(own), hi.max(own))
     }
 
-    /// Its species row: its own, or for a plant of no species the closest to its DNA.
-    pub fn kind(&self) -> &'static SpeciesRow {
-        &SPECIES[self.kind_index()]
+    /// Its species: its own profile; for an older save, the catalog species it was planted as,
+    /// else its starter species, or for a plant of no species the starter closest to its DNA.
+    pub fn kind(&self) -> &super::species::Profile {
+        if let Some(p) = &self.profile {
+            return p;
+        }
+        if let Some(p) = self.custom_binomial.as_deref().and_then(super::species::profile_by_binomial) {
+            return p;
+        }
+        &super::species::starter_profiles()[self.kind_index()]
+    }
+
+    /// Its growth form's numbers (how a herb, fern, palm, shrub or tree lives).
+    pub fn habit(&self) -> &'static super::species::HabitRow {
+        self.kind().habit.row()
+    }
+
+    /// Natural height, m: near it the plant stops climbing.
+    pub fn max_height(&self) -> f32 {
+        self.kind().max_height()
+    }
+
+    /// How far past three quarters of its natural height it stands, 0..1 (1: at its height).
+    pub fn height_brake(&self, at: f32) -> f32 {
+        let m = self.max_height();
+        ((at / m - 0.75) / 0.25).clamp(0.0, 1.0)
     }
 
     pub fn kind_index(&self) -> usize {
@@ -663,7 +708,8 @@ impl Plant {
         let lever = ph.area_above * 40.0 * (ph.length + 0.1);
         let wood_factor = (self.traits.wood_density / 0.55).max(0.2);
         let strength_of_stem = (ph.radius / 0.0015).powi(3) * wood_factor;
-        lever / strength_of_stem
+        // Herbs, ferns and palms bend where woody limbs snap.
+        lever / strength_of_stem * self.habit().stem_flex
     }
 
     /// Chance (0..0.9) that phytomer `i` snaps at its base in a storm of `strength`: a long, heavy
@@ -843,16 +889,18 @@ impl Plant {
         self.induced *= INDUCE_FADE;
         let defence_now = self.defence_now();
         let seedling_phytomers = self.phytomers.len();
+        // Its growth form: shade plants earn in dim light, keep leaves cheaply and hold shaded ones.
+        let form = self.habit();
         for (idx, ph) in self.phytomers.iter_mut().enumerate().filter(|(_, p)| !p.dead) {
             let hyd = 1.0 / (1.0 + ph.resist * resist_ref);
             if let Some(l) = &mut ph.leaf {
                 l.water = (self.water_status * hyd).clamp(0.0, 1.0);
                 let g = effective_stomata(self.stomata, l.water, self.traits.water_caution);
                 let trap_lamina = if self.traps { 0.88 } else { 1.0 };
-                let gross = photosynthesis(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp) * trap_lamina;
+                let gross = photosynthesis_in(l.area, l.light, par, self.traits.leaf_capacity, l.n_rel * l.health, g, temp, form.light_half) * trap_lamina;
                 // Stronger leaves (higher leaf_capacity) carry more photosynthetic machinery and pay more upkeep.
                 let power_upkeep = 0.6 + 0.4 * self.traits.leaf_capacity;
-                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * power_upkeep * (1.0 + DEFENCE_UPKEEP * defence_now);
+                let resp = respiration(l.area * LEAF_COST_PER_M2, temp, 0.018) * power_upkeep * form.leaf_upkeep * (1.0 + DEFENCE_UPKEEP * defence_now);
                 let net = gross - resp;
                 l.last_gain = net;
                 l.balance = l.balance * 0.85 + net * 0.15;
@@ -866,7 +914,7 @@ impl Plant {
                     harm += 0.04;
                 }
                 if l.balance < 0.0 && l.age > 10.0 {
-                    harm += 0.035;
+                    harm += 0.035 * form.shade_hold;
                 }
                 if l.water < 0.25 {
                     harm += 0.05 * (0.25 - l.water) / 0.25;
@@ -899,6 +947,25 @@ impl Plant {
                         self.root_sugar += l.area * LEAF_COST_PER_M2 * 0.35;
                         self.litter -= l.area * LEAF_COST_PER_M2 * 0.35; // the dropped leaf below counts its full cost
                         l.health = 0.0;
+                    }
+                }
+            }
+        }
+        // A crown or a clump holds only so many leaves: past it, the oldest yellow and fall (taking
+        // back part of their sugar) as new ones unfold at the tip.
+        let crown = self.habit().crown;
+        if crown != usize::MAX {
+            let mut ages: Vec<(usize, f32)> = self.living().filter_map(|(i, p)| p.leaf.as_ref().filter(|l| l.health > 0.02).map(|l| (i, l.age))).collect();
+            if ages.len() > crown {
+                ages.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                let extra = ages.len() - crown;
+                for &(i, _) in ages.iter().take(extra) {
+                    if let Some(l) = self.phytomers[i].leaf.as_mut() {
+                        l.health = (l.health - 0.1).max(0.0);
+                        if l.health <= 0.02 {
+                            self.root_sugar += l.area * LEAF_COST_PER_M2 * 0.35;
+                            self.litter -= l.area * LEAF_COST_PER_M2 * 0.35;
+                        }
                     }
                 }
             }
@@ -957,7 +1024,10 @@ impl Plant {
         // Functional balance: roots grow toward a size set by the leaf area they must supply,
         // the DNA's root share and the player's priority. A small floor stays as the winter store.
         // A far-foraging plant grows its roots further down into its stores.
-        let target_root = 0.3 + self.leaf_area() * LEAF_COST_PER_M2 * root_drive * 0.8;
+        // Near its natural height the sugar that no longer goes up goes down: a bigger
+        // underground store (roots, corms, rhizomes).
+        let settled = self.height_brake(self.height());
+        let target_root = (0.3 + self.leaf_area() * LEAF_COST_PER_M2 * root_drive * 0.8) * (1.0 + 0.6 * settled);
         let floor = (0.05 + self.leaf_area() * 0.3) * (1.0 - REACH_SPEND * self.reach_k());
         if tf > 0.05 && self.root_sugar > floor && !short_days && self.root_mass < target_root {
             let spend = ((self.root_sugar - floor) * 0.25 * tf).min((target_root - self.root_mass) * ROOT_COST * 0.1).max(0.0);
@@ -1063,6 +1133,9 @@ impl Plant {
         let n_now = self.phytomers.len();
         // Thrift: when the stored sugar is below half of what the coming rest needs, new shoots come slowly.
         let thrift = if self.root_sugar < self.thrift_line() { 0.35 } else { 1.0 };
+        // Natural height: shoots near it slow and stop climbing; side buds wake more (broader foliage).
+        let origin_y = self.origin.y;
+        let settled = self.height_brake(self.height());
 
         // Leaf expansion and internode elongation.
         for i in 0..n_now {
@@ -1101,9 +1174,11 @@ impl Plant {
             }
         }
 
-        // Spring re-leafing: buds on the last few nodes of each shoot open new leaves.
+        // Spring re-leafing: buds on the last few nodes of each shoot open new leaves (a crown or
+        // a clump only up to its number of leaves).
         if !short_days {
             let n = self.phytomers.len();
+            let crown_full = self.leaf_count() >= self.habit().crown;
             let mut dist = vec![u16::MAX; n];
             for i in (0..n).rev() {
                 if self.phytomers[i].dead {
@@ -1118,7 +1193,7 @@ impl Plant {
             }
             for i in 0..n {
                 let ph = &self.phytomers[i];
-                if ph.dead || ph.leaf.is_some() || dist[i] > 4 || ph.light < 0.15 {
+                if ph.dead || ph.leaf.is_some() || dist[i] > 4 || ph.light < 0.15 || crown_full {
                     continue;
                 }
                 let cost = t.leaf_area * 0.15 * LEAF_COST_PER_M2;
@@ -1157,7 +1232,10 @@ impl Plant {
             if ph.dead || !ph.tip || short_days {
                 continue;
             }
-            ph.tip_timer += 0.33 * tf * shoot_drive.min(1.5) * thrift;
+            let top = ph.top().y - origin_y;
+            let brake = 1.0 - self.height_brake(top);
+            let ph = &mut self.phytomers[i];
+            ph.tip_timer += 0.33 * tf * shoot_drive.min(1.5) * thrift * brake;
             if ph.tip_timer >= 1.0 && ph.length >= ph.target_len * 0.7 {
                 let cost = self.new_cost();
                 if self.phytomers[i].sugar >= cost.0 && self.n_pool >= cost.1 * 0.3 {
@@ -1178,7 +1256,9 @@ impl Plant {
             }
             let dist = self.nodes_to_tip(i) as f32;
             let suppression = t.apical_dominance * (-dist / 4.0).exp();
-            let mut p = t.branching * ph.light * (1.0 - suppression) * tf * shoot_drive * thrift;
+            // A palm, herb or fern grows from one bud: no side shoots of its own (a cut still
+            // wakes the bud below it, so a cut plant regrows).
+            let mut p = t.branching * ph.light * (1.0 - suppression) * tf * shoot_drive * thrift * (1.0 + settled) * self.habit().side_shoots;
             if ph.woken {
                 p = 1.0;
             }
@@ -1205,7 +1285,8 @@ impl Plant {
     fn new_cost(&self) -> (f32, f32) {
         let t = &self.traits;
         let stem = std::f32::consts::PI * R0 * R0 * t.internode_len * 0.3 * WOOD_C_PER_M3 * t.wood_density;
-        let leaf = t.leaf_area * 0.15;
+        let leaf = t.leaf_area * self.habit().leaf_scale * 0.15;
+        let stem = stem * self.habit().internode;
         (stem + leaf * LEAF_COST_PER_M2, leaf * LEAF_N_PER_M2)
     }
 
@@ -1258,8 +1339,12 @@ impl Plant {
             let d = (p.dir * 2.0 + Vec3::Y * up + best * 0.6 + jitter).normalize();
             (d, p.order, p.azimuth + t.phyllotaxis)
         };
+        // Near its natural height a new shoot stays short and leans outward: broader, not taller.
+        let brake = self.height_brake(top.y - self.origin.y);
+        let flat = Vec3::new(dir.x, 0.0, dir.z);
+        let dir = if brake > 0.0 && flat.length() > 1e-3 { (dir * (1.0 - brake) + flat.normalize() * brake).normalize() } else { dir };
         let shade = (1.0 - p.light).clamp(0.0, 1.0);
-        let target_len = t.internode_len * (1.0 + 1.2 * t.shade_avoidance * shade) * if order > 0 { 0.85 } else { 1.0 };
+        let target_len = t.internode_len * (1.0 + 1.2 * t.shade_avoidance * shade) * if order > 0 { 0.85 } else { 1.0 } * (1.0 - 0.85 * brake) * self.habit().internode;
         if branch {
             self.phytomers[parent].axil = Bud::Spent;
         } else {
@@ -1493,8 +1578,10 @@ impl Plant {
         }
         let ground = self.origin.y;
         let put_off = (1.0 - 0.8 * self.defence_now()) * if self.ants_active() { 0.25 } else { 1.0 };
-        let budget = self.leaf_area() * 0.05 * put_off;
-        let bite = 0.15 * strength * put_off;
+        // Low plants never outgrow the snails; they regrow from the base and are hit less hard.
+        let form = self.habit().graze;
+        let budget = self.leaf_area() * 0.05 * put_off * form;
+        let bite = 0.15 * strength * put_off * form;
         let mut eaten = 0.0;
         let mut left = self.leaf_count();
         for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
@@ -1660,11 +1747,16 @@ impl Plant {
 
     /// Player action: wake or pinch a dormant axillary bud.
     pub fn toggle_bud(&mut self, i: usize) -> Option<&'static str> {
+        let one_bud = self.habit().side_shoots == 0.0;
         let ph = self.phytomers.get_mut(i)?;
         if ph.dead {
             return None;
         }
         match ph.axil {
+            Bud::Dormant if !ph.woken && one_bud => {
+                let _ = ph;
+                Some("This plant grows from one bud at its tip, as palms, herbs and ferns do: it makes no side shoots to wake.")
+            }
             Bud::Dormant if !ph.woken => {
                 ph.woken = true;
                 Some("Bud woken: it will grow as soon as sugar allows.")
@@ -2076,4 +2168,43 @@ mod tests {
         assert_eq!(p.buckling_step(), 1);
         assert!(p.phytomers[idx].dead);
     }
+
+    #[test]
+    fn growth_forms_live_by_their_own_rules() {
+        use crate::sim::species::{profile_by_binomial, Habit};
+        let herb = profile_by_binomial("Alocasia baginda").unwrap().clone();
+        let tree = profile_by_binomial("Hura crepitans").unwrap().clone();
+        // Shade: a herb leaf earns far more in dim light under the canopy than a tree leaf.
+        let dim = |half| photosynthesis_in(1.0, 0.1, 30.0, 1.0, 1.0, 0.8, 25.0, half);
+        assert!(dim(Habit::Herb.row().light_half) > dim(Habit::Tree.row().light_half) * 1.5);
+        assert!((dim(14.0) - photosynthesis(1.0, 0.1, 30.0, 1.0, 1.0, 0.8, 25.0)).abs() < 1e-6, "trees as before");
+        // Natural height: a herb stops climbing near its 2 m; a tree goes on.
+        let mut h = Plant::new(herb.typical(), Vec3::ZERO);
+        h.set_profile(herb.clone());
+        let mut t = Plant::new(tree.typical(), Vec3::ZERO);
+        t.set_profile(tree.clone());
+        assert!((h.max_height() - 2.0).abs() < 1e-6 && t.max_height() > 20.0);
+        assert_eq!(h.height_brake(1.0), 0.0);
+        assert!(h.height_brake(h.max_height()) > 0.99);
+        assert_eq!(t.height_brake(10.0), 0.0);
+        // Maturity: a clump of leaves is enough for a herb; a tree needs its many branch nodes.
+        for p in [&mut h, &mut t] {
+            p.phytomers[0].leaf.as_mut().unwrap().area = 0.5;
+        }
+        assert!(h.big_enough_to_flower() && !t.big_enough_to_flower());
+        assert!(h.flowering_age() < t.flowering_age() * 0.7, "herbs come of age young");
+        // Storms: the same limb on a herb bends where a woody tree's would snap.
+        let (tp, ..) = grown(60);
+        let mut hp = tp.clone();
+        let mut soft = tree.clone();
+        soft.habit = Habit::Herb;
+        hp.set_profile(soft);
+        let limb = (1..tp.phytomers.len()).find(|&i| tp.branch_static_load(i) > 0.0).expect("a loaded limb");
+        assert!((hp.branch_static_load(limb) - tp.branch_static_load(limb) * Habit::Herb.row().stem_flex).abs() < 1e-5);
+        // Snails: a low herb is hit less hard than a tree sapling.
+        let (mut a, mut b) = (tp.clone(), hp.clone());
+        let (ea, eb) = (a.graze(2.0, 10.0), b.graze(2.0, 10.0));
+        assert!(eb < ea, "herb {eb} against tree {ea}");
+    }
+
 }

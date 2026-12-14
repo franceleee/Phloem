@@ -12,7 +12,7 @@ use crate::sim::biome::Biome;
 use crate::sim::site::{Site, SproutStart};
 use crate::sim::dna::Dna;
 use crate::sim::plant::Plant;
-use crate::sim::preview::{grow_preview, PREVIEW_DAYS};
+use crate::sim::preview::{grow_preview, grow_preview_as, PREVIEW_DAYS};
 use crate::sim::world::DEFAULT_NAME;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -68,7 +68,7 @@ pub struct ChooseState {
     /// Optional standard-catalog species selected on the seed screen (index into `catalog`).
     pub catalog_species: Option<usize>,
     /// All 43 standard-lifestyle `FLORA` species available to play.
-    catalog: Vec<crate::sim::species::CatalogSpecies>,
+    pub catalog: Vec<crate::sim::species::CatalogSpecies>,
     /// True when the full scrollable species catalog picker is open on the seed screen.
     picking_species: bool,
     /// True when the Load list was opened mid-game so Back/Esc returns to the running plant.
@@ -248,7 +248,7 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                     if !replace {
                         row.spawn(gbutton("Any", Action::Species(None)));
                         for (i, sp) in crate::sim::species::SPECIES.iter().enumerate() {
-                            let tip = format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways());
+                            let tip = sp.profile().tip();
                             let label = {
                                 let mut cs = sp.common.chars();
                                 match cs.next() {
@@ -277,9 +277,10 @@ fn rebuild(mut commands: Commands, phase: Res<Phase>, mut st: ResMut<ChooseState
                         row.spawn(button(format!("* {}", cp.binomial), Action::CustomSpecies(i), tip));
                     }
                 });
+                let chosen = chosen_profile(&st, &cache.registry);
                 panel.spawn(Node { column_gap: px(14), ..default() }).with_children(|row| {
                     for (i, dna) in st.offers.iter().enumerate() {
-                        spawn_card(row, i, dna, &st.previews[i], scale, st.kept[i]);
+                        spawn_card(row, i, dna, &st.previews[i], scale, st.kept[i], chosen.as_ref());
                     }
                 });
                 panel.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|row| {
@@ -447,7 +448,22 @@ fn spawn_games(panel: &mut ChildSpawnerCommands, st: &ChooseState) {
     });
 }
 
-fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Plant, scale: f32, kept: bool) {
+/// The species the seeds on offer belong to, or None for "Any" (each seed then names the starter
+/// it is closest to). A Plant Studio design saved under a species' own name replaces it in place.
+fn chosen_profile(st: &ChooseState, reg: &crate::sim::custom::CustomRegistry) -> Option<crate::sim::species::Profile> {
+    use crate::sim::species::SPECIES;
+    let over = |b: &str| reg.by_id(&crate::sim::custom::sanitize_slug(b)).filter(|cp| cp.binomial == b).map(|cp| cp.profile());
+    if let Some(cp) = st.custom_species.and_then(|i| reg.plants.get(i)) {
+        return Some(cp.profile());
+    }
+    if let Some(c) = st.catalog_species.and_then(|i| st.catalog.get(i)) {
+        return Some(over(c.binomial).unwrap_or_else(|| c.profile()));
+    }
+    st.species.filter(|&k| k < SPECIES.len()).map(|k| over(SPECIES[k].binomial).unwrap_or_else(|| SPECIES[k].profile()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Plant, scale: f32, kept: bool, species: Option<&crate::sim::species::Profile>) {
     let _ = kept; // shown by the Keep button's colour (menu_buttons)
     let green = species_green(dna.traits().hue);
     let card_tip = super::guide_text::tip("choose_seed");
@@ -481,13 +497,14 @@ fn spawn_card(row: &mut ChildSpawnerCommands, i: usize, dna: &Dna, preview: &Pla
             r.spawn(Node { flex_grow: 1.0, ..default() });
             r.spawn(gbutton("Keep", Action::KeepSeed(i)));
         });
-        let sp = &crate::sim::species::SPECIES[crate::sim::species::closest(|g| dna.value(g))];
+        // The seed's species: the one chosen above, else the starter its DNA is closest to.
+        let sp = species.unwrap_or_else(|| &crate::sim::species::starter_profiles()[crate::sim::species::closest(|g| dna.value(g))]);
         card.spawn((
-            Text::new(format!("{}, {}", sp.binomial, sp.common)),
+            Text::new(sp.title()),
             font(TYPE_SMALL),
             TextColor(TEXT),
             RelativeCursorPosition::default(),
-            Tip(format!("{}, {}\n{}.", sp.binomial, sp.common, sp.ways())),
+            Tip(sp.tip()),
         ));
         card.spawn((Text::new(dna.summary()), font(TYPE_BODY), TextColor(MUTED), Node { margin: UiRect::bottom(px(2)), ..default() }));
         for t in dna.tendencies() {
@@ -823,7 +840,8 @@ fn actions(
                 };
                 for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                     if !st.kept[i] {
-                        st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                        let pv = grow_preview_as(&dna, PREVIEW_DAYS, st.biome, chosen_profile(&st, &cache.registry).as_ref());
+                        st.previews[i] = pv;
                         st.offers[i] = dna;
                     }
                 }
@@ -840,7 +858,8 @@ fn actions(
                     let fresh = offer_seeds(&sim.0, st.round, st.species);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
-                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            let pv = grow_preview_as(&dna, PREVIEW_DAYS, st.biome, chosen_profile(&st, &cache.registry).as_ref());
+                        st.previews[i] = pv;
                             st.offers[i] = dna;
                         }
                     }
@@ -858,7 +877,8 @@ fn actions(
                     let fresh = offer_custom_seeds(&sim.0, st.round, cp, ci);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
-                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            let pv = grow_preview_as(&dna, PREVIEW_DAYS, st.biome, chosen_profile(&st, &cache.registry).as_ref());
+                        st.previews[i] = pv;
                             st.offers[i] = dna;
                         }
                     }
@@ -881,7 +901,8 @@ fn actions(
                     let fresh = offer_catalog_seeds(&sim.0, st.round, &cat, ci);
                     for (i, dna) in fresh.into_iter().enumerate().take(st.offers.len()) {
                         if !st.kept[i] {
-                            st.previews[i] = grow_preview(&dna, PREVIEW_DAYS, st.biome);
+                            let pv = grow_preview_as(&dna, PREVIEW_DAYS, st.biome, chosen_profile(&st, &cache.registry).as_ref());
+                        st.previews[i] = pv;
                             st.offers[i] = dna;
                         }
                     }
@@ -908,7 +929,8 @@ fn actions(
                     if !Site::ALL.get(st.site).is_some_and(|s| sim.0.set_site(*s)) {
                         st.site = 0;
                     }
-                    let previews = st.offers.iter().map(|d| grow_preview(d, PREVIEW_DAYS, biome)).collect();
+                    let chosen = chosen_profile(&st, &cache.registry);
+                    let previews = st.offers.iter().map(|d| grow_preview_as(d, PREVIEW_DAYS, biome, chosen.as_ref())).collect();
                     st.previews = previews;
                     st.dirty = true;
                 }
@@ -1060,6 +1082,9 @@ fn actions(
                     let slug = crate::sim::custom::sanitize_slug(cat.binomial);
                     let cp = cache.registry.by_id(&slug).cloned().unwrap_or_else(|| crate::sim::custom::CustomPlant::from_catalog(cat));
                     sim.0.player.apply_custom(&cp);
+                } else if let Some(profile) = chosen_profile(&st, &cache.registry) {
+                    // A starter: its own species (or the Plant Studio design saved under its name).
+                    sim.0.player.set_profile(profile);
                 }
                 *clock = Clock { paused: true, speed: 1, into_day: DAY_SECONDS[0] * MORNING };
                 // A new game: its own save file, written now so it shows in Load straight away.

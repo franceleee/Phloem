@@ -17,6 +17,10 @@ pub struct ShotDir(pub Option<String>);
 #[derive(Resource, Clone, Copy)]
 pub struct SmokeBiome(pub Biome);
 
+/// The catalog species the smoke test picks on the seed screen (from --species), by binomial.
+#[derive(Resource, Clone)]
+pub struct SmokeSpecies(pub Option<String>);
+
 pub struct SmokePlugin;
 
 impl Plugin for SmokePlugin {
@@ -53,7 +57,7 @@ fn smoke_drive(
     save_as: Res<super::manual::SaveAsUi>,
     mut rig: Query<&mut CameraRig>,
     mut exit: MessageWriter<AppExit>,
-    (biome, gaps, fallen, mut blooms, mut scrolls): (Res<SmokeBiome>, Res<super::gaps::Gaps>, Res<super::fallen::Fallen>, ResMut<super::bloom_split::BloomMode>, Query<(&mut ScrollPosition, &super::widgets::Scrolls)>),
+    (biome, gaps, fallen, mut blooms, mut scrolls, species): (Res<SmokeBiome>, Res<super::gaps::Gaps>, Res<super::fallen::Fallen>, ResMut<super::bloom_split::BloomMode>, Query<(&mut ScrollPosition, &super::widgets::Scrolls)>, Res<SmokeSpecies>),
 ) {
     let rainforest = biome.0 == Biome::Rainforest;
     if st.started.is_none() {
@@ -71,6 +75,20 @@ fn smoke_drive(
     if st.frames == 10 && biome.0 != sim.0.biome() {
         let i = Biome::ALL.iter().position(|b| *b == biome.0).unwrap_or(0);
         press.write(Pressed(Action::Biome(i)));
+    }
+    // With --species: pick it from All 43 species, the way the player would.
+    if st.frames == 12 {
+        if let Some(name) = &species.0 {
+            match choose.catalog.iter().position(|c| c.binomial == name.as_str()) {
+                Some(i) => {
+                    press.write(Pressed(Action::CatalogSpecies(i)));
+                }
+                None => {
+                    println!("SMOKE FAILED: no catalog species {name}");
+                    exit.write(AppExit::error());
+                }
+            }
+        }
     }
     if st.frames == 14 {
         if choose.biome != biome.0 || sim.0.biome() != biome.0 {
@@ -112,6 +130,16 @@ fn smoke_drive(
                     println!("SMOKE FAILED: Continue did not load the saved game");
                     exit.write(AppExit::error());
                 }
+            }
+            // The planted plant is the chosen species, by name and growth form, everywhere it is read.
+            if let Some(name) = species.0.as_deref().filter(|_| !st.continued) {
+                let k = sim.0.player.kind();
+                let want = crate::sim::species::profile_by_binomial(name).map(|p| p.habit);
+                if k.binomial != name || Some(k.habit) != want || sim.0.player.display_binomial() != name {
+                    println!("SMOKE FAILED: chose {name} but planted {} ({:?})", k.binomial, k.habit);
+                    exit.write(AppExit::error());
+                }
+                println!("SMOKE species {} ({}, {} m at most)", k.binomial, k.habit.row().name, crate::sim::species::metres(k.max_height()));
             }
             if !st.continued && sim.0.biome() != biome.0 {
                 println!("SMOKE FAILED: the game was not planted in the {}", biome.0.name());

@@ -15,10 +15,12 @@ use rand::Rng;
 
 /// Flower buds form between these days of a growing season (days since the last rest ended).
 pub const WINDOW: (u32, u32) = (21, 100);
-/// The youngest a plant flowers: fast plants (soft wood, many seeds) and slow ones, days.
+/// The youngest a tree flowers: fast plants (soft wood, many seeds) and slow ones, days. Other
+/// growth forms scale these by their row (`HabitRow::age_scale`): herbs and ferns about half.
 pub const AGE_FAST: f32 = 360.0;
 pub const AGE_SLOW: f32 = 900.0;
-/// It needs at least this many living nodes to flower.
+/// A tree needs at least this many living nodes to flower (other forms: `HabitRow::mature_nodes`,
+/// or `HabitRow::mature_leaf_area` of leaves, whichever comes first).
 pub const MIN_NODES: usize = 300;
 /// Sugar for one flower (paid when the bud forms) and for one fruit (paid as it grows), g C.
 pub const FLOWER_COST: f32 = 0.04;
@@ -93,6 +95,10 @@ pub struct Bloom {
     pub season_seeds: u32,
     /// The log has said that this plant (a fern) makes no flowers.
     pub spore_note: bool,
+    /// The last season in which the log said the stores were too thin to flower (it keeps
+    /// trying through the season, and says so once).
+    #[serde(default)]
+    pub waited: u32,
 }
 
 impl Plant {
@@ -100,7 +106,7 @@ impl Plant {
     /// dense wood and few seeds late.
     pub fn flowering_age(&self) -> f32 {
         let slow = (self.dna.value(Gene::WoodDensity) + 1.0 - self.dna.value(Gene::SeedNumber)) * 0.5;
-        (AGE_FAST + (AGE_SLOW - AGE_FAST) * slow) * (1.0 - EAGER_AGE * self.eager_k())
+        (AGE_FAST + (AGE_SLOW - AGE_FAST) * slow) * (1.0 - EAGER_AGE * self.eager_k()) * self.habit().age_scale
     }
 
     /// Days since it germinated.
@@ -110,7 +116,14 @@ impl Plant {
 
     /// Old and big enough to flower.
     pub fn can_flower(&self) -> bool {
-        self.age_days() >= self.flowering_age() && self.living().count() >= MIN_NODES
+        self.age_days() >= self.flowering_age() && self.big_enough_to_flower()
+    }
+
+    /// Big enough for its growth form: a tree by its many branch nodes, a palm, herb or fern by
+    /// its leaf area (a single-stemmed palm or a clump of big leaves never has 300 nodes).
+    pub fn big_enough_to_flower(&self) -> bool {
+        let form = self.habit();
+        self.living().count() >= form.mature_nodes.min(MIN_NODES) || self.leaf_area() >= form.mature_leaf_area
     }
 
     /// Flowering eagerness as -0.5..0.5 around the behaviour from before it existed.
@@ -334,9 +347,18 @@ impl World {
             } else if p.flowering < 0.01 {
                 notes.push(format!("{name} is old enough to flower, but Flowers is at 0%: it keeps growing instead this year."));
             } else if spare < per * 2.0 {
-                notes.push(format!("{name} is old enough to flower, but its stores are too thin this year: it flowers once it has sugar to spare beyond the coming rest."));
+                // Not this day: try again tomorrow while the season's window is open.
+                p.bloom.decided = p.bloom.season.saturating_sub(1);
+                if p.bloom.waited != p.bloom.season {
+                    p.bloom.waited = p.bloom.season;
+                    notes.push(format!("{name} is old enough to flower, but its stores are too thin for now: it flowers as soon as it has sugar to spare beyond the coming rest, while this season lasts."));
+                }
             } else if spare_n < per_n * 2.0 {
-                notes.push(format!("{name} is old enough to flower and has the sugar, but is short of nitrogen this year: seeds need it, and the leaves come first. More nitrogen from richer soil (steer the roots) or the fungus (Fungus) lets it flower."));
+                p.bloom.decided = p.bloom.season.saturating_sub(1);
+                if p.bloom.waited != p.bloom.season {
+                    p.bloom.waited = p.bloom.season;
+                    notes.push(format!("{name} is old enough to flower and has the sugar, but is short of nitrogen this year: seeds need it, and the leaves come first. More nitrogen from richer soil (steer the roots) or the fungus (Fungus) lets it flower."));
+                }
             } else {
                 let eager = p.eager_k();
                 let share = SPEND_SHARE * (1.0 + EAGER_SPEND * eager);
@@ -532,8 +554,9 @@ mod tests {
     fn young_plants_and_dense_wood_wait_longer() {
         let soft = Plant::new(Dna::from_str("").with(Gene::WoodDensity, 0.0).with(Gene::SeedNumber, 1.0), Vec3::ZERO);
         let dense = Plant::new(Dna::from_str("").with(Gene::WoodDensity, 1.0).with(Gene::SeedNumber, 0.0), Vec3::ZERO);
-        assert!((soft.flowering_age() - AGE_FAST).abs() < 1.0);
-        assert!((dense.flowering_age() - AGE_SLOW).abs() < 1.0);
+        // Each growth form scales the tree ages (a herb or fern comes of age sooner).
+        assert!((soft.flowering_age() - AGE_FAST * soft.habit().age_scale).abs() < 1.0);
+        assert!((dense.flowering_age() - AGE_SLOW * dense.habit().age_scale).abs() < 1.0);
         assert!(!soft.can_flower(), "a seedling does not flower");
     }
 

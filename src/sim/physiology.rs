@@ -28,9 +28,16 @@ pub fn effective_stomata(setting: f32, water_status: f32, caution: f32) -> f32 {
 /// - `n_status`: leaf nitrogen relative to target (0..1+)
 /// - `stomata`: effective conductance 0..1
 pub fn photosynthesis(area: f32, light: f32, par: f32, capacity: f32, n_status: f32, stomata: f32, temp: f32) -> f32 {
+    photosynthesis_in(area, light, par, capacity, n_status, stomata, temp, 14.0)
+}
+
+/// As `photosynthesis`, for a leaf that earns half its best at `half` mol/m2/day (a tree leaf
+/// 14; shade herbs and ferns far less, so they earn in the dim light under the canopy).
+#[allow(clippy::too_many_arguments)]
+pub fn photosynthesis_in(area: f32, light: f32, par: f32, capacity: f32, n_status: f32, stomata: f32, temp: f32, half: f32) -> f32 {
     let i = par * light.clamp(0.0, 1.0);
     let amax = 11.0 * capacity * n_status.clamp(0.1, 1.2) * temp_factor(temp);
-    let light_resp = i / (i + 14.0);
+    let light_resp = i / (i + half.max(1.0));
     let co2 = stomata / (stomata + 0.25) * 1.25;
     (area * amax * light_resp * co2).max(0.0)
 }

@@ -253,7 +253,11 @@ impl World {
             // Side branches cost the leader height. Only wake one when there is sugar to spare
             // well beyond the winter store, and not more than once in nine days.
             let spare = self.player.root_sugar > self.player.rest_need() * WAKE_SPARE;
-            if !spare || day % 9 != 0 { lit.clear(); }
+            // A palm, herb or fern grows from one bud: no side shoots to wake.
+            let one_stem = self.player.habit().side_shoots == 0.0;
+            if !spare || day % 9 != 0 || one_stem { lit.clear(); }
+            // Deep shade by its growth form: a forest-floor herb or fern lives in light a tree bud would starve in.
+            let deep_shade = 0.12 * self.player.habit().light_half / 14.0;
             let woke = lit.iter().take(1).filter(|(i, _)| self.player.toggle_bud(*i).is_some()).count();
             if woke > 0 {
                 self.version += 1;
@@ -262,7 +266,7 @@ impl World {
             let dark: Vec<usize> = self
                 .player
                 .living()
-                .filter(|(_, ph)| ph.axil == Bud::Dormant && !ph.woken && !ph.tip && ph.age > 10.0 && ph.light < 0.12)
+                .filter(|(_, ph)| ph.axil == Bud::Dormant && !ph.woken && !ph.tip && ph.age > 10.0 && ph.light < deep_shade)
                 .map(|(i, _)| i)
                 .take(3)
                 .collect();

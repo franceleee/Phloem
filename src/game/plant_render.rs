@@ -149,7 +149,7 @@ fn wanted_kit(sim: &Sim, look: &super::paper::PaperLook, _gaea: &super::gaea::Ga
     if !look.0 {
         return None;
     }
-    organs::kit(sim.0.player.display_binomial()).or_else(|| organs::kit(sim.0.player.kind().binomial))
+    organs::kit(sim.0.player.display_binomial()).or_else(|| organs::kit(&sim.0.player.kind().binomial))
 }
 
 #[allow(clippy::too_many_arguments)]

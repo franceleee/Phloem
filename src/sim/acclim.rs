@@ -675,6 +675,7 @@ mod tests {
                     z: angle.sin() * dist,
                     dna: dna.clone(),
                     species: w.player.species.unwrap_or(0),
+                    kind: None,
                     generation: 1,
                     mother: 0,
                     landed: 0,
@@ -698,6 +699,7 @@ mod tests {
         w.plant_player(Dna::from_str(BASE), "");
         // A plant of no species: the full range to shift in.
         w.player.species = None;
+        w.player.profile = None;
         w.player.root_sugar = 30.0;
         for _ in 0..200 {
             w.player.water_status = 0.2;

@@ -14,7 +14,7 @@
 use super::biome::Biome;
 use super::dna::Dna;
 use super::genes::Gene;
-use super::preview::grow_preview;
+use super::preview::grow_preview_as;
 use super::species::{Habit, Pollination, Runners, Season, SeedTravel, SPECIES};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -381,14 +381,7 @@ impl CustomPlant {
         p.runners = cat.runners;
         p.season = cat.season;
         p.body_plan = BodyPlanKind::from_habit(cat.habit);
-        p.max_height = match cat.habit {
-            Habit::Tree => 26.0,
-            Habit::Palm => 20.0,
-            Habit::Shrub => 6.0,
-            Habit::Fern | Habit::Herb => 2.0,
-            Habit::Climber => 18.0,
-            Habit::Epiphyte => 1.5,
-        };
+        p.max_height = cat.profile().max_height();
         for &(g, t, lo, hi) in &cat.values {
             p.set_gene(g, t, lo, hi);
         }
@@ -407,18 +400,27 @@ impl CustomPlant {
         p.runners = sp.runners;
         p.season = sp.season;
         p.body_plan = BodyPlanKind::from_habit(sp.habit);
-        p.max_height = match sp.habit {
-            Habit::Tree => 26.0,
-            Habit::Palm => 20.0,
-            Habit::Shrub => 6.0,
-            Habit::Fern | Habit::Herb => 2.0,
-            Habit::Climber => 18.0,
-            Habit::Epiphyte => 1.5,
-        };
+        p.max_height = sp.profile().max_height();
         for &(g, t, lo, hi) in sp.values {
             p.set_gene(g, t, lo, hi);
         }
         p
+    }
+
+    /// This design as a species profile: its ways of living, growth form, natural height and
+    /// gene ranges, so a plant of it lives and reproduces as this species.
+    pub fn profile(&self) -> super::species::Profile {
+        super::species::Profile {
+            binomial: self.binomial.clone(),
+            common: self.common.clone(),
+            habit: self.habit,
+            pollination: self.pollination,
+            travel: self.travel,
+            runners: self.runners,
+            season: self.season,
+            values: self.genes.iter().map(|r| (r.gene, r.typical, r.low, r.high)).collect(),
+            max_height: self.max_height,
+        }
     }
 
     /// Ensure all 21 genes exist and every number is within valid bounds.
@@ -835,10 +837,11 @@ pub struct BiomeSurvival {
 /// see where their creation naturally thrives, survives, struggles, or dies.
 pub fn test_biome_survival(plant: &CustomPlant, days: u32) -> Vec<BiomeSurvival> {
     let dna = plant.typical_dna();
+    let profile = plant.profile();
     Biome::ALL
         .iter()
         .map(|&biome| {
-            let p = grow_preview(&dna, days, biome);
+            let p = grow_preview_as(&dna, days, biome, Some(&profile));
             let leaves = p.living().filter(|(_, ph)| ph.leaf.is_some()).count();
             let height = p.height();
             let verdict = if !p.alive || leaves == 0 {

@@ -10,7 +10,7 @@ use super::biome::Rest;
 use super::dna::Dna;
 use super::genes::Gene;
 use super::rival::{Form, Rival};
-use super::species::{Aim, Habit, SpeciesRow, SPECIES};
+use super::species::{starter_profiles, Aim, Habit, Profile, SPECIES};
 use super::world::{Species, World, MAX_RIVALS};
 use bevy::math::Vec3;
 use rand::Rng;
@@ -42,8 +42,11 @@ pub struct SoilSeed {
     pub x: f32,
     pub z: f32,
     pub dna: Dna,
-    /// Its species (index into `species::SPECIES`).
+    /// Its starter species (index into `species::SPECIES`), for saves before 0.0.56.
     pub species: u16,
+    /// Its species (index into `LineageBook::kinds`): any catalog or Plant Studio species.
+    #[serde(default)]
+    pub kind: Option<u16>,
     /// Generation of the plant it would become (your plant is 0, its seedlings 1).
     pub generation: u16,
     /// Who made it: 0 for your plant, else the neighbour's id.
@@ -66,8 +69,11 @@ pub struct Lineage {
     pub born: u32,
     /// Rooted from a runner (the same DNA as its parent).
     pub runner: bool,
-    /// Its species (index into `species::SPECIES`).
+    /// Its starter species (index into `species::SPECIES`), for saves before 0.0.56.
     pub species: u16,
+    /// Its species (index into `LineageBook::kinds`): any catalog or Plant Studio species.
+    #[serde(default)]
+    pub kind: Option<u16>,
 }
 
 /// Your lineage so far, for the ledger.
@@ -92,6 +98,11 @@ pub struct LineageBook {
     pub told_runner: bool,
     /// Generation of the plant you are currently playing (0 for the original seed).
     pub current_gen: u16,
+    /// The species of your line (whole profiles, so any catalog or Plant Studio species lives
+    /// on in its seeds and runners); seeds and plants of the line point into this list.
+    pub kinds: Vec<Profile>,
+    /// The neighbour species (index into `World::species`) each of those is drawn as.
+    pub drawn_kinds: Vec<(u16, u32)>,
 }
 
 /// What became of one day's seeds, for the log.
@@ -103,7 +114,7 @@ pub struct Shed {
 }
 
 /// A plant's growth form as a neighbour.
-fn form_of(habit: Habit) -> Form {
+pub fn form_of(habit: Habit) -> Form {
     match habit {
         Habit::Tree | Habit::Palm => Form::Tree,
         Habit::Shrub | Habit::Climber => Form::Shrub,
@@ -113,7 +124,7 @@ fn form_of(habit: Habit) -> Form {
 
 /// A seed's DNA: each value from the mother or the father, then a small mutation, inside the
 /// species' range (widened to hold the parents' own values).
-pub fn child_dna(mother: &Dna, father: &Dna, kind: &SpeciesRow, rng: &mut impl Rng) -> Dna {
+pub fn child_dna(mother: &Dna, father: &Dna, kind: &Profile, rng: &mut impl Rng) -> Dna {
     let mut d = mother.clone();
     for g in Gene::ALL {
         let (m, f) = (mother.value(g), father.value(g));
@@ -128,7 +139,7 @@ pub fn child_dna(mother: &Dna, father: &Dna, kind: &SpeciesRow, rng: &mut impl R
 
 /// A wild plant of the species from beyond the plot (where pollen comes from when no plant of
 /// your line is near): its typical values, give or take.
-pub fn wild_dna(kind: &SpeciesRow, rng: &mut impl Rng) -> Dna {
+pub fn wild_dna(kind: &Profile, rng: &mut impl Rng) -> Dna {
     let mut d = Dna::from_str("");
     for g in Gene::ALL {
         let (t, lo, hi) = kind.value(g);
@@ -145,41 +156,90 @@ impl World {
         (h % 6283) as f32 / 1000.0
     }
 
-    /// The neighbour species your line of species `k` is drawn as, made on first need: its real
-    /// card where the plot has cards, else drawn by its form.
-    pub fn lineage_species(&mut self, k: usize) -> u32 {
-        if let Some(&(_, sp)) = self.lineage.drawn_as.iter().find(|(row, _)| *row as usize == k) {
+    /// The id of a species in your line's book, added on first need.
+    pub fn kind_id(&mut self, p: &Profile) -> u16 {
+        if let Some(i) = self.lineage.kinds.iter().position(|k| k == p) {
+            return i as u16;
+        }
+        self.lineage.kinds.push(p.clone());
+        (self.lineage.kinds.len() - 1) as u16
+    }
+
+    /// A species of your line's book by id (an unknown id: the first starter).
+    pub fn kind_at(&self, id: u16) -> &Profile {
+        self.lineage.kinds.get(id as usize).unwrap_or(&starter_profiles()[0])
+    }
+
+    /// The id of your plant's own species.
+    pub fn player_kind_id(&mut self) -> u16 {
+        let p = self.player.kind().clone();
+        self.kind_id(&p)
+    }
+
+    /// Seeds and plants of your line from saves before 0.0.56 name a starter row only: give
+    /// them their species' id. Cheap when there is nothing to do.
+    pub fn migrate_lineage_kinds(&mut self) {
+        let legacy = |s: u16| starter_profiles()[(s as usize).min(SPECIES.len() - 1)].clone();
+        let mut todo: Vec<u16> = self.seed_bank.iter().filter(|s| s.kind.is_none()).map(|s| s.species).collect();
+        todo.extend(self.rivals.iter().filter_map(|r| r.lineage.as_ref()).filter(|l| l.kind.is_none()).map(|l| l.species));
+        if todo.is_empty() {
+            return;
+        }
+        let ids: Vec<(u16, u16)> = todo.into_iter().map(|s| (s, self.kind_id(&legacy(s)))).collect();
+        let id_of = |s: u16| ids.iter().find(|(a, _)| *a == s).map(|(_, b)| *b);
+        for s in self.seed_bank.iter_mut().filter(|s| s.kind.is_none()) {
+            s.kind = id_of(s.species);
+        }
+        for l in self.rivals.iter_mut().filter_map(|r| r.lineage.as_mut()).filter(|l| l.kind.is_none()) {
+            l.kind = id_of(l.species);
+        }
+    }
+
+    /// A lineage's species id (after `migrate_lineage_kinds`, always its own).
+    fn line_kind(l: &Lineage) -> u16 {
+        l.kind.unwrap_or(0)
+    }
+
+    /// The starter row closest to a species, kept in saves for older versions.
+    fn legacy_row(p: &Profile) -> u16 {
+        super::species::by_binomial(&p.binomial).unwrap_or_else(|| super::species::closest(|g| p.value(g).0)) as u16
+    }
+
+    /// The neighbour species your line of species `k` (a kind id) is drawn as, made on first
+    /// need: its real card where the plot has cards, else drawn by its form.
+    pub fn lineage_species(&mut self, k: u16) -> u32 {
+        if let Some(&(_, sp)) = self.lineage.drawn_kinds.iter().find(|(row, _)| *row == k) {
             return sp;
         }
-        let row = &SPECIES[k];
+        let row = self.kind_at(k).clone();
         let flora = if self.biome() == super::biome::Biome::Rainforest {
             super::flora::FLORA.iter().position(|f| f.binomial == row.binomial).filter(|&i| !super::flora::retired(i)).map(|i| i as u16)
         } else {
             None
         };
-        self.species.push(Species { name: row.binomial.to_string(), dna: row.typical(), flora });
+        self.species.push(Species { name: row.binomial.clone(), dna: row.typical(), flora });
         let sp = (self.species.len() - 1) as u32;
-        self.lineage.drawn_as.push((k as u16, sp));
+        self.lineage.drawn_kinds.push((k, sp));
         sp
     }
 
     /// A father for a seed of a plant of your line at (x, z): the nearest grown plant of your
     /// line of the same species within pollen reach (your own plant counts), else a wild one
     /// from beyond the plot; for a species that takes its own pollen, the mother herself.
-    fn father(&mut self, k: usize, mother: &Dna, mother_id: u32, x: f32, z: f32) -> Dna {
-        let kind = &SPECIES[k];
+    fn father(&mut self, k: u16, mother: &Dna, mother_id: u32, x: f32, z: f32) -> Dna {
+        let kind = self.kind_at(k).clone();
         if kind.pollination.row().own_pollen {
             return mother.clone();
         }
         let mut best: Option<(f32, Dna)> = None;
         let p = &self.player;
-        if mother_id != 0 && p.alive && p.kind_index() == k && p.can_flower() {
+        if mother_id != 0 && p.alive && *p.kind() == kind && p.can_flower() {
             let d = (p.origin.x - x).hypot(p.origin.z - z);
             best = Some((d, p.dna.clone()));
         }
         for r in self.rivals.iter().filter(|r| r.alive && r.id != mother_id && r.age > 365.0) {
             let Some(l) = &r.lineage else { continue };
-            if l.species as usize != k {
+            if Self::line_kind(l) != k {
                 continue;
             }
             let d = (r.x - x).hypot(r.z - z);
@@ -189,14 +249,14 @@ impl World {
         }
         match best {
             Some((d, dna)) if d <= POLLEN_REACH => dna,
-            _ => wild_dna(kind, &mut self.rng),
+            _ => wild_dna(&kind, &mut self.rng),
         }
     }
 
     /// Where one seed of species `k` lands, sent from (x, z): None when it leaves the plot.
     /// Returns the spot and whether an animal carried and buried it.
-    fn land(&mut self, k: usize, x: f32, z: f32, crown: f32) -> Option<(f32, f32, bool)> {
-        let way = SPECIES[k].travel.row();
+    fn land(&mut self, k: u16, x: f32, z: f32, crown: f32) -> Option<(f32, f32, bool)> {
+        let way = self.kind_at(k).travel.row();
         let h = self.half_extent() - 0.1;
         let carried = self.rng.random::<f32>() < way.carried;
         let (dist, aim) = if carried { (self.rng.random_range(2.0..8.0), Aim::Around) } else { (self.rng.random_range(way.min..=way.max) + crown * 0.5, way.aim) };
@@ -230,9 +290,11 @@ impl World {
     /// Put seeds of a plant of your line into the soil: `n` seeds from `from`, mother `mother_id`
     /// (0: your plant), whose own generation is `generation`.
     #[allow(clippy::too_many_arguments)]
-    pub fn shed_seeds(&mut self, k: usize, mother: &Dna, mother_id: u32, generation: u16, from: Vec3, crown: f32, n: u32, spores: bool) -> Shed {
+    pub fn shed_seeds(&mut self, k: u16, mother: &Dna, mother_id: u32, generation: u16, from: Vec3, crown: f32, n: u32, spores: bool) -> Shed {
         let mut out = Shed { seeds: n, ..Default::default() };
-        let survive = SPECIES[k].travel.row().survive * if spores { 0.5 } else { 1.0 };
+        let kind = self.kind_at(k).clone();
+        let legacy = Self::legacy_row(&kind);
+        let survive = kind.travel.row().survive * if spores { 0.5 } else { 1.0 };
         let day = self.climate.day;
         for _ in 0..n {
             let landed = self.land(k, from.x, from.z, crown);
@@ -246,8 +308,8 @@ impl World {
                 continue;
             }
             let father = if spores { mother.clone() } else { self.father(k, mother, mother_id, from.x, from.z) };
-            let dna = child_dna(mother, &father, &SPECIES[k], &mut self.rng);
-            self.seed_bank.push(SoilSeed { x, z, dna, species: k as u16, generation: generation + 1, mother: mother_id, landed: day, buried, spore: spores });
+            let dna = child_dna(mother, &father, &kind, &mut self.rng);
+            self.seed_bank.push(SoilSeed { x, z, dna, species: legacy, kind: Some(k), generation: generation + 1, mother: mother_id, landed: day, buried, spore: spores });
             out.kept += 1;
         }
         if self.seed_bank.len() > BANK_MAX {
@@ -265,7 +327,7 @@ impl World {
         if fallen.is_empty() || !self.player.alive {
             return;
         }
-        let k = self.player.kind_index();
+        let k = self.player_kind_id();
         let dna = self.player.dna.clone();
         let gen_now = self.lineage.current_gen;
         let mut total = Shed::default();
@@ -276,7 +338,7 @@ impl World {
             total.lost += s.lost;
         }
         if total.seeds > 0 {
-            let words = SPECIES[k].travel.row().words;
+            let words = self.kind_at(k).travel.row().words;
             let s = if total.seeds == 1 { "" } else { "s" };
             self.log(format!("{} seed{s} {words}: {} lie in the soil, {} lost (eaten, rotted or off the plot).", total.seeds, total.kept, total.lost));
             self.version += 1;
@@ -292,7 +354,8 @@ impl World {
         let p = &mut self.player;
         p.root_sugar -= n as f32 * SPORE_COST;
         p.report.spent_growth += n as f32 * SPORE_COST;
-        let (k, dna, at) = (p.kind_index(), p.dna.clone(), p.origin + Vec3::Y * p.height().max(0.1));
+        let (dna, at) = (p.dna.clone(), p.origin + Vec3::Y * p.height().max(0.1));
+        let k = self.player_kind_id();
         let gen_now = self.lineage.current_gen;
         let s = self.shed_seeds(k, &dna, 0, gen_now, at, 0.0, n, true);
         let name = self.player_name.clone();
@@ -351,13 +414,14 @@ impl World {
                 self.lineage.lost += 1;
                 continue;
             }
-            let sp = self.lineage_species(s.species as usize);
-            let form = form_of(SPECIES[s.species as usize].habit);
+            let kid = s.kind.unwrap_or(0);
+            let sp = self.lineage_species(kid);
+            let form = form_of(self.kind_at(kid).habit);
             let id = self.next_id;
             self.next_id += 1;
             let mut r = Rival::new_as(form, id, sp, s.x, s.z, s.dna.clone(), 0.0);
             r.last_update = day;
-            r.lineage = Some(Lineage { generation: s.generation, mother: s.mother, born: day, runner: false, species: s.species });
+            r.lineage = Some(Lineage { generation: s.generation, mother: s.mother, born: day, runner: false, species: s.species, kind: Some(kid) });
             self.rivals.push(r);
             alive += 1;
             self.lineage.sprouted += 1;
@@ -388,9 +452,9 @@ impl World {
         }
         let day = self.climate.day;
         // Your plant.
+        let k = self.player_kind_id();
         let p = &self.player;
-        let k = p.kind_index();
-        if let Some(row) = SPECIES[k].runners.row() {
+        if let Some(row) = self.kind_at(k).runners.row() {
             let spare = p.root_sugar - p.store_floor();
             if p.alive && p.age_days() > 365.0 && spare > row.cost * 4.0 && day >= self.lineage.last_runner + row.every && self.rng.random::<f32>() < 1.0 / 7.0 {
                 let (o, dna) = (p.origin, p.dna.clone());
@@ -414,26 +478,28 @@ impl World {
         let mut parents = Vec::new();
         for r in self.rivals.iter().filter(|r| r.alive && r.age > 365.0 && r.health > 0.8) {
             let Some(l) = &r.lineage else { continue };
-            let Some(row) = SPECIES.get(l.species as usize).and_then(|s| s.runners.row()) else { continue };
+            let lk = Self::line_kind(l);
+            let Some(row) = self.lineage.kinds.get(lk as usize).and_then(|s| s.runners.row()) else { continue };
             if r.reserve > row.cost * 4.0 && (r.id as u64 + day as u64) % 7 == 0 {
-                parents.push((l.species as usize, r.dna.clone(), r.id, l.generation, r.x, r.z, row.every));
+                parents.push((lk, r.dna.clone(), r.id, l.generation, r.x, r.z, row.every));
             }
         }
         for (k, dna, id, generation, x, z, every) in parents {
             if self.rng.random::<f32>() < 7.0 / every as f32 && self.root_runner(k, &dna, id, generation, x, z).is_some() {
+                let cost = self.kind_at(k).runners.row().map_or(0.0, |w| w.cost);
                 if let Some(r) = self.rivals.iter_mut().find(|r| r.id == id) {
-                    r.reserve -= SPECIES[k].runners.row().map_or(0.0, |w| w.cost);
+                    r.reserve -= cost;
                 }
             }
         }
         // Clonal runner supply lines: nearby runners of your species share sugar and water with
         // your plant across wet/sunny vs dry/shaded patches.
         if self.player.alive {
-            let p_k = self.player.kind_index() as u16;
+            let p_k = self.player_kind_id();
             let po = self.player.origin;
             for r in self.rivals.iter_mut().filter(|r| r.alive) {
                 let Some(l) = &r.lineage else { continue };
-                if !l.runner || l.species != p_k {
+                if !l.runner || Self::line_kind(l) != p_k {
                     continue;
                 }
                 if (r.x - po.x).hypot(r.z - po.z) > 2.5 {
@@ -461,8 +527,9 @@ impl World {
 
     /// Root a runner of species `k` from a parent at (x, z): the same DNA, a little established.
     /// Returns how far away it rooted, or None when there was no room.
-    fn root_runner(&mut self, k: usize, dna: &Dna, parent: u32, generation: u16, x: f32, z: f32) -> Option<f32> {
-        let row = SPECIES[k].runners.row()?;
+    fn root_runner(&mut self, k: u16, dna: &Dna, parent: u32, generation: u16, x: f32, z: f32) -> Option<f32> {
+        let kind = self.kind_at(k).clone();
+        let row = kind.runners.row()?;
         if self.alive_rivals() >= MAX_RIVALS {
             return None;
         }
@@ -484,9 +551,9 @@ impl World {
         let sp = self.lineage_species(k);
         let id = self.next_id;
         self.next_id += 1;
-        let mut r = Rival::new_as(form_of(SPECIES[k].habit), id, sp, nx, nz, dna.clone(), row.start_age);
+        let mut r = Rival::new_as(form_of(kind.habit), id, sp, nx, nz, dna.clone(), row.start_age);
         r.last_update = self.climate.day;
-        r.lineage = Some(Lineage { generation, mother: parent, born: self.climate.day, runner: true, species: k as u16 });
+        r.lineage = Some(Lineage { generation, mother: parent, born: self.climate.day, runner: true, species: Self::legacy_row(&kind), kind: Some(k) });
         self.rivals.push(r);
         self.lineage.runners += 1;
         self.version += 1;
@@ -522,12 +589,13 @@ impl World {
 
         // Keep your previous plant alive in the plot as a lineage neighbour (if it is still alive).
         if self.player.alive {
-            let old_k = self.player.kind_index();
+            let old_k = self.player_kind_id();
             let sp = self.lineage_species(old_k);
+            let old_kind = self.kind_at(old_k).clone();
             let id = self.next_id;
             self.next_id += 1;
             let age_years = (self.player.age_days() / 365.0).max(0.05);
-            let mut old_r = Rival::new_as(form_of(SPECIES[old_k].habit), id, sp, self.player.origin.x, self.player.origin.z, self.player.dna.clone(), age_years);
+            let mut old_r = Rival::new_as(form_of(old_kind.habit), id, sp, self.player.origin.x, self.player.origin.z, self.player.dna.clone(), age_years);
             old_r.height = self.player.height().max(0.05);
             old_r.leaf_area = self.player.leaf_area().max(0.004);
             old_r.root_c = self.player.root_mass.max(0.1);
@@ -540,7 +608,8 @@ impl World {
                 mother: 0,
                 born: self.climate.day.saturating_sub(self.player.age_days() as u32),
                 runner: false,
-                species: old_k as u16,
+                species: Self::legacy_row(&old_kind),
+                kind: Some(old_k),
             });
             self.rivals.push(old_r);
         }
@@ -549,6 +618,18 @@ impl World {
         let origin = Vec3::new(target.x, self.soil.ground_height(target.x, target.z), target.z);
         let mut next = super::plant::Plant::new(target.dna.clone(), origin);
         next.species = Some(lin.species);
+        // It is a plant of its own species (any catalog or Plant Studio species), not a starter's.
+        let lin_kind = match lin.kind {
+            Some(k) => self.kind_at(k).clone(),
+            None => starter_profiles()[(lin.species as usize).min(SPECIES.len() - 1)].clone(),
+        };
+        let carried = (self.player.custom_id.clone(), self.player.custom_morphology.clone(), self.player.custom_surface.clone());
+        if lin_kind.binomial == self.player.kind().binomial {
+            // The same species as the plant you played: it keeps that plant's look too.
+            (next.custom_id, next.custom_morphology, next.custom_surface) = carried;
+            next.custom_binomial = self.player.custom_binomial.clone();
+        }
+        next.set_profile(lin_kind);
         next.season_rest = self.biome().params().climate.rest;
         if lin.runner {
             next.acclim = self.player.acclim.carried(1.0);
@@ -587,7 +668,8 @@ impl World {
         if sub.nodes < 3 || sub.leaves < 2 || self.climate.rest() != Rest::None || self.climate.temp <= 12.0 || self.alive_rivals() >= MAX_RIVALS {
             return (true, None);
         }
-        let k = self.player.kind_index();
+        let k = self.player_kind_id();
+        let kind = self.kind_at(k).clone();
         let dna = self.player.dna.clone();
         let p = self.player.origin;
         let h = self.half_extent() - 0.25;
@@ -609,9 +691,9 @@ impl World {
             let sp = self.lineage_species(k);
             let id = self.next_id;
             self.next_id += 1;
-            let mut r = Rival::new_as(form_of(SPECIES[k].habit), id, sp, nx, nz, dna, 0.25);
+            let mut r = Rival::new_as(form_of(kind.habit), id, sp, nx, nz, dna, 0.25);
             r.last_update = self.climate.day;
-            r.lineage = Some(Lineage { generation: self.lineage.current_gen, mother: 0, born: self.climate.day, runner: true, species: k as u16 });
+            r.lineage = Some(Lineage { generation: self.lineage.current_gen, mother: 0, born: self.climate.day, runner: true, species: Self::legacy_row(&kind), kind: Some(k) });
             self.rivals.push(r);
             self.lineage.runners += 1;
             self.log(format!("The pruned branch took root as a cutting {d:.1} m away (your plant's own DNA, starting more mature)."));
@@ -635,7 +717,7 @@ mod tests {
     /// A rainforest world whose plant is of species `kind`, with damp, bright, open soil.
     fn world_of(kind: usize) -> World {
         let mut w = World::new_in(5, crate::sim::biome::Biome::Rainforest);
-        w.player.species = Some(kind as u16);
+        w.player.set_profile(SPECIES[kind].profile());
         w.rivals.clear();
         w.soil.rock.iter_mut().for_each(|r| *r = false);
         w.ground_light.iter_mut().for_each(|l| *l = 1.0);
@@ -645,7 +727,7 @@ mod tests {
     #[test]
     fn a_seed_takes_each_value_from_a_parent_then_changes_a_little() {
         let mut rng = ChaCha8Rng::seed_from_u64(2);
-        let kind = &SPECIES[k("Hura crepitans")];
+        let kind = &SPECIES[k("Hura crepitans")].profile();
         let mother = Gene::ALL.iter().fold(Dna::from_str(""), |d, &g| d.with(g, 0.3));
         let father = Gene::ALL.iter().fold(Dna::from_str(""), |d, &g| d.with(g, 0.6));
         let (mut from_m, mut from_f) = (0, 0);
@@ -666,7 +748,7 @@ mod tests {
         // A wild father lies inside the species' range.
         for _ in 0..20 {
             let w = wild_dna(kind, &mut rng);
-            for &(g, _, lo, hi) in kind.values {
+            for &(g, _, lo, hi) in &kind.values {
                 assert!(w.value(g) >= lo - 0.02 && w.value(g) <= hi + 0.02, "{g:?}");
             }
         }
@@ -678,7 +760,8 @@ mod tests {
         // Bursting pods throw the seeds 2 to 11 m all round.
         let mut w = world_of(k("Hura crepitans"));
         let dna = w.player.dna.clone();
-        let s = w.shed_seeds(k("Hura crepitans"), &dna, 0, 0, from, 0.0, 200, false);
+        let kk = w.kind_id(&SPECIES[k("Hura crepitans")].profile());
+        let s = w.shed_seeds(kk, &dna, 0, 0, from, 0.0, 200, false);
         assert_eq!(s.seeds, 200);
         assert!(s.kept > 40 && s.lost > 40, "{s:?}");
         let d: Vec<f32> = w.seed_bank.iter().map(|b| b.x.hypot(b.z)).collect();
@@ -688,13 +771,15 @@ mod tests {
         assert!(w.seed_bank.iter().all(|b| b.generation == 1 && b.mother == 0 && !b.spore));
         // Heavy fruit drops under the crown; a share is carried off and buried.
         let mut w = world_of(k("Bertholletia excelsa"));
-        w.shed_seeds(k("Bertholletia excelsa"), &dna, 0, 0, from, 0.0, 300, false);
+        let kk = w.kind_id(&SPECIES[k("Bertholletia excelsa")].profile());
+        w.shed_seeds(kk, &dna, 0, 0, from, 0.0, 300, false);
         let near = w.seed_bank.iter().filter(|b| b.x.hypot(b.z) <= 1.6).count();
         let buried = w.seed_bank.iter().filter(|b| b.buried).count();
         assert!(near > buried && buried > 0, "{near} under the crown, {buried} buried");
         // Wind carries them downwind.
         let mut w = world_of(k("Cinchona officinalis"));
-        w.shed_seeds(k("Cinchona officinalis"), &dna, 0, 0, from, 0.0, 200, false);
+        let kk = w.kind_id(&SPECIES[k("Cinchona officinalis")].profile());
+        w.shed_seeds(kk, &dna, 0, 0, from, 0.0, 200, false);
         let wind = w.wind_dir();
         let along = w.seed_bank.iter().filter(|b| (b.x * wind.cos() + b.z * wind.sin()) > 0.0).count();
         assert!(along * 10 >= w.seed_bank.len() * 9, "{along} of {} downwind", w.seed_bank.len());
@@ -706,7 +791,8 @@ mod tests {
                 w.soil.water[i][l] = w.soil.capacity[i][l] * share;
             }
         }
-        w.shed_seeds(k("Mauritia flexuosa"), &dna, 0, 0, from, 0.0, 200, false);
+        let kk = w.kind_id(&SPECIES[k("Mauritia flexuosa")].profile());
+        w.shed_seeds(kk, &dna, 0, 0, from, 0.0, 200, false);
         let mean = |cells: &mut dyn Iterator<Item = usize>| {
             let v: Vec<f32> = cells.map(|i| w.soil.moisture(i)).collect();
             v.iter().sum::<f32>() / v.len().max(1) as f32
@@ -721,7 +807,8 @@ mod tests {
     fn seeds_wake_in_a_damp_growing_season_and_sprout_into_your_line() {
         let mut w = world_of(k("Mangifera indica"));
         let dna = w.player.dna.clone();
-        w.shed_seeds(k("Mangifera indica"), &dna, 0, 0, Vec3::new(0.0, 2.0, 0.0), 0.0, 60, false);
+        let kk = w.kind_id(&SPECIES[k("Mangifera indica")].profile());
+        w.shed_seeds(kk, &dna, 0, 0, Vec3::new(0.0, 2.0, 0.0), 0.0, 60, false);
         let n = w.seed_bank.len();
         assert!(n > 10);
         // Resting or cold: nothing wakes.
@@ -747,7 +834,8 @@ mod tests {
         assert!(w.events.iter().any(|e| e.text.contains("the first seedling of your line")));
         // Old seeds rot.
         let mut v = world_of(k("Mangifera indica"));
-        v.shed_seeds(k("Mangifera indica"), &dna, 0, 0, Vec3::ZERO, 0.0, 40, false);
+        let kk = v.kind_id(&SPECIES[k("Mangifera indica")].profile());
+        v.shed_seeds(kk, &dna, 0, 0, Vec3::ZERO, 0.0, 40, false);
         v.climate.day += SEED_LIFE_SMALL + 1;
         v.seed_bank_step(Rest::Dry, 28.0);
         assert!(v.seed_bank.is_empty());
@@ -785,7 +873,8 @@ mod tests {
     fn the_lineage_survives_a_save() {
         let mut w = world_of(k("Hura crepitans"));
         let dna = w.player.dna.clone();
-        w.shed_seeds(k("Hura crepitans"), &dna, 0, 0, Vec3::ZERO, 0.0, 30, false);
+        let kk = w.kind_id(&SPECIES[k("Hura crepitans")].profile());
+        w.shed_seeds(kk, &dna, 0, 0, Vec3::ZERO, 0.0, 30, false);
         let json = serde_json::to_string(&w).unwrap();
         let back: World = serde_json::from_str(&json).unwrap();
         assert_eq!(back.seed_bank, w.seed_bank);
@@ -806,11 +895,12 @@ mod tests {
         let orig_dna = w.player.dna.clone();
         // Sprout a generation-1 seedling of our lineage.
         let child_dna = orig_dna.clone().with(Gene::ShadeStretch, 0.9);
-        let sp = w.lineage_species(k("Hura crepitans"));
+        let hura = w.player_kind_id();
+        let sp = w.lineage_species(hura);
         let cid = w.next_id;
         w.next_id += 1;
         let mut child = Rival::new_as(Form::Tree, cid, sp, 2.0, -1.5, child_dna.clone(), 0.2);
-        child.lineage = Some(Lineage { generation: 1, mother: 0, born: 100, runner: false, species: k("Hura crepitans") as u16 });
+        child.lineage = Some(Lineage { generation: 1, mother: 0, born: 100, runner: false, species: k("Hura crepitans") as u16, kind: Some(hura) });
         w.rivals.push(child);
 
         assert!(w.play_as_offspring(cid));
@@ -833,11 +923,12 @@ mod tests {
         let fern = k("Nephrolepis exaltata");
         let mut w = world_of(fern);
         let dna = w.player.dna.clone();
-        let sp = w.lineage_species(fern);
+        let fern_id = w.player_kind_id();
+        let sp = w.lineage_species(fern_id);
         let rid = w.next_id;
         w.next_id += 1;
         let mut runner = Rival::new_as(Form::Herb, rid, sp, w.player.origin.x + 1.0, w.player.origin.z, dna, 0.5);
-        runner.lineage = Some(Lineage { generation: 0, mother: 0, born: 10, runner: true, species: fern as u16 });
+        runner.lineage = Some(Lineage { generation: 0, mother: 0, born: 10, runner: true, species: fern as u16, kind: Some(fern_id) });
         runner.reserve = 10.0;
         runner.water_status = 0.9;
         w.rivals.push(runner);
@@ -870,5 +961,80 @@ mod tests {
         assert!(rooted.is_some(), "leafy branch rooted as a cutting");
         assert!(w.rivals.iter().any(|r| r.alive && r.lineage.as_ref().is_some_and(|l| l.runner && r.dna == w.player.dna)));
         assert!(w.events.iter().any(|e| e.text.contains("took root as a cutting")));
+    }
+
+    /// A plant of a catalog species that is no starter (a herb with rhizomes, seeds carried by ants).
+    fn alocasia() -> Profile {
+        crate::sim::species::profile_by_binomial("Alocasia baginda").expect("in the catalog").clone()
+    }
+
+    #[test]
+    fn any_catalog_species_lives_and_reproduces_as_itself() {
+        let mut w = World::new_in(5, crate::sim::biome::Biome::Rainforest);
+        w.rivals.clear();
+        w.soil.rock.iter_mut().for_each(|r| *r = false);
+        w.ground_light.iter_mut().for_each(|l| *l = 1.0);
+        let cp = crate::sim::custom::CustomPlant::from_catalog(crate::sim::species::catalog().iter().find(|c| c.binomial == "Alocasia baginda").unwrap());
+        w.player.apply_custom(&cp);
+        let k = w.player.kind();
+        assert_eq!(k.binomial, "Alocasia baginda");
+        assert_eq!(k.habit, Habit::Herb);
+        assert_eq!(k.travel, crate::sim::species::SeedTravel::Ants);
+        assert_eq!(k.runners, crate::sim::species::Runners::Rhizomes);
+        // Its seeds carry its species and sprout as herbs of it.
+        let id = w.player_kind_id();
+        let dna = w.player.dna.clone();
+        w.shed_seeds(id, &dna, 0, 0, Vec3::new(0.0, 0.5, 0.0), 0.0, 80, false);
+        assert!(w.seed_bank.iter().all(|s| s.kind == Some(id)));
+        for i in 0..w.soil.water.len() {
+            w.soil.water[i] = w.soil.capacity[i];
+        }
+        for _ in 0..400 {
+            w.seed_bank_step(Rest::None, 26.0);
+        }
+        let line: Vec<&Rival> = w.rivals.iter().filter(|r| r.lineage.is_some()).collect();
+        assert!(!line.is_empty());
+        assert!(line.iter().all(|r| r.form == Form::Herb), "an Alocasia's seedlings are herbs");
+        assert!(line.iter().all(|r| w.kind_at(r.lineage.as_ref().unwrap().kind.unwrap()).binomial == "Alocasia baginda"));
+        assert_eq!(w.species[line[0].species as usize].name, "Alocasia baginda");
+        // And it puts out rhizome shoots of its own DNA.
+        w.player.phytomers[0].age = 400.0;
+        w.player.root_sugar = 100.0;
+        let before = w.lineage.runners;
+        for _ in 0..300 {
+            w.climate.day += 1;
+            w.runner_step(Rest::None);
+        }
+        assert!(w.lineage.runners > before, "rhizomes");
+        // Playing on as one of them keeps the species.
+        let child = w.rivals.iter().find(|r| r.alive && r.lineage.as_ref().is_some_and(|l| !l.runner)).map(|r| r.id).unwrap();
+        assert!(w.play_as_offspring(child));
+        assert_eq!(w.player.kind().binomial, "Alocasia baginda");
+        assert_eq!(w.player.kind().habit, Habit::Herb);
+    }
+
+    #[test]
+    fn older_saves_keep_their_line_and_get_species_ids() {
+        let mut w = world_of(k("Nephrolepis exaltata"));
+        let dna = w.player.dna.clone();
+        let id = w.player_kind_id();
+        w.shed_seeds(id, &dna, 0, 0, Vec3::ZERO, 0.0, 20, false);
+        // As a save from 0.0.55: no kinds, no kind ids.
+        let mut v = serde_json::to_value(&w).unwrap();
+        v["lineage"].as_object_mut().unwrap().remove("kinds");
+        v["lineage"].as_object_mut().unwrap().remove("drawn_kinds");
+        for s in v["seed_bank"].as_array_mut().unwrap() {
+            s.as_object_mut().unwrap().remove("kind");
+        }
+        v["player"].as_object_mut().unwrap().remove("profile");
+        let mut old: World = serde_json::from_value(v).unwrap();
+        assert!(old.seed_bank.iter().all(|s| s.kind.is_none()));
+        assert_eq!(old.player.kind().binomial, "Nephrolepis exaltata", "the starter row still names it");
+        old.migrate_lineage_kinds();
+        assert!(old.seed_bank.iter().all(|s| s.kind.is_some_and(|k| old.kind_at(k).binomial == "Nephrolepis exaltata")));
+        // A 0.0.54/0.0.55 save of a catalog species names it by its binomial.
+        let mut p = crate::sim::plant::Plant::new(alocasia().typical(), Vec3::ZERO);
+        p.custom_binomial = Some("Alocasia baginda".into());
+        assert_eq!(p.kind().habit, Habit::Herb);
     }
 }

@@ -55,8 +55,9 @@ pub enum RunMode {
     /// Open directly into Phloem Plant & Environment Studio.
     Studio,
     /// `biome`: the smoke test picks this biome on the seed screen before planting.
-    Smoke { shots: Option<String>, saves: Option<String>, biome: Biome },
-    Headless { days: u32, autopilot: bool, biome: Biome },
+    Smoke { shots: Option<String>, saves: Option<String>, biome: Biome, species: Option<String> },
+    /// `species`: play as this catalog species (by binomial) instead of a random seed.
+    Headless { days: u32, autopilot: bool, biome: Biome, species: Option<String> },
 }
 
 /// Choosing a seed first, designing in Plant Studio, or playing.
@@ -158,10 +159,10 @@ fn file_log_layer(_app: &mut App) -> Option<bevy::log::BoxedLayer> {
 }
 
 pub fn run(mode: RunMode, seed: u64) -> i32 {
-    if let RunMode::Headless { days, autopilot, biome } = mode {
-        return headless(days, seed, autopilot, biome);
+    if let RunMode::Headless { days, autopilot, biome, species } = &mode {
+        return headless(*days, seed, *autopilot, *biome, species.as_deref());
     }
-    let (shots, smoke_saves, smoke_biome) = if let RunMode::Smoke { shots, saves, biome } = &mode { (shots.clone(), saves.clone(), *biome) } else { (None, None, Biome::Woodland) };
+    let (shots, smoke_saves, smoke_biome, smoke_species) = if let RunMode::Smoke { shots, saves, biome, species } = &mode { (shots.clone(), saves.clone(), *biome, species.clone()) } else { (None, None, Biome::Woodland, None) };
     let smoke = matches!(mode, RunMode::Smoke { .. });
     let start_studio = matches!(mode, RunMode::Studio);
     let mut window = Window {
@@ -227,7 +228,7 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, sound::SoundPlugin, neighbours::NeighboursPlugin, studio::StudioPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
     if smoke {
-        app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).add_plugins(smoke::SmokePlugin);
+        app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).insert_resource(smoke::SmokeSpecies(smoke_species)).add_plugins(smoke::SmokePlugin);
     }
     let code = match app.run() {
         AppExit::Success => 0,
@@ -498,11 +499,23 @@ fn keyboard_controls(
 }
 
 /// Simulation only, no window: for quick balance checks and tests.
-fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
+fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome, species: Option<&str>) -> i32 {
     let mut w = World::new_in(seed, biome);
     w.autopilot = autopilot;
+    if let Some(name) = species {
+        let Some(profile) = crate::sim::species::profile_by_binomial(name) else {
+            eprintln!("Unknown species: {name} (give a binomial from the catalog, e.g. \"Alocasia baginda\")");
+            return 2;
+        };
+        use rand::SeedableRng;
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed ^ 0x5EED);
+        let dna = profile.random_dna(&mut rng);
+        w.plant_player(dna, "");
+        w.player.set_profile(profile.clone());
+    }
     let start = std::time::Instant::now();
-    println!("seed {seed}, biome {}, player dna {} ({}), autopilot {}", biome.name(), w.player.dna.code, w.player.kind().binomial, if autopilot { "on" } else { "off" });
+    let k = w.player.kind();
+    println!("seed {seed}, biome {}, player dna {} ({}, a {} of {:.1} m at most), autopilot {}", biome.name(), w.player.dna.code, k.binomial, k.habit.row().name, k.max_height(), if autopilot { "on" } else { "off" });
     let mut died_on = None;
     for d in 1..=days {
         w.step_day();
@@ -543,6 +556,37 @@ fn headless(days: u32, seed: u64, autopilot: bool, biome: Biome) -> i32 {
     println!("average {:.2} ms per simulated day", ms);
     let warnings = w.events.iter().filter(|e| e.text.contains("look thin")).count();
     println!("plant {} after {} days{}; store warnings in the last log lines: {warnings}", if w.player.alive { "alive" } else { "dead" }, days, died_on.map(|d| format!(" (died on day {d})")).unwrap_or_default());
+    // Its life as its own species: did it come of age, reproduce, and does its line grow in its form?
+    let p = &w.player;
+    let b = &p.bloom;
+    let day = |d: Option<u32>| d.map(|d| format!("day {d}")).unwrap_or_else(|| "never".into());
+    println!(
+        "life ({}): height {:.2} of {:.1} m, nodes {}, leaf area {:.2} m2, flowering age {:.0} d, big enough {}; first bud {}, first fruit {}, first seed {}, seeds {}; spores/seeds shed {}, runners {}",
+        p.kind().binomial,
+        p.height(),
+        p.max_height(),
+        p.living().count(),
+        p.leaf_area(),
+        p.flowering_age(),
+        p.big_enough_to_flower(),
+        day(b.first_bud),
+        day(b.first_fruit),
+        day(b.first_seed),
+        b.seeds,
+        w.lineage.shed,
+        w.lineage.runners
+    );
+    let mut forms: Vec<String> = Vec::new();
+    for r in w.rivals.iter().filter(|r| r.alive) {
+        let Some(l) = &r.lineage else { continue };
+        let s = format!("{} as {:?}", w.kind_at(l.kind.unwrap_or(0)).binomial, r.form);
+        if !forms.contains(&s) {
+            forms.push(s);
+        }
+    }
+    if !forms.is_empty() {
+        println!("line: {}", forms.join("; "));
+    }
     let bad = w.rivals.iter().any(|r| !r.height.is_finite() || !r.reserve.is_finite()) || !w.player.height().is_finite();
     if bad {
         eprintln!("NaN detected in the simulation");

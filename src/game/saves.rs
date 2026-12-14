@@ -152,12 +152,14 @@ pub fn ago(then: u64) -> String {
 
 /// Write a game to `path` safely: a temporary file first, then it replaces the old one.
 pub fn write_save(path: &Path, world: &World, day_frac: f32, created: u64) -> Result<(), String> {
+    // "Alocasia baginda, dragon scale": the species the plant really is, any of the catalog or a Plant Studio design.
+    let species = world.player.kind().title();
     let out = SaveOut {
         format: FORMAT,
         game_version: env!("CARGO_PKG_VERSION"),
         name: &world.player_name,
         biome: world.biome().name(),
-        species: world.player.kind().common,
+        species: &species,
         year: world.climate.year(),
         season: world.climate.season().name(),
         created,

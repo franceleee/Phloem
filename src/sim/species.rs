@@ -157,6 +157,58 @@ pub enum Habit {
     Fern,
 }
 
+/// How a growth form lives: the numbers that make a herb play like a herb and a palm like a
+/// palm. Every species takes its form's row, so a species added later (to the catalog or in
+/// Plant Studio) is balanced by its form with nothing else to tune.
+pub struct HabitRow {
+    /// Plain name ("herb").
+    pub name: &'static str,
+    /// Natural height, m, when the species gives none: near it, the plant stops climbing and
+    /// puts its sugar into foliage, its underground store, flowers and runners instead.
+    pub height: f32,
+    /// Mature enough to reproduce: this many living nodes, or this much leaf area (m2).
+    pub mature_nodes: usize,
+    pub mature_leaf_area: f32,
+    /// The youngest it reproduces, as a share of a tree's age.
+    pub age_scale: f32,
+    /// Light at which a leaf earns half its best, mol/m2/day (lower: at home in shade).
+    pub light_half: f32,
+    /// Upkeep of a leaf, as a share of a tree leaf's.
+    pub leaf_upkeep: f32,
+    /// How fast a leaf that loses sugar fails, as a share of a tree leaf's (lower: holds shaded leaves).
+    pub shade_hold: f32,
+    /// Storm and weight strain on its stems, as a share of a woody tree's (lower: bends, not snaps).
+    pub stem_flex: f32,
+    /// How hard snails and slugs hit it, as a share of a tree's (low plants regrow from the base).
+    pub graze: f32,
+    /// How readily side buds wake, as a share of a tree's: 0 for a plant that grows from one bud
+    /// (a palm, a herb, a fern), which makes no side shoots.
+    pub side_shoots: f32,
+    /// Most green leaves it carries at once (a crown or a clump): past it, the oldest yellows and
+    /// falls as a new one unfolds. usize::MAX: no limit (a branching tree or shrub).
+    pub crown: usize,
+    /// Stem length per node, as a share of a tree's (a herb or fern stays a low clump).
+    pub internode: f32,
+    /// Size of each leaf, as a share of the DNA's (few big leaves instead of many small ones).
+    pub leaf_scale: f32,
+}
+
+impl Habit {
+    pub const ALL: [Habit; 7] = [Habit::Tree, Habit::Shrub, Habit::Herb, Habit::Palm, Habit::Climber, Habit::Epiphyte, Habit::Fern];
+
+    pub fn row(self) -> &'static HabitRow {
+        match self {
+            Habit::Tree => &HabitRow { name: "tree", height: 26.0, mature_nodes: 300, mature_leaf_area: f32::INFINITY, age_scale: 1.0, light_half: 14.0, leaf_upkeep: 1.0, shade_hold: 1.0, stem_flex: 1.0, graze: 1.0, side_shoots: 1.0, crown: usize::MAX, internode: 1.0, leaf_scale: 1.0 },
+            Habit::Palm => &HabitRow { name: "palm", height: 20.0, mature_nodes: 60, mature_leaf_area: 2.5, age_scale: 0.9, light_half: 12.0, leaf_upkeep: 0.95, shade_hold: 0.85, stem_flex: 0.45, graze: 0.8, side_shoots: 0.0, crown: 14, internode: 0.45, leaf_scale: 4.0 },
+            Habit::Shrub => &HabitRow { name: "shrub", height: 6.0, mature_nodes: 120, mature_leaf_area: 1.2, age_scale: 0.75, light_half: 11.0, leaf_upkeep: 0.9, shade_hold: 0.8, stem_flex: 0.85, graze: 0.9, side_shoots: 1.0, crown: usize::MAX, internode: 0.85, leaf_scale: 1.0 },
+            Habit::Herb => &HabitRow { name: "herb", height: 2.0, mature_nodes: 30, mature_leaf_area: 0.3, age_scale: 0.5, light_half: 7.0, leaf_upkeep: 0.75, shade_hold: 0.5, stem_flex: 0.35, graze: 0.6, side_shoots: 0.0, crown: 9, internode: 0.3, leaf_scale: 3.0 },
+            Habit::Fern => &HabitRow { name: "fern", height: 1.5, mature_nodes: 30, mature_leaf_area: 0.25, age_scale: 0.55, light_half: 6.0, leaf_upkeep: 0.7, shade_hold: 0.45, stem_flex: 0.3, graze: 0.55, side_shoots: 0.0, crown: 16, internode: 0.12, leaf_scale: 1.8 },
+            Habit::Climber => &HabitRow { name: "climber", height: 18.0, mature_nodes: 150, mature_leaf_area: 1.0, age_scale: 0.8, light_half: 11.0, leaf_upkeep: 0.9, shade_hold: 0.8, stem_flex: 0.6, graze: 0.9, side_shoots: 0.7, crown: usize::MAX, internode: 1.3, leaf_scale: 1.0 },
+            Habit::Epiphyte => &HabitRow { name: "epiphyte", height: 1.5, mature_nodes: 20, mature_leaf_area: 0.15, age_scale: 0.6, light_half: 7.0, leaf_upkeep: 0.75, shade_hold: 0.55, stem_flex: 0.4, graze: 0.6, side_shoots: 0.0, crown: 12, internode: 0.15, leaf_scale: 1.5 },
+        }
+    }
+}
+
 /// When in the year it flowers.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Season {
@@ -196,6 +248,11 @@ pub struct SpeciesRow {
 }
 
 impl SpeciesRow {
+    /// This row as a full species profile.
+    pub fn profile(&self) -> Profile {
+        Profile { binomial: self.binomial.to_string(), common: self.common.to_string(), habit: self.habit, pollination: self.pollination, travel: self.travel, runners: self.runners, season: self.season, values: self.values.to_vec(), max_height: natural_height(self.binomial) }
+    }
+
     /// A value's typical setting and range in this species.
     pub fn value(&self, g: Gene) -> (f32, f32, f32) {
         self.values.iter().find(|v| v.0 == g).map(|v| (v.1, v.2, v.3)).unwrap_or((0.5, 0.0, 1.0))
@@ -220,15 +277,110 @@ impl SpeciesRow {
 
     /// The plant words for its ways, for the Guide and the log ("exploding pods, insects").
     pub fn ways(&self) -> String {
-        let pol = match self.pollination {
-            Pollination::Insects => "pollinated by insects",
-            Pollination::Wind => "pollinated by the wind",
-            Pollination::Selfing => "its own pollen",
-            Pollination::Spores => "spores, no flowers",
-        };
-        let run = self.runners.row().map(|r| format!(", spreads by {}s", r.words.trim_start_matches("a ").trim_start_matches("an "))).unwrap_or_default();
-        format!("{pol}; seeds {}{run}", self.travel.row().words)
+        ways_words(self.pollination, self.travel, self.runners)
     }
+}
+
+/// The plant words for a set of ways of living.
+pub fn ways_words(pollination: Pollination, travel: SeedTravel, runners: Runners) -> String {
+    let pol = match pollination {
+        Pollination::Insects => "pollinated by insects",
+        Pollination::Wind => "pollinated by the wind",
+        Pollination::Selfing => "its own pollen",
+        Pollination::Spores => "spores, no flowers",
+    };
+    let run = runners.row().map(|r| format!(", spreads by {}s", r.words.trim_start_matches("a ").trim_start_matches("an "))).unwrap_or_default();
+    format!("{pol}; seeds {}{run}", travel.row().words)
+}
+
+/// One species, whichever list it comes from (a starter, the full catalog, or a Plant Studio
+/// design): who it is, its fixed ways of living, its growth form, its natural height and its
+/// value ranges. A plant carries its own profile (saved with it), and so does every seed and
+/// offspring of your line, so any species plays as itself.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Profile {
+    pub binomial: String,
+    pub common: String,
+    pub habit: Habit,
+    pub pollination: Pollination,
+    pub travel: SeedTravel,
+    pub runners: Runners,
+    pub season: Season,
+    /// (value, typical setting, low, high). Values not listed take the full range around 0.5.
+    pub values: Vec<(Gene, f32, f32, f32)>,
+    /// Natural height, m (0: its growth form's).
+    pub max_height: f32,
+}
+
+impl Profile {
+    /// A value's typical setting and range in this species.
+    pub fn value(&self, g: Gene) -> (f32, f32, f32) {
+        self.values.iter().find(|v| v.0 == g).map(|v| (v.1, v.2, v.3)).unwrap_or((0.5, 0.0, 1.0))
+    }
+
+    /// The species' typical DNA.
+    pub fn typical(&self) -> Dna {
+        self.values.iter().fold(Dna::from_str(""), |d, v| d.with(v.0, v.1))
+    }
+
+    /// A random individual of this species inside its ranges.
+    pub fn random_dna(&self, rng: &mut impl rand::Rng) -> Dna {
+        let mut d = Dna::random(rng);
+        for &(g, t, lo, hi) in &self.values {
+            let spread = (hi - lo) * 0.38;
+            let v = (t + rng.random_range(-spread..=spread)).clamp(lo, hi);
+            d = d.with(g, v);
+        }
+        d
+    }
+
+    pub fn ways(&self) -> String {
+        ways_words(self.pollination, self.travel, self.runners)
+    }
+
+    /// Its growth form's numbers.
+    pub fn habit_row(&self) -> &'static HabitRow {
+        self.habit.row()
+    }
+
+    /// Natural height, m: its own, else its growth form's.
+    pub fn max_height(&self) -> f32 {
+        if self.max_height > 0.05 { self.max_height } else { self.habit.row().height }
+    }
+
+    /// "Alocasia baginda, dragon scale".
+    pub fn title(&self) -> String {
+        if self.common.is_empty() { self.binomial.clone() } else { format!("{}, {}", self.binomial, self.common) }
+    }
+
+    /// Two lines for a tooltip: the name, then its form and ways of living.
+    pub fn tip(&self) -> String {
+        format!("{}\nA {} ({} m at most); {}.", self.title(), self.habit.row().name, metres(self.max_height()), self.ways())
+    }
+}
+
+/// The 6 starters as profiles (index = `SPECIES` index), made once.
+pub fn starter_profiles() -> &'static [Profile] {
+    static P: std::sync::OnceLock<Vec<Profile>> = std::sync::OnceLock::new();
+    P.get_or_init(|| SPECIES.iter().map(|s| s.profile()).collect())
+}
+
+/// The full standard catalog, made once.
+pub fn catalog() -> &'static [CatalogSpecies] {
+    static C: std::sync::OnceLock<Vec<CatalogSpecies>> = std::sync::OnceLock::new();
+    C.get_or_init(standard_catalog)
+}
+
+/// Every catalog species as a profile (same order as `catalog()`), made once.
+pub fn catalog_profiles() -> &'static [Profile] {
+    static P: std::sync::OnceLock<Vec<Profile>> = std::sync::OnceLock::new();
+    P.get_or_init(|| catalog().iter().map(|c| c.profile()).collect())
+}
+
+/// A catalog species' profile by its binomial.
+pub fn profile_by_binomial(binomial: &str) -> Option<&'static Profile> {
+    catalog_profiles().iter().find(|p| p.binomial == binomial)
 }
 
 use Gene::*;
@@ -357,9 +509,15 @@ pub struct CatalogSpecies {
     pub starter: Option<usize>,
     /// Typical gene settings + ranges.
     pub values: Vec<(Gene, f32, f32, f32)>,
+    /// Natural height, m (0: its growth form's).
+    pub max_height: f32,
 }
 
 impl CatalogSpecies {
+    pub fn profile(&self) -> Profile {
+        Profile { binomial: self.binomial.to_string(), common: self.common.to_string(), habit: self.habit, pollination: self.pollination, travel: self.travel, runners: self.runners, season: self.season, values: self.values.clone(), max_height: self.max_height }
+    }
+
     pub fn typical(&self) -> Dna {
         self.values.iter().fold(Dna::from_str(""), |d, &(g, t, _, _)| d.with(g, t))
     }
@@ -375,15 +533,31 @@ impl CatalogSpecies {
     }
 
     pub fn ways(&self) -> String {
-        let pol = match self.pollination {
-            Pollination::Insects => "pollinated by insects",
-            Pollination::Wind => "pollinated by the wind",
-            Pollination::Selfing => "its own pollen",
-            Pollination::Spores => "spores, no flowers",
-        };
-        let run = self.runners.row().map(|r| format!(", spreads by {}s", r.words.trim_start_matches("a ").trim_start_matches("an "))).unwrap_or_default();
-        format!("{pol}; seeds {}{run}", self.travel.row().words)
+        ways_words(self.pollination, self.travel, self.runners)
     }
+}
+
+/// Natural heights where a species stands well off its growth form's (m); the rest take the form's.
+fn natural_height(binomial: &str) -> f32 {
+    match binomial {
+        "Bertholletia excelsa" | "Cariniana legalis" => 45.0,
+        "Hura crepitans" | "Hevea brasiliensis" => 35.0,
+        "Mauritia flexuosa" | "Roystonea regia" => 28.0,
+        "Socratea exorrhiza" | "Euterpe oleracea" => 22.0,
+        "Licuala grandis" => 5.0,
+        "Annona squamosa" | "Annona reticulata" => 8.0,
+        "Cinchona officinalis" => 10.0,
+        "Alocasia macrorrhizos" | "Amorphophallus titanum" | "Amorphophallus gigas" => 4.0,
+        "Monstera deliciosa" => 3.0,
+        "Alocasia reginula" | "Alocasia cuprea" | "Calathea makoyana" | "Calathea zebrina" | "Goeppertia insignis" | "Caladium bicolor" | "Adiantum tenerum" | "Pteris ensiformis" => 0.8,
+        "Nephrolepis exaltata" | "Asplenium nidus" => 1.2,
+        _ => 0.0,
+    }
+}
+
+/// A height in metres for the screen: one decimal under 10 m (0.8), none above (26).
+pub fn metres(m: f32) -> String {
+    if m < 10.0 { format!("{m:.1}") } else { format!("{m:.0}") }
 }
 
 /// Build the full list of all 43 standard-lifestyle `FLORA` species (trees, palms, shrubs, herbs,
@@ -407,6 +581,7 @@ pub fn standard_catalog() -> Vec<CatalogSpecies> {
                 season: s.season,
                 starter: Some(si),
                 values: s.values.to_vec(),
+                max_height: natural_height(s.binomial),
             });
             continue;
         }
@@ -507,6 +682,7 @@ pub fn standard_catalog() -> Vec<CatalogSpecies> {
             season,
             starter: None,
             values,
+            max_height: natural_height(f.binomial),
         });
     }
     out
