@@ -37,6 +37,7 @@ fn main() {
     let mut autopilot = false;
     let mut smoke_saves: Option<String> = None;
     let mut biome = Biome::Woodland;
+    let mut studio = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -82,7 +83,12 @@ fn main() {
             }
             "--autopilot" => autopilot = true,
             "--classic" => phloem::game::paper::start_classic(),
-            "--studio" => mode = RunMode::Studio,
+            "--studio" => {
+                studio = true;
+                if !matches!(mode, RunMode::Smoke { .. }) {
+                    mode = RunMode::Studio;
+                }
+            }
             "--split-cards" => {
                 // Write every paper card's plain and blooms-only strips, then stop.
                 let Some(dir) = args.get(i + 1) else {
@@ -115,6 +121,7 @@ fn main() {
                 println!("  --autopilot    with --sim-days: the autopilot makes the player's choices");
                 println!("  --classic      draw the rainforest neighbours in 3D instead of the paper look");
                 println!("  --studio       open directly into Phloem Plant & Environment Studio");
+                println!("  --smoke-test --studio [--shots DIR]  test Plant Studio off-screen: every page, a picture of each");
                 return;
             }
             other => {
@@ -123,6 +130,11 @@ fn main() {
             }
         }
         i += 1;
+    }
+    if studio {
+        if let RunMode::Smoke { shots, .. } = &mode {
+            mode = RunMode::StudioSmoke { shots: shots.clone() };
+        }
     }
     if let RunMode::Headless { autopilot: a, biome: b, .. } = &mut mode {
         *a = autopilot;

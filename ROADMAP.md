@@ -114,6 +114,22 @@ Agreed 2026-12-10 (Franz, with Gemini's review): go all-in on the botanical pape
 - [x] Informed pruning and HUD clarity: Net today, Stored vs. rest need, meter stress ticks, lasting weather/forecast chip, branch balance & storm-joint safety on hover, Ctrl+hover 3D prune preview, stem strain cue, Below soil/root hover, and season summaries
 - [x] Biome-aware rival seeding window (rainforest seeds in the wet season)
 
+## Plant Studio: planned settings (shown as "planned" rows in the Studio, 0.0.61)
+The Studio has one page per stage: 1 Structure (PlantBody), 2 Life (PlantWays and DNA), 3 Look (visual skin). These settings have a place on those pages but are not built in the game yet. When built, each species' defaults come from the published literature for that species, or from its genus (or family) where the species is not described.
+- [ ] Plant group: flowering (angiosperm) or cone-bearing (gymnosperm): cones instead of flowers and fruit (Life)
+- [ ] Flower type: tepals (sepals as petals: lilies, magnolias, Annona) (Life)
+- [ ] Flower type: florets in a head (Asteraceae: sunflowers, daisies) (Life)
+- [ ] Flower type: spathe and spadix (aroids: Alocasia, Anthurium, Monstera, Amorphophallus) (Life)
+- [ ] Flower type: catkins (small plain wind flowers) (Life)
+- [ ] Flower stalk length: sessile to long pedicel (Life)
+- [ ] Flowers per head: single, cluster, spike, panicle (Life)
+- [ ] Pollinator lure: colour, scent, nectar (sugar cost, more visits), deceit (no reward, fewer visits) (Life)
+- [ ] Fruit type: berry, drupe, capsule, pod, nut, samara; today the fruit shape follows Seed travel (Life)
+- [ ] Runner style: clumping (phalanx) or spreading (guerrilla), with reach and frequency per species (Life)
+- [ ] Leaf outline designer: oval, lance, heart, lobed, needle, or drawn; today it comes from the Hue gene or the leaf picture (Look)
+- [ ] Spines and needles: cactus areoles, leaves become spines, stem prickles, with length (Look)
+- [ ] Stem thickness in the simulation; today it changes only the drawing (Structure)
+
 ## Later: Rainforest growth forms
 - Lianas, creeping figs, epiphytes, carnivorous plants as new growth forms (rivals first, then perhaps as the player's plant)
 - Choosing the player's plant or character (fixed species, mixed sources)

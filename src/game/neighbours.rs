@@ -302,7 +302,7 @@ fn species_card_panel(
         Some(d) => format!("Height: {:.2} m now (ceiling {:.1} m; wild {:.1}-{:.1} m)", r.height, r.body.max_height_m, d.min_height_m, d.max_height_m),
         None => format!("Height: {:.2} m now (ceiling {:.1} m)", r.height, r.body.max_height_m),
     };
-    let moniker_line = format!("Character: {} — {}", m.name, m.about);
+    let moniker_line = format!("Character: {}: {}", m.name, m.about);
     let note = db.map(|d| d.note).unwrap_or("Local species.");
 
     commands

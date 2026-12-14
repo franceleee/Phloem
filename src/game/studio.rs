@@ -1,15 +1,17 @@
-//! Phloem Plant & Environment Studio: a live 3D character & level creator built directly on
-//! Phloem's Bevy renderer and physiology simulation.
+//! Phloem Plant & Environment Studio: a live 3D plant and level creator built on Phloem's
+//! renderer and physiology simulation.
 //!
-//! - Layer 1 (Vectors & Form): sculpt stems, root flare, leaf width/arch/cupping/droop, petioles,
-//!   flowers/fruit, rival silhouette, and typed tissue (`VectorKind`), with one-click
-//!   form-equals-function DNA sync.
-//! - Layer 2 (Surface & Art): tune leaf/bark/petal/stamen/fruit/autumn colours, import & auto-cutout
-//!   external PNG/JPG art, generate procedural starter textures, and hot-reload live from disk.
-//! - Layer 3 (DNA & Ecology): tune all 21 genes, ways of living, biomes, and run a 5-biome natural
-//!   selection survival test.
-//! - Layer 4 (Environment / Level Designer): author custom biome climates, soils, and floor palettes
-//!   saved to `plants/environments/`.
+//! The Studio follows the Meristem-First model (AGENTS.md), one page per stage of building a
+//! plant, chosen from a page bar along the bottom:
+//! - Library: saved plants, the stock species, and the Add or Replace pack mode.
+//! - 1 Structure (`PlantBody`): meristem type (`GrowthForm`), stem tissue (`VectorKind`), height
+//!   ceiling, stem shape, feeding (`NutrientFlags`), and the shape genes.
+//! - 2 Life (`PlantWays` and DNA): flowers and seeds, spread (seed travel, runners), habitat,
+//!   and the physiology genes.
+//! - 3 Look (visual skin): leaf and bark pictures, leaf size and bend, colours, neighbour drawing.
+//! - Level: custom environments saved to `plants/environments/`.
+//!
+//! Settings that are not built in the game yet show as "planned" rows (`PLANNED`).
 
 use super::custom_tex::{
     clipboard_get, clipboard_set, ensure_plant_folder, generate_bark_png, generate_leaf_png,
@@ -57,8 +59,12 @@ struct StudioRoot;
 pub struct StudioState {
     pub plant: CustomPlant,
     pub env: CustomEnvironment,
-    /// 0 = Stock (43), 1 = Identity, 2 = Vectors & Form, 3 = Surface & Art, 4 = DNA (21), 5 = Level.
+    /// Page: 0 = Library, 1 = Structure, 2 = Life, 3 = Look, 4 = Level.
     pub tab: usize,
+    /// Sub-panel of Life: 0 = Flowers & seeds, 1 = Spread, 2 = Habitat, 3 = DNA.
+    pub life_sub: usize,
+    /// Sub-panel of Look: 0 = Leaves, 1 = Bark, 2 = Colours, 3 = Neighbours.
+    pub look_sub: usize,
     /// Cached list of all standard-lifestyle `FLORA` species (trees, palms, shrubs, herbs, ferns).
     pub catalog: Vec<CatalogSpecies>,
     /// Stock browser filter: 0 All, 1 Needs art, 2 Trees, 3 Palms, 4 Shrubs, 5 Herbs, 6 Ferns.
@@ -89,6 +95,8 @@ impl Default for StudioState {
             plant: CustomPlant::clone_from_builtin(0),
             env: CustomEnvironment::from_biome(Biome::Rainforest),
             tab: 0,
+            life_sub: 0,
+            look_sub: 0,
             catalog: standard_catalog(),
             stock_filter: 0,
             preview_days: 180,
@@ -180,7 +188,7 @@ fn rebuild_ui(
                 Node {
                     width: percent(100),
                     padding: UiRect::axes(px(10), px(6)),
-                    column_gap: px(6),
+                    column_gap: px(4),
                     row_gap: px(4),
                     align_items: AlignItems::Center,
                     flex_wrap: FlexWrap::Wrap,
@@ -194,29 +202,31 @@ fn rebuild_ui(
             ))
             .with_children(|bar| {
                 bar.spawn((Text::new("Plant Studio"), font(TYPE_TITLE), TextColor(TEXT)));
-                bar.spawn(Node { width: px(8), ..default() });
 
                 // Growth timeline presets.
                 for &(days, lbl) in &[(15u32, "15d"), (60, "60d"), (180, "6m"), (365, "1y"), (730, "2y"), (1460, "4y")] {
-                    bar.spawn(button(lbl, Action::StudioPreviewDays(days), format!("Growth preview: {lbl}\nSimulate your plant to day {days} so you can inspect its real 3D form.")));
+                    let text = if st.preview_days == days { format!("[{lbl}]") } else { lbl.to_string() };
+                    bar.spawn(button(text, Action::StudioPreviewDays(days), format!("Growth preview: {lbl}\nSimulate your plant to day {days} so you can inspect its real 3D form.")));
                 }
-                bar.spawn(Node { width: px(6), ..default() });
+                bar.spawn(Node { width: px(2), ..default() });
 
                 // Biome backdrop switcher.
                 for (i, b) in Biome::ALL.iter().enumerate() {
+                    let text = if st.preview_biome == *b { format!("[{}]", b.name()) } else { b.name().to_string() };
                     bar.spawn(button(
-                        b.name(),
+                        text,
                         Action::StudioPreviewBiome(i),
                         format!("Backdrop: {}\nPreview colour harmony and growth against {} ground and sky.", b.name(), b.name()),
                     ));
                 }
-                bar.spawn(Node { width: px(6), ..default() });
+                bar.spawn(Node { width: px(2), ..default() });
 
                 // Time of day lighting.
                 for (i, lbl) in ["Dawn", "Noon", "Dusk"].iter().enumerate() {
-                    bar.spawn(button(*lbl, Action::StudioPreviewTime(i), format!("Lighting: {lbl}\nTest how your plant's colours and contrast read at {lbl}.")));
+                    let text = if st.preview_time == i { format!("[{lbl}]") } else { (*lbl).to_string() };
+                    bar.spawn(button(text, Action::StudioPreviewTime(i), format!("Lighting: {lbl}\nTest how your plant's colours and contrast read at {lbl}.")));
                 }
-                bar.spawn(Node { width: px(6), ..default() });
+                bar.spawn(Node { width: px(2), ..default() });
 
                 // Bloom stage preview.
                 let bloom_lbl = ["Blooms: Off", "Blooms: Buds", "Blooms: Open", "Blooms: Fruit"][st.preview_bloom.min(3)];
@@ -247,7 +257,7 @@ fn rebuild_ui(
                 ));
             });
 
-            // Main body: left scrollable inspector panel, right open 3D viewport.
+            // Main body: left inspector for the current page, right open 3D viewport.
             root.spawn(Node {
                 flex_grow: 1.0,
                 width: percent(100),
@@ -256,14 +266,13 @@ fn rebuild_ui(
                 ..default()
             })
             .with_children(|body| {
-                // Left inspector panel.
                 body.spawn((
                     Node {
-                        width: px(430),
+                        width: px(440),
                         height: percent(100),
                         flex_direction: FlexDirection::Column,
                         padding: UiRect::all(px(10)),
-                        row_gap: px(8),
+                        row_gap: px(7),
                         border: UiRect::right(px(1)),
                         ..default()
                     },
@@ -273,60 +282,41 @@ fn rebuild_ui(
                     RelativeCursorPosition::default(),
                 ))
                 .with_children(|left| {
-                    // Library + Save / New / Clone / Pack mode bar.
-                    left.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, ..default() })
-                        .with_children(|row| {
-                            row.spawn(button("+ New", Action::StudioNewPlant, "New blank plant\nStarts a fresh custom plant from scratch."));
-                            row.spawn(button("Clone stock", Action::StudioCloneBuiltin(st.clone_cursor), "Clone built-in species\nCopies one of Phloem's built-in species as a starting template (cycles through them)."));
-                            row.spawn(button("Save", Action::StudioSavePlant, "Save plant\nWrites plants/<id>/plant.json so Phloem loads it on the seed screen and in worlds."));
-                            let del_lbl = if st.confirm_delete { "Confirm delete" } else { "Delete" };
-                            row.spawn(button(del_lbl, Action::StudioDeletePlant, "Delete plant\nRemoves this custom plant folder from plants/. Asks twice."));
-                            let pack_lbl = if cache.registry.pack.replace_builtin { "Pack: Replace stock" } else { "Pack: Add to stock" };
-                            row.spawn(button(
-                                pack_lbl,
-                                Action::StudioToggleReplace,
-                                "Pack mode (Add vs Replace)\nAdd: custom plants join built-in species. Replace: custom plants completely replace built-in species.",
-                            ));
-                        });
+                    // Page title, then the plant being edited (shown on every page).
+                    let (title, _) = PAGES[st.tab.min(PAGES.len() - 1)];
+                    left.spawn((Text::new(title), font(TYPE_TITLE), TextColor(TEXT)));
+                    if st.tab != PAGE_LEVEL {
+                        build_plant_header(left, &st);
+                    }
 
-                    // Saved custom plants chips.
-                    if !cache.registry.plants.is_empty() {
-                        left.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() })
-                            .with_children(|row| {
-                                for (i, cp) in cache.registry.plants.iter().enumerate() {
-                                    let active = cp.id == st.plant.id;
-                                    let label = if active { format!("* {}", cp.binomial) } else { cp.binomial.clone() };
-                                    row.spawn(button(
-                                        label,
-                                        Action::StudioSelectPlant(i),
-                                        format!("Load {}\nOpens this saved custom plant in the Studio.", cp.binomial),
-                                    ));
+                    // Sub-panels of the current page.
+                    let subs: &[(&str, &str)] = match st.tab {
+                        PAGE_LIFE => &LIFE_SUBS,
+                        PAGE_LOOK => &LOOK_SUBS,
+                        _ => &[],
+                    };
+                    if !subs.is_empty() {
+                        let cur = if st.tab == PAGE_LIFE { st.life_sub } else { st.look_sub };
+                        left.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, border: UiRect::bottom(px(1)), padding: UiRect::bottom(px(6)), ..default() })
+                            .insert(BorderColor::all(PANEL_EDGE))
+                            .with_children(|tabs| {
+                                for (i, (lbl, tip)) in subs.iter().enumerate() {
+                                    let text = if cur == i { format!("[{lbl}]") } else { (*lbl).to_string() };
+                                    tabs.spawn(button(text, Action::StudioSubTab(i), *tip));
                                 }
                             });
                     }
 
-                    // 6 Inspector tabs.
-                    left.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() })
-                        .with_children(|tabs| {
-                            let stock_lbl = format!("Stock ({})", st.catalog.len());
-                            let labels = [stock_lbl.as_str(), "Identity", "Vectors", "Surface", "DNA", "Level"];
-                            for (i, lbl) in labels.iter().enumerate() {
-                                let text = if st.tab == i { format!("[{lbl}]") } else { (*lbl).to_string() };
-                                tabs.spawn(button(text, Action::StudioTab(i), format!("{lbl} tab\nSwitch the Studio inspector to {lbl}.")));
-                            }
-                        });
-
-                    // Scrollable tab content.
+                    // Scrollable page content.
                     left.spawn(Node { flex_grow: 1.0, min_height: px(0), flex_direction: FlexDirection::Row, column_gap: px(4), ..default() })
                         .with_children(|wrap| {
                             let area = wrap
                                 .spawn(scroll_area(Node { flex_grow: 1.0, row_gap: px(7), min_height: px(0), padding: UiRect::right(px(4)), ..default() }, true))
                                 .with_children(|content| match st.tab {
-                                    0 => build_tab_stock(content, &st, &cache),
-                                    1 => build_tab_identity(content, &st),
-                                    2 => build_tab_vectors(content, &st, &sim.0.player),
-                                    3 => build_tab_surface(content, &st, &cache),
-                                    4 => build_tab_dna(content, &st),
+                                    PAGE_LIBRARY => build_page_library(content, &st, &cache),
+                                    PAGE_STRUCTURE => build_page_structure(content, &st, &sim.0.player),
+                                    PAGE_LIFE => build_page_life(content, &st),
+                                    PAGE_LOOK => build_page_look(content, &st, &cache),
                                     _ => build_tab_environment(content, &st, &cache),
                                 })
                                 .id();
@@ -334,7 +324,440 @@ fn rebuild_ui(
                         });
                 });
             });
+
+            // Page bar along the bottom, one page per stage of building the plant (like the page
+            // bar of an editing suite): Library, then the three building panels, then Level.
+            root.spawn((
+                Node {
+                    width: percent(100),
+                    padding: UiRect::axes(px(10), px(6)),
+                    column_gap: px(8),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::top(px(1)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_FILL),
+                BorderColor::all(PANEL_EDGE),
+                Panel,
+                RelativeCursorPosition::default(),
+            ))
+            .with_children(|bar| {
+                for (i, (lbl, tip)) in PAGES.iter().enumerate() {
+                    if i == PAGE_STRUCTURE || i == PAGE_LEVEL {
+                        bar.spawn((Node { width: px(1), height: px(22), margin: UiRect::horizontal(px(6)), ..default() }, BackgroundColor(PANEL_EDGE)));
+                    }
+                    let text = if st.tab == i { format!("[{lbl}]") } else { (*lbl).to_string() };
+                    bar.spawn(button(text, Action::StudioTab(i), *tip));
+                }
+            });
         });
+}
+
+/// Studio pages (the bottom page bar), in order.
+const PAGE_LIBRARY: usize = 0;
+const PAGE_STRUCTURE: usize = 1;
+const PAGE_LIFE: usize = 2;
+const PAGE_LOOK: usize = 3;
+const PAGE_LEVEL: usize = 4;
+const PAGES: [(&str, &str); 5] = [
+    ("Library", "Library\nYour saved plants and every stock species. Pick one to edit, start a new plant, or choose whether your plants join or replace the stock ones."),
+    ("1 Structure", "Panel 1: Structure\nThe plant's body, its wireframe: meristem type, stem tissue, height ceiling, stem shape, how it feeds, and the genes that shape its branching."),
+    ("2 Life", "Panel 2: Life\nWhat the body does: flowers, pollination, seeds, runners, where it lives, and the rest of its DNA."),
+    ("3 Look", "Panel 3: Look\nArt only: leaf and bark pictures, leaf size and bend, colours, and how wild neighbours of this species are drawn."),
+    ("Level", "Level\nDesign custom environments (climate and soil), saved under plants/environments/."),
+];
+const LIFE_SUBS: [(&str, &str); 4] = [
+    ("Flowers & seeds", "Flowers & seeds\nPollination, flowering time, flower shape, fruit, and the seed genes."),
+    ("Spread", "Spread\nHow seeds travel and whether the plant spreads by runners, rhizomes or corms."),
+    ("Habitat", "Habitat\nWhich biomes this species belongs to, and a survival test across all five."),
+    ("DNA", "DNA\nThe physiology genes, plus copy and paste of the whole DNA code. Shape genes are on Structure; Leaf size and Hue on Look; seed genes on Flowers & seeds."),
+];
+const LOOK_SUBS: [(&str, &str); 4] = [
+    ("Leaves", "Leaves\nLeaf picture, leaf size, width and how the blade bends."),
+    ("Bark", "Bark\nBark picture for stems and the root flare."),
+    ("Colours", "Colours\nLeaf, bark, petal, stamen, fruit and autumn colours, and the Hue gene."),
+    ("Neighbours", "Neighbours\nHow wild plants of this species are drawn around you."),
+];
+
+/// Settings that belong in the Studio but are not built in the game yet. Each shows as a greyed
+/// "planned" row in its panel; ROADMAP.md lists them under Plant Studio.
+pub const PLANNED: [(&str, &str); 13] = [
+    ("Plant group: flowering or cone-bearing", "Flowering plants (angiosperms) carry seeds inside a fruit; cone-bearing plants (gymnosperms: conifers, cycads) carry naked seeds on cone scales and have no petals or fruit. Spore plants already exist (Pollination: Spores)."),
+    ("Flower type: tepals (sepals as petals)", "Flowers whose sepals look like petals (tepals), as in lilies, magnolias and Annona. Today every flower has true petals over a green sepal cup."),
+    ("Flower type: florets in a head", "A head of many tiny florets that reads as one flower, as in sunflowers and daisies (Asteraceae)."),
+    ("Flower type: spathe and spadix", "The aroid flower: a hooded leaf (spathe) round a fleshy spike of tiny flowers (spadix), as in Alocasia, Anthurium, Monstera and the titan arum."),
+    ("Flower type: catkins", "Hanging spikes of small plain flowers with no petals, typical of wind-pollinated trees."),
+    ("Flower stalk length", "How far each flower stands from the stem: sessile (sitting right on the stem) to a long stalk (pedicel)."),
+    ("Flowers per head", "One flower per node, or a cluster, spike or panicle of many."),
+    ("Pollinator lure", "How the flowers attract animals: colour, scent, nectar (costs sugar, more visits) or deceit (no reward, fewer visits)."),
+    ("Fruit type", "Berry, drupe, capsule, pod, nut or winged samara. Today the fruit's shape follows Seed travel."),
+    ("Runner style: clumping or spreading", "Clumping (phalanx: short runners, tight clumps) or spreading (guerrilla: long runners, scattered plants), with the reach and how often set per species."),
+    ("Leaf outline designer", "Pick or draw the leaf outline (oval, lance, heart, lobed, needle). Today a plant without a leaf picture gets its outline from the Hue gene, and one with a leaf picture uses the picture's outline."),
+    ("Spines and needles", "Modified leaves: cactus spines in clusters (areoles), leaves that become spines, or prickles along the stem, with their length."),
+    ("Stem thickness in the simulation", "Today Stem thickness changes only the drawing. In the simulation the stem thickens with the leaf area it carries (the pipe model) and with Wood density."),
+];
+const PLANNED_SPINES: usize = 11;
+const PLANNED_GIRTH: usize = 12;
+const PLANNED_GROUP: usize = 0;
+const PLANNED_TEPALS: usize = 1;
+const PLANNED_FLORETS: usize = 2;
+const PLANNED_SPATHE: usize = 3;
+const PLANNED_CATKINS: usize = 4;
+const PLANNED_STALK: usize = 5;
+const PLANNED_PER_HEAD: usize = 6;
+const PLANNED_LURE: usize = 7;
+const PLANNED_FRUIT: usize = 8;
+const PLANNED_RUNNER_STYLE: usize = 9;
+const PLANNED_LEAF_OUTLINE: usize = 10;
+
+/// The plant being edited, on every page but Level: names, Save, Delete, and where it appears.
+fn build_plant_header(parent: &mut ChildSpawnerCommands, st: &StudioState) {
+    let p = &st.plant;
+    for (idx, label, val) in [
+        (0usize, "Binomial", p.binomial.as_str()),
+        (1, "Common", p.common.as_str()),
+        (2, "Author", p.author.as_str()),
+    ] {
+        let active = st.editing_field == Some(idx);
+        let disp = if active { format!("{val}_") } else { val.to_string() };
+        parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+            r.spawn((Text::new(label), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(72), ..default() }));
+            r.spawn(button(
+                disp,
+                Action::StudioEditField(idx),
+                format!("Edit {label}\nClick to type. Press Enter or Esc when done. Ctrl+V pastes from the clipboard."),
+            ));
+        });
+    }
+    parent
+        .spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, border: UiRect::bottom(px(1)), padding: UiRect::bottom(px(6)), ..default() })
+        .insert(BorderColor::all(PANEL_EDGE))
+        .with_children(|row| {
+            row.spawn(button("Save", Action::StudioSavePlant, "Save plant\nWrites plants/<id>/plant.json so Phloem loads it on the seed screen and in worlds."));
+            let del_lbl = if st.confirm_delete { "Confirm delete" } else { "Delete" };
+            row.spawn(button(del_lbl, Action::StudioDeletePlant, "Delete plant\nRemoves this custom plant folder from plants/. Asks twice."));
+            row.spawn(button(
+                if p.playable { "Playable: On" } else { "Playable: Off" },
+                Action::StudioTogglePlayable,
+                "Playable species\nWhen On, this plant can be chosen on the seed screen.",
+            ));
+            row.spawn(button(
+                if p.rival { "Wild: On" } else { "Wild: Off" },
+                Action::StudioToggleRival,
+                "Wild neighbour\nWhen On, this plant can grow wild in the world around you.",
+            ));
+        });
+}
+
+fn section(parent: &mut ChildSpawnerCommands, title: &str) {
+    parent.spawn((Text::new(title), font(TYPE_BODY), TextColor(TEXT), Node { margin: UiRect::top(px(4)), ..default() }));
+}
+
+/// A label and one cycling button.
+fn choice_row(parent: &mut ChildSpawnerCommands, label: &str, value: String, action: Action, tip: &str) {
+    parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+        r.spawn((Text::new(label), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(118), ..default() }));
+        r.spawn(button(value, action, tip));
+    });
+}
+
+/// A label with - value + buttons for one Morphology lever.
+fn morph_row(parent: &mut ChildSpawnerCommands, idx: usize, label: &str, value: String, tip: &str) {
+    parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+        r.spawn((Text::new(label), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(118), ..default() }));
+        r.spawn(button("-", Action::StudioAdjustMorph(idx, -1), tip));
+        r.spawn((Text::new(value), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(54), ..default() }));
+        r.spawn(button("+", Action::StudioAdjustMorph(idx, 1), tip));
+    });
+}
+
+/// One gene with a bar, and a note when the plant's body does not use it.
+fn gene_row(parent: &mut ChildSpawnerCommands, st: &StudioState, g: Gene, note: Option<&str>) {
+    let Some(slot) = Gene::ALL.iter().position(|&x| x == g) else { return };
+    let info = g.info();
+    let gr = st.plant.gene(g);
+    let tip = if info.payoff.is_empty() {
+        format!("{}\nA look, not a value: it tints the leaves and picks the drawn leaf outline when there is no leaf picture.", info.name)
+    } else {
+        format!("{}\nLow: {}. High: {}.\nPayoff: {}\nCost: {}", info.name, info.low, info.high, info.payoff, info.cost)
+    };
+    parent.spawn(Node { column_gap: px(5), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+        r.spawn((Text::new(info.name), font(TYPE_SMALL), TextColor(if note.is_some() { DISABLED } else { MUTED }), Node { width: px(118), ..default() }));
+        r.spawn(button("-", Action::StudioAdjustGene(slot, -1), tip.clone()));
+        r.spawn((Node { width: px(80), height: px(8), ..default() }, BackgroundColor(FIELD_FILL))).with_children(|bar| {
+            bar.spawn((Node { width: percent(gr.typical * 100.0), height: percent(100), ..default() }, BackgroundColor(if note.is_some() { DISABLED } else { ON_GREEN })));
+        });
+        r.spawn(button("+", Action::StudioAdjustGene(slot, 1), tip));
+        r.spawn((Text::new(format!("{:.0}%", gr.typical * 100.0)), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(34), ..default() }));
+    });
+    if let Some(n) = note {
+        parent.spawn((Text::new(n), font(TYPE_SMALL), TextColor(DISABLED), Node { margin: UiRect::left(px(12)), ..default() }));
+    }
+}
+
+/// A greyed row for a setting that is not built yet; clicking says so.
+fn planned_row(parent: &mut ChildSpawnerCommands, idx: usize) {
+    let (label, tip) = PLANNED[idx];
+    parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+        r.spawn(button(format!("{label} (planned)"), Action::StudioPlanned(idx), format!("{label}: not built yet\n{tip}")));
+    });
+}
+
+fn note_line(parent: &mut ChildSpawnerCommands, text: impl Into<String>) {
+    parent.spawn((Text::new(text.into()), font(TYPE_SMALL), TextColor(MUTED)));
+}
+
+fn build_page_library(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &CustomOrganCache) {
+    parent.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, ..default() }).with_children(|row| {
+        row.spawn(button("+ New", Action::StudioNewPlant, "New blank plant\nStarts a fresh custom plant from scratch."));
+        row.spawn(button("Clone starter", Action::StudioCloneBuiltin(st.clone_cursor), "Clone a starter species\nCopies one of the six starter species as a new plant under a new name (each click takes the next one)."));
+        let pack_lbl = if cache.registry.pack.replace_builtin { "Pack: Replace stock" } else { "Pack: Add to stock" };
+        row.spawn(button(
+            pack_lbl,
+            Action::StudioToggleReplace,
+            "Pack mode (Add or Replace)\nAdd: your plants join the stock species. Replace: your plants take the place of the stock species.",
+        ));
+    });
+    if !cache.registry.plants.is_empty() {
+        section(parent, "Your plants");
+        parent.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+            for (i, cp) in cache.registry.plants.iter().enumerate() {
+                let label = if cp.id == st.plant.id { format!("* {}", cp.binomial) } else { cp.binomial.clone() };
+                row.spawn(button(label, Action::StudioSelectPlant(i), format!("Load {}\nOpens this saved plant in the Studio.", cp.binomial)));
+            }
+        });
+    }
+    section(parent, "Stock species");
+    build_tab_stock(parent, st, cache);
+}
+
+fn build_page_structure(parent: &mut ChildSpawnerCommands, st: &StudioState, preview: &crate::sim::plant::Plant) {
+    let p = &st.plant;
+    let b = p.body;
+    let m = &p.morphology;
+    let leaves = preview.living().filter(|(_, ph)| ph.leaf.is_some()).count();
+    let tips = preview.living().filter(|(_, ph)| ph.tip).count();
+    parent.spawn((
+        Text::new(format!(
+            "Preview at {} days: {:.2} m tall, {} nodes, {} growing tips, {} leaves",
+            st.preview_days,
+            preview.height(),
+            preview.living().count(),
+            tips,
+            leaves,
+        )),
+        font(TYPE_SMALL),
+        TextColor(ON_GREEN),
+    ));
+
+    section(parent, "Meristem");
+    choice_row(parent, "Growth form", b.growth_form.name().to_string(), Action::StudioCycleHabit,
+        "Growth form (meristem rule)\nBranching: side buds wake (trees, shrubs, herbs). Single crown: one top bud, side buds never wake (palms, bananas, tree ferns). Climbing vine: one leading tip that climbs nearby trunks. Basal rosette: leaves from a crown at the ground.");
+    choice_row(parent, "Stem tissue", b.tissue.name().to_string(), Action::StudioCycleVectorKind,
+        "Stem tissue\nWoody: strong, keeps thickening. Green stem: light and cheap, makes some sugar itself. Succulent: stores water, loses less, grows up slower. Fibrous: palm or fern bundles, bends in wind, thick early then stops.");
+    parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+        let tip = "Height ceiling\nThe tallest this species grows, in metres. Growth slows as the plant nears it. Each click changes it by a quarter.";
+        r.spawn((Text::new("Height ceiling"), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(118), ..default() }));
+        r.spawn(button("-", Action::StudioAdjustHeight(-1), tip));
+        r.spawn((Text::new(format!("{:.2} m", b.max_height_m)), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(54), ..default() }));
+        r.spawn(button("+", Action::StudioAdjustHeight(1), tip));
+    });
+
+    section(parent, "Stem");
+    morph_row(parent, 0, "Stem thickness", format!("{:.2}x", m.stem_taper), "Stem thickness (drawing)\nWidens or slims the drawn stems. In the simulation the stem thickens with the leaves it carries and with Wood density.");
+    morph_row(parent, 1, "Stem gnarliness", format!("{:.0}%", m.stem_gnarl * 100.0), "Stem gnarliness (drawing)\nAdds crookedness and bark bumps to every internode.");
+    morph_row(parent, 2, "Root flare", format!("{:.2}x", m.root_flare), "Root flare (drawing)\nHow far the buttress roots spread where the trunk meets the soil.");
+    planned_row(parent, PLANNED_GIRTH);
+
+    section(parent, &format!("Feeding: {}", b.nutrients.label()));
+    parent.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
+        let n = b.nutrients;
+        r.spawn(button(if n.epiphyte { "Epiphyte: On" } else { "Epiphyte: Off" }, Action::StudioToggleFeeding(0),
+            "Epiphyte (air plant)\nNitrogen and water from rain and dust instead of soil: soil nitrogen uptake falls to 5% and soil water to 25%."));
+        r.spawn(button(if n.carnivorous { "Carnivorous: On" } else { "Carnivorous: Off" }, Action::StudioToggleFeeding(1),
+            "Carnivorous\nTraps insects for nitrogen on warm days; soil nitrogen uptake falls to 35%."));
+        r.spawn(button(if n.parasitic { "Parasitic: On" } else { "Parasitic: Off" }, Action::StudioToggleFeeding(2),
+            "Parasitic\nTaps the roots of nearby plants for sugar, nitrogen and water; soil nitrogen uptake falls to 20% and soil water to 65%."));
+    });
+
+    section(parent, "Shape genes");
+    let crown = b.growth_form == GrowthForm::SingleCrown;
+    let vine = b.growth_form == GrowthForm::SingleTip;
+    let side_note = if crown {
+        Some("Not used: a single crown never wakes side buds.")
+    } else if vine {
+        Some("Used only when the main tip is cut or you wake a bud.")
+    } else {
+        None
+    };
+    gene_row(parent, st, Gene::InternodeLength, None);
+    gene_row(parent, st, Gene::LeafArrangement, None);
+    gene_row(parent, st, Gene::Branching, side_note);
+    gene_row(parent, st, Gene::BranchAngle, side_note);
+    gene_row(parent, st, Gene::Leader, None);
+    gene_row(parent, st, Gene::WoodDensity, None);
+}
+
+fn build_page_life(parent: &mut ChildSpawnerCommands, st: &StudioState) {
+    let p = &st.plant;
+    let w = p.ways;
+    match st.life_sub {
+        0 => {
+            section(parent, "Flowering");
+            planned_row(parent, PLANNED_GROUP);
+            choice_row(parent, "Pollination", format!("{:?}", w.pollination), Action::StudioCyclePollination,
+                "Pollination\nInsects: coloured flowers, need warm dry days. Wind: plain flowers, fewer set fruit. Selfing: its own pollen, no partner, little mixing. Spores: no flowers at all (ferns).");
+            choice_row(parent, "Bloom time", format!("{:?}", w.season), Action::StudioCycleSeason,
+                "Flowering season\nGrowing: any time in the growing season. WetStart: as the rains (or spring) begin. AfterDry: when the rains return after a dry spell. Once: one big bloom, then the plant dies.");
+            if w.pollination == Pollination::Spores {
+                note_line(parent, "Spore plants make no flowers, fruit or seeds, so the flower and fruit settings are not used.");
+            } else {
+                section(parent, "Flowers");
+                parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                    r.spawn((Text::new("Flower type"), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(118), ..default() }));
+                    r.spawn((Text::new("True petals (the only type built so far)"), font(TYPE_SMALL), TextColor(TEXT)));
+                });
+                planned_row(parent, PLANNED_TEPALS);
+                planned_row(parent, PLANNED_FLORETS);
+                planned_row(parent, PLANNED_SPATHE);
+                planned_row(parent, PLANNED_CATKINS);
+                morph_row(parent, 8, "Petals", format!("{}", p.morphology.flower_petals), "Petal count\nHow many petals each flower has (3 to 10). Most monocots have 3 or 6, most eudicots 4 or 5.");
+                morph_row(parent, 9, "Flower size", format!("{:.2}x", p.morphology.flower_size), "Flower size (drawing)\nScales the drawn buds and open flowers.");
+                planned_row(parent, PLANNED_STALK);
+                planned_row(parent, PLANNED_PER_HEAD);
+                planned_row(parent, PLANNED_LURE);
+                section(parent, "Fruit and seeds");
+                morph_row(parent, 10, "Fruit size", format!("{:.2}x", p.morphology.fruit_size), "Fruit size (drawing)\nScales the drawn fruit and pods. Their shape follows Seed travel.");
+                planned_row(parent, PLANNED_FRUIT);
+            }
+            gene_row(parent, st, Gene::SeedNumber, None);
+            gene_row(parent, st, Gene::FloweringEagerness, None);
+        }
+        1 => {
+            section(parent, "Seeds");
+            choice_row(parent, "Seed travel", format!("{:?}", w.travel), Action::StudioCycleTravel,
+                "Seed travel\nAnimals: eaten fruit, seeds dropped far off. Drop: heavy fruit falls under the crown. Wind: blown downwind. Pods: burst on a dry day. Water: float to damp ground. Ants: carried into rich spots.");
+            let row = w.travel.row();
+            note_line(parent, format!("Seeds are {}, {:.1} to {:.1} m away.", row.words, row.min, row.max));
+            section(parent, "Runners");
+            choice_row(parent, "Runners", format!("{:?}", w.runners), Action::StudioCycleRunners,
+                "Clonal spread\nNone. Stolons: runners above ground that root where they touch. Rhizomes: stems below ground. Corms: swollen underground stems beside the parent.");
+            match w.runners.row() {
+                Some(r) => note_line(parent, format!("Roots {} {:.1} to {:.1} m away, at most every {} days, for {:.1} g of sugar each.", r.words, r.min, r.max, r.every, r.cost)),
+                None => note_line(parent, "This plant does not spread from its own tissue."),
+            }
+            planned_row(parent, PLANNED_RUNNER_STYLE);
+        }
+        2 => {
+            let scope = if p.biomes.is_empty() { "Biomes: open (grows wild in any biome it survives)" } else { "Biomes: pinned to the marked ones" };
+            section(parent, scope);
+            parent.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
+                for (i, b) in Biome::ALL.iter().enumerate() {
+                    let on = p.biomes.contains(b);
+                    let lbl = if on { format!("[{}]", b.name()) } else { b.name().to_string() };
+                    r.spawn(button(lbl, Action::StudioTogglePlantBiome(i), format!("Biome: {}\nMark or unmark {}. Leave all unmarked to let it grow wherever it survives.", b.name(), b.name())));
+                }
+            });
+            parent.spawn(Node { margin: UiRect::top(px(6)), column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                r.spawn(button(
+                    "Run survival test",
+                    Action::StudioRunSurvival,
+                    "Biome survival test\nGrows this plant for 180 days in each of the 5 biomes with the real simulation, to show where it thrives or dies.",
+                ));
+            });
+            for s in &st.survival {
+                let col = match s.verdict {
+                    "Thrives" => ON_GREEN,
+                    "Survives" => TEXT,
+                    _ => DISABLED,
+                };
+                parent.spawn((Text::new(format!("{}: {} ({:.2} m, {} leaves)", s.biome.name(), s.verdict, s.height, s.leaves)), font(TYPE_SMALL), TextColor(col)));
+            }
+        }
+        _ => {
+            let dna = p.typical_dna();
+            parent.spawn(Node { column_gap: px(6), row_gap: px(5), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
+                r.spawn(button("Copy DNA", Action::StudioCopyDna, "Copy DNA\nCopies the whole 21-gene DNA code (every panel's genes) to the clipboard."));
+                r.spawn(button("Paste DNA", Action::StudioPasteDna, "Paste DNA\nReads a DNA code from the clipboard and sets all 21 genes."));
+                r.spawn(button("Match genes to looks", Action::StudioSyncDna, "Match genes to looks\nSets Leaf size, Wood density, Root share, Branch angle, Water caution and Hue from the drawing settings (leaf width, stem thickness, root flare, neighbour crown width, tissue, leaf colour)."));
+            });
+            let wrapped: Vec<String> = dna.code.as_bytes().chunks(42).map(|c| String::from_utf8_lossy(c).into_owned()).collect();
+            note_line(parent, format!("Code:\n{}", wrapped.join("\n")));
+            for g in [Gene::ShadeStretch, Gene::RootShare, Gene::LeafPower, Gene::LeafLife, Gene::WaterCaution, Gene::ForagingReach, Gene::ReserveMargin, Gene::FungusTerms, Gene::ToxinStrength, Gene::HardeningSpeed, Gene::ReadyDefence] {
+                gene_row(parent, st, g, None);
+            }
+        }
+    }
+}
+
+fn build_page_look(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &CustomOrganCache) {
+    let m = &st.plant.morphology;
+    let s = &st.plant.surface;
+    let organs = cache.organs.get(&st.plant.id);
+    match st.look_sub {
+        0 => {
+            let has_leaf = organs.and_then(|o| o.leaf_handle.as_ref()).is_some();
+            note_line(parent, if has_leaf { "Leaf picture: your own leaf.png" } else { "Leaf picture: none (drawn leaves)" });
+            parent.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
+                r.spawn(button("Import leaf", Action::StudioImportLeaf, "Import leaf picture\nPick a PNG or JPG of one leaf: its plain or paper background is cut away and it is wrapped onto the 3D leaves."));
+                r.spawn(button("Generate leaf", Action::StudioGenLeaf, "Generate leaf picture\nMakes a veined starter leaf.png from the leaf width and colour, to use or paint over."));
+                r.spawn(button("Reload", Action::StudioReloadTex, "Reload pictures\nRe-reads leaf.png and bark.png from disk now (they also reload by themselves every second)."));
+                r.spawn(button("Open folder", Action::StudioOpenFolder, "Open plant folder\nOpens plants/<id>/ in Explorer to drop in, edit or share the plant's files."));
+            });
+            section(parent, "Leaf size and shape");
+            gene_row(parent, st, Gene::LeafSize, None);
+            morph_row(parent, 3, "Leaf width", format!("{:.2}x", m.leaf_width), "Leaf width\nBlade breadth against its length.");
+            morph_row(parent, 7, "Leaf stalk", format!("{:.2}x", m.petiole_len), "Leaf stalk (petiole) length\nHow far each blade is held out from the stem.");
+            planned_row(parent, PLANNED_LEAF_OUTLINE);
+            section(parent, "Leaf bend");
+            morph_row(parent, 4, "Arch", format!("{:.0}%", m.leaf_arch * 100.0), "Leaf arch\nHow the blade curves along its midrib, from flat to a fountain arch.");
+            morph_row(parent, 5, "Cupping", format!("{:.0}%", m.leaf_cup * 100.0), "Leaf cupping\nHow the blade folds up across its width into a V.");
+            morph_row(parent, 6, "Droop", format!("{:.0}%", m.leaf_droop * 100.0), "Resting droop\nHow far the leaf tips hang when the plant is well watered.");
+            planned_row(parent, PLANNED_SPINES);
+        }
+        1 => {
+            let has_bark = organs.and_then(|o| o.bark_handle.as_ref()).is_some();
+            note_line(parent, if has_bark { "Bark picture: your own bark.png" } else { "Bark picture: none (painted default bark)" });
+            parent.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
+                r.spawn(button("Import bark", Action::StudioImportBark, "Import bark picture\nPick a PNG or JPG of bark to wrap onto the stems and root flare."));
+                r.spawn(button("Generate bark", Action::StudioGenBark, "Generate bark picture\nMakes a tiling starter bark.png from the stem tissue and bark colour."));
+                r.spawn(button("Reload", Action::StudioReloadTex, "Reload pictures\nRe-reads leaf.png and bark.png from disk now (they also reload by themselves every second)."));
+                r.spawn(button("Open folder", Action::StudioOpenFolder, "Open plant folder\nOpens plants/<id>/ in Explorer to drop in, edit or share the plant's files."));
+            });
+        }
+        2 => {
+            let slots: [(usize, &str, [f32; 3]); 6] = [
+                (0, "Leaf", s.leaf_tint),
+                (1, "Bark", s.bark_tint),
+                (2, "Petal", s.petal_color),
+                (3, "Stamen", s.stamen_color),
+                (4, "Fruit", s.fruit_color),
+                (5, "Autumn", s.autumn_tint),
+            ];
+            for (slot, lbl, col) in slots {
+                parent.spawn(Node { column_gap: px(4), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                    r.spawn((
+                        Node { width: px(16), height: px(16), border: UiRect::all(px(1)), ..default() },
+                        BackgroundColor(Color::srgb(col[0], col[1], col[2])),
+                        BorderColor::all(PANEL_EDGE),
+                    ));
+                    r.spawn((Text::new(format!("{lbl} {}", format_hex(col))), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(110), ..default() }));
+                    for (ch, ch_lbl) in [(0usize, "R"), (1, "G"), (2, "B")] {
+                        r.spawn(button(format!("-{ch_lbl}"), Action::StudioAdjustColor(slot, ch, -1), format!("Less {ch_lbl}\nLowers the {} channel of the {lbl} colour.", ["red", "green", "blue"][ch])));
+                        r.spawn(button(format!("+{ch_lbl}"), Action::StudioAdjustColor(slot, ch, 1), format!("More {ch_lbl}\nRaises the {} channel of the {lbl} colour.", ["red", "green", "blue"][ch])));
+                    }
+                });
+            }
+            gene_row(parent, st, Gene::Hue, None);
+        }
+        _ => {
+            choice_row(parent, "3D skeleton", st.plant.body_plan.name().to_string(), Action::StudioCycleBodyPlan,
+                "Neighbour 3D skeleton\nWhich of the 16 drawn frameworks wild plants of this species use.");
+            morph_row(parent, 11, "Crown width", format!("{:.2}x", m.rival_crown_ratio), "Neighbour crown width\nWidens or narrows wild plants of this species.");
+            morph_row(parent, 12, "Wind lean", format!("{:.0}%", m.rival_lean * 100.0), "Neighbour wind lean\nTilts wild plants of this species, as if shaped by wind.");
+        }
+    }
 }
 
 /// Texture readiness status for any stock species so Franz can immediately see which species
@@ -358,7 +781,7 @@ pub fn species_art_badge(binomial: &str, body: PlantBody, cache: &CustomOrganCac
 fn build_tab_stock(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &CustomOrganCache) {
     let needs_count = st.catalog.iter().filter(|c| species_art_badge(c.binomial, c.body, cache).2).count();
     parent.spawn((
-        Text::new(format!("All {} standard species · {} need textures", st.catalog.len(), needs_count)),
+        Text::new(format!("All {} standard species, {} need textures", st.catalog.len(), needs_count)),
         font(TYPE_SMALL),
         TextColor(MUTED),
     ));
@@ -388,228 +811,9 @@ fn build_tab_stock(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &
         let active = st.plant.binomial == cat.binomial;
         let label = if active { format!("* {} ({})", cat.binomial, cat.common) } else { format!("{} ({})", cat.binomial, cat.common) };
         let tip = format!("{}, {} ({})\n{}.\nArt status: {}. Click to open in Studio and customize or replace its textures.", cat.binomial, cat.common, cat.body.ui_label(), cat.ways(), badge);
-        parent.spawn(Node { width: percent(100), column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+        parent.spawn(Node { column_gap: px(6), row_gap: px(2), flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, ..default() }).with_children(|r| {
             r.spawn(button(label, Action::StudioPickStock(i), tip));
-            r.spawn(Node { flex_grow: 1.0, ..default() });
             r.spawn((Text::new(badge), font(TYPE_SMALL), TextColor(badge_col)));
-        });
-    }
-}
-
-fn build_tab_identity(parent: &mut ChildSpawnerCommands, st: &StudioState) {
-    let p = &st.plant;
-    // Editable text fields (click to type; Ctrl+C / Ctrl+V supported).
-    for (idx, label, val) in [
-        (0usize, "Binomial", p.binomial.as_str()),
-        (1, "Common", p.common.as_str()),
-        (2, "Author", p.author.as_str()),
-    ] {
-        let active = st.editing_field == Some(idx);
-        let disp = if active { format!("{val}_") } else { val.to_string() };
-        parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-            r.spawn((Text::new(label), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(72), ..default() }));
-            r.spawn(button(
-                disp,
-                Action::StudioEditField(idx),
-                format!("Edit {label}\nClick to type. Press Enter or Esc when done. Ctrl+V pastes from clipboard."),
-            ));
-        });
-    }
-
-    // Playable / Rival switches.
-    parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
-        r.spawn(button(
-            if p.playable { "Playable: On" } else { "Playable: Off" },
-            Action::StudioTogglePlayable,
-            "Playable species\nWhen On, this plant can be chosen on the seed screen.",
-        ));
-        r.spawn(button(
-            if p.rival { "Wild rival: On" } else { "Wild rival: Off" },
-            Action::StudioToggleRival,
-            "Wild neighbour / rival\nWhen On, this plant can populate the world around you.",
-        ));
-    });
-
-    // Biomes (empty = open natural-selection pool across all biomes).
-    let scope = if p.biomes.is_empty() { "Biomes (Open pool: natural selection across all 5)" } else { "Biomes (Pinned)" };
-    parent.spawn((Text::new(scope), font(TYPE_SMALL), TextColor(MUTED)));
-    parent.spawn(Node { column_gap: px(4), row_gap: px(4), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
-        for (i, b) in Biome::ALL.iter().enumerate() {
-            let on = p.biomes.contains(b);
-            let lbl = if on { format!("[{}]", b.name()) } else { b.name().to_string() };
-            r.spawn(button(
-                lbl,
-                Action::StudioTogglePlantBiome(i),
-                format!("Tag {}\nToggle whether this plant is pinned to {}. Leave all off for open natural selection.", b.name(), b.name()),
-            ));
-        }
-    });
-
-    // Ecological ways of living.
-    parent.spawn((Text::new("Ways of living"), font(TYPE_BODY), TextColor(TEXT)));
-    let rows: [(&str, String, Action, &str); 7] = [
-        ("Growth form", p.body.growth_form.name().to_string(), Action::StudioCycleHabit, "Growth form (meristem rule)\nBranching, Single crown (palms/bananas/tree ferns), Climbing vine, or Basal rosette."),
-        ("Rival 3D", p.body_plan.name().to_string(), Action::StudioCycleBodyPlan, "Rival 3D skeleton\nWhich of the 16 3D frameworks rivals of this species use."),
-        ("Tissue", p.body.tissue.name().to_string(), Action::StudioCycleVectorKind, "Stem vector tissue kind\nWoody (strong, thickens), Green stem (photosynthetic), Succulent (water-storing), or Fibrous (palms/ferns)."),
-        ("Pollination", format!("{:?}", p.ways.pollination), Action::StudioCyclePollination, "Pollination\nInsects, Wind, Selfing, or Spores."),
-        ("Seed travel", format!("{:?}", p.ways.travel), Action::StudioCycleTravel, "Seed travel\nAnimals, Drop, Wind, Pods, Water, or Ants."),
-        ("Runners", format!("{:?}", p.ways.runners), Action::StudioCycleRunners, "Clonal spread\nNone, Stolons, Rhizomes, or Corms."),
-        ("Bloom time", format!("{:?}", p.ways.season), Action::StudioCycleSeason, "Flowering season\nWhen flower buds open in the growing year."),
-    ];
-    for (lbl, val, act, tip) in rows {
-        parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-            r.spawn((Text::new(lbl), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(84), ..default() }));
-            r.spawn(button(val, act, tip));
-        });
-    }
-
-    // 5-Biome Natural Selection Survival Test.
-    parent.spawn(Node { margin: UiRect::top(px(6)), column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-        r.spawn(button(
-            "Run Biome Survival Test",
-            Action::StudioRunSurvival,
-            "Biome Survival Test\nRuns Phloem's real physiology simulation across all 5 biomes to see where your plant naturally thrives or dies.",
-        ));
-    });
-    for s in &st.survival {
-        let col = match s.verdict {
-            "Thrives" => ON_GREEN,
-            "Survives" => TEXT,
-            "Struggles" => Color::srgb(0.95, 0.78, 0.35),
-            _ => Color::srgb(0.92, 0.45, 0.40),
-        };
-        parent.spawn((
-            Text::new(format!("{}: {} ({:.2} m, {} leaves)", s.biome.name(), s.verdict, s.height, s.leaves)),
-            font(TYPE_SMALL),
-            TextColor(col),
-        ));
-    }
-}
-
-fn build_tab_vectors(parent: &mut ChildSpawnerCommands, st: &StudioState, preview: &crate::sim::plant::Plant) {
-    let m = &st.plant.morphology;
-    // Live physical readouts derived directly from the 3D vectors.
-    let leaves = preview.living().filter(|(_, ph)| ph.leaf.is_some()).count();
-    let area: f32 = preview.living().filter_map(|(_, ph)| ph.leaf.as_ref().map(|l| l.area)).sum();
-    parent.spawn((
-        Text::new(format!(
-            "Live physics: {:.2} m tall · {} leaves ({:.2} m²) · Sun {:.0}% · Loss {:.0}% · Strength {:.0}%",
-            preview.height(),
-            leaves,
-            area,
-            m.overhead_sun_factor() * 100.0,
-            m.transpiration_factor() * 100.0,
-            m.stem_strength_factor() * 100.0,
-        )),
-        font(TYPE_SMALL),
-        TextColor(ON_GREEN),
-    ));
-
-    parent.spawn(button(
-        "Sync DNA from Vectors",
-        Action::StudioSyncDna,
-        "Form equals function\nDerives coherent LeafSize, WoodDensity, RootShare, BranchAngle, WaterCaution, and Hue DNA directly from your 3D vectors.",
-    ));
-
-    let items: [(usize, &str, String, &str); 13] = [
-        (0, "Stem thickness", format!("{:.2}x", m.stem_taper), "Stem thickness\nWidens or slims trunks and branches. Thicker woody stems resist buckling and storms."),
-        (1, "Stem gnarliness", format!("{:.0}%", m.stem_gnarl * 100.0), "Stem gnarliness\nAdds organic crookedness and bark irregularity to every internode."),
-        (2, "Root flare", format!("{:.2}x", m.root_flare), "Root flare\nControls the sculpted 5-lobe buttress roots anchoring the trunk into the soil."),
-        (3, "Leaf width", format!("{:.2}x", m.leaf_width), "Leaf width\nControls blade breadth relative to length. Wider leaves catch more sun and lose more water."),
-        (4, "Leaf arch", format!("{:.0}%", m.leaf_arch * 100.0), "Leaf arch\nControls lengthwise midrib camber (flat to graceful fountain arch)."),
-        (5, "Leaf cupping", format!("{:.0}%", m.leaf_cup * 100.0), "Leaf cupping\nControls transverse V-cupping across the blade."),
-        (6, "Leaf droop", format!("{:.0}%", m.leaf_droop * 100.0), "Resting leaf droop\nSteeper droop dodges harsh midday desert sun and catches angled light."),
-        (7, "Petiole length", format!("{:.2}x", m.petiole_len), "Petiole length\nControls the 3D leaf-stalk length holding each blade out from the stem."),
-        (8, "Flower petals", format!("{}", m.flower_petals), "Flower petal count\nNumber of sculpted 3D cupped petals (3 to 10)."),
-        (9, "Flower size", format!("{:.2}x", m.flower_size), "Flower size\nScales the sculpted 3D buds and blossoms."),
-        (10, "Fruit / pod size", format!("{:.2}x", m.fruit_size), "Fruit / pod size\nScales the hanging 3D fruit and seed pods."),
-        (11, "Rival crown width", format!("{:.2}x", m.rival_crown_ratio), "Rival crown ratio\nWidens or narrows the 3D silhouette when this species spawns as a wild neighbour."),
-        (12, "Rival wind lean", format!("{:.0}%", m.rival_lean * 100.0), "Rival wind lean\nTilts wild neighbours of this species for wind-sculpted or leaning character."),
-    ];
-
-    for (idx, lbl, val, tip) in items {
-        parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-            r.spawn((Text::new(lbl), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(118), ..default() }));
-            r.spawn(button("-", Action::StudioAdjustMorph(idx, -1), tip));
-            r.spawn((Text::new(val), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(54), ..default() }));
-            r.spawn(button("+", Action::StudioAdjustMorph(idx, 1), tip));
-        });
-    }
-}
-
-fn build_tab_surface(parent: &mut ChildSpawnerCommands, st: &StudioState, cache: &CustomOrganCache) {
-    let s = &st.plant.surface;
-    parent.spawn((Text::new("Custom Textures (PNG / JPG)"), font(TYPE_BODY), TextColor(TEXT)));
-    let has_leaf = cache.organs.get(&st.plant.id).and_then(|o| o.leaf_handle.as_ref()).is_some();
-    let has_bark = cache.organs.get(&st.plant.id).and_then(|o| o.bark_handle.as_ref()).is_some();
-    parent.spawn((
-        Text::new(format!(
-            "Leaf texture: {}  ·  Bark texture: {}",
-            if has_leaf { "Custom PNG loaded" } else { "Default / none" },
-            if has_bark { "Custom PNG loaded" } else { "Default / none" },
-        )),
-        font(TYPE_SMALL),
-        TextColor(if has_leaf || has_bark { ON_GREEN } else { MUTED }),
-    ));
-
-    parent.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
-        r.spawn(button("Import Leaf PNG", Action::StudioImportLeaf, "Import Leaf PNG/JPG\nPick any leaf image: Plant Studio automatically removes solid/paper background, cuts it out, and wraps it live onto your 3D plant."));
-        r.spawn(button("Import Bark PNG", Action::StudioImportBark, "Import Bark PNG/JPG\nPick any bark texture to wrap onto your plant's stems and root flare."));
-        r.spawn(button("Generate Leaf", Action::StudioGenLeaf, "Generate procedural Leaf PNG\nCreates a veined, mottled starter leaf.png matching your shape and colour that you can also edit externally."));
-        r.spawn(button("Generate Bark", Action::StudioGenBark, "Generate procedural Bark PNG\nCreates a tileable bark.png matching your tissue type and colour."));
-        r.spawn(button("Reload PNGs", Action::StudioReloadTex, "Reload textures\nRe-reads leaf.png and bark.png from disk immediately (also auto-reloads every second)."));
-        r.spawn(button("Open Folder", Action::StudioOpenFolder, "Open plant folder\nOpens plants/<id>/ in Explorer so you can drop, edit, or share your plant files."));
-    });
-
-    parent.spawn((Text::new("Palette & Colour Harmony"), font(TYPE_BODY), TextColor(TEXT), Node { margin: UiRect::top(px(6)), ..default() }));
-    let slots: [(usize, &str, [f32; 3]); 6] = [
-        (0, "Leaf tint", s.leaf_tint),
-        (1, "Bark tint", s.bark_tint),
-        (2, "Petal", s.petal_color),
-        (3, "Stamen", s.stamen_color),
-        (4, "Fruit", s.fruit_color),
-        (5, "Autumn", s.autumn_tint),
-    ];
-    for (slot, lbl, col) in slots {
-        parent.spawn(Node { column_gap: px(4), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-            r.spawn((
-                Node { width: px(16), height: px(16), border: UiRect::all(px(1)), ..default() },
-                BackgroundColor(Color::srgb(col[0], col[1], col[2])),
-                BorderColor::all(PANEL_EDGE),
-            ));
-            r.spawn((Text::new(format!("{lbl} {}", format_hex(col))), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(122), ..default() }));
-            for (ch, ch_lbl) in [(0usize, "R"), (1, "G"), (2, "B")] {
-                r.spawn(button(format!("-{ch_lbl}"), Action::StudioAdjustColor(slot, ch, -1), format!("Lower {lbl} {ch_lbl}")));
-                r.spawn(button(format!("+{ch_lbl}"), Action::StudioAdjustColor(slot, ch, 1), format!("Raise {lbl} {ch_lbl}")));
-            }
-        });
-    }
-}
-
-fn build_tab_dna(parent: &mut ChildSpawnerCommands, st: &StudioState) {
-    let dna = st.plant.typical_dna();
-    parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|r| {
-        r.spawn(button("Copy DNA", Action::StudioCopyDna, "Copy DNA string\nCopies this plant's full 21-gene DNA code to the clipboard so you can share or save it."));
-        r.spawn(button("Paste DNA", Action::StudioPasteDna, "Paste DNA string\nReads a Phloem DNA string from the clipboard and applies all 21 genes to this plant."));
-    });
-    parent.spawn((Text::new(format!("Code: {}", dna.code)), font(TYPE_SMALL), TextColor(MUTED)));
-
-    for (slot, g) in Gene::ALL.iter().enumerate() {
-        let info = g.info();
-        let gr = st.plant.gene(*g);
-        let tip = if info.payoff.is_empty() {
-            format!("{}\nCosmetic hue value.", info.name)
-        } else {
-            format!("{}\nLow: {} · High: {}\nPayoff: {}\nCost: {}", info.name, info.low, info.high, info.payoff, info.cost)
-        };
-        parent.spawn(Node { column_gap: px(5), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-            r.spawn((Text::new(info.name), font(TYPE_SMALL), TextColor(MUTED), Node { width: px(124), ..default() }));
-            r.spawn(button("-", Action::StudioAdjustGene(slot, -1), tip.clone()));
-            r.spawn((Node { width: px(96), height: px(8), ..default() }, BackgroundColor(FIELD_FILL))).with_children(|bar| {
-                bar.spawn((Node { width: percent(gr.typical * 100.0), height: percent(100), ..default() }, BackgroundColor(ON_GREEN)));
-            });
-            r.spawn(button("+", Action::StudioAdjustGene(slot, 1), tip));
-            r.spawn((Text::new(format!("{:.0}%", gr.typical * 100.0)), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(36), ..default() }));
         });
     }
 }
@@ -644,9 +848,9 @@ fn build_tab_environment(parent: &mut ChildSpawnerCommands, st: &StudioState, ca
     });
 
     let params: [(usize, &str, String, &str); 8] = [
-        (0, "Latitude", format!("{:.0}° N", e.latitude), "Latitude\nSets sun angle and summer/winter day length."),
-        (1, "Mean temp", format!("{:.1} °C", e.temp_mean), "Mean annual temperature\nControls warmth, frost frequency, and evaporation."),
-        (2, "Temp swing", format!("±{:.1} °C", e.temp_amp), "Seasonal temperature swing\nSmall = tropical stability; large = hot summers & cold winters."),
+        (0, "Latitude", format!("{:.0} deg N", e.latitude), "Latitude\nSets sun angle and summer/winter day length."),
+        (1, "Mean temp", format!("{:.1} C", e.temp_mean), "Mean annual temperature\nControls warmth, frost frequency, and evaporation."),
+        (2, "Temp swing", format!("+/- {:.1} C", e.temp_amp), "Seasonal temperature swing\nSmall = tropical stability; large = hot summers & cold winters."),
         (3, "Rain chance", format!("{:.0}%", e.rain_chance * 100.0), "Daily rain probability\nControls soil moisture and drought stress."),
         (4, "Fertility", format!("{:.2}x", e.fertility), "Soil fertility\nMultiplies mineral nitrogen and organic litter richness."),
         (5, "Moisture cap", format!("{:.2}x", e.moisture), "Soil moisture capacity\nHow much rain the soil strata hold between storms."),
@@ -699,6 +903,36 @@ fn handle_actions(
                 st.tab = t;
                 st.editing_field = None;
                 st.ui_dirty = true;
+            }
+            Action::StudioSubTab(s) => {
+                match st.tab {
+                    PAGE_LIFE => st.life_sub = s.min(LIFE_SUBS.len() - 1),
+                    PAGE_LOOK => st.look_sub = s.min(LOOK_SUBS.len() - 1),
+                    _ => {}
+                }
+                st.ui_dirty = true;
+            }
+            Action::StudioAdjustHeight(d) => {
+                let h = st.plant.body.max_height_m;
+                let next = if d > 0 { h * 1.25 } else { h / 1.25 };
+                st.plant.body.max_height_m = ((next * 100.0).round() / 100.0).clamp(0.25, 65.0);
+                st.ui_dirty = true;
+                st.preview_dirty = true;
+            }
+            Action::StudioToggleFeeding(i) => {
+                let n = &mut st.plant.body.nutrients;
+                match i {
+                    0 => n.epiphyte = !n.epiphyte,
+                    1 => n.carnivorous = !n.carnivorous,
+                    _ => n.parasitic = !n.parasitic,
+                }
+                st.ui_dirty = true;
+                st.preview_dirty = true;
+            }
+            Action::StudioPlanned(i) => {
+                if let Some((label, _)) = PLANNED.get(i) {
+                    show(format!("Not built yet: {label}. It is on the Plant Studio list in ROADMAP.md."));
+                }
             }
             Action::StudioStockFilter(f) => {
                 st.stock_filter = f;

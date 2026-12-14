@@ -56,6 +56,9 @@ pub enum RunMode {
     Studio,
     /// `biome`: the smoke test picks this biome on the seed screen before planting.
     Smoke { shots: Option<String>, saves: Option<String>, biome: Biome },
+    /// Smoke test of Plant Studio: opens the Studio off-screen, visits every page and sub-panel,
+    /// takes a screenshot of each, checks the controls, and exits (0 = healthy).
+    StudioSmoke { shots: Option<String> },
     Headless { days: u32, autopilot: bool, biome: Biome },
 }
 
@@ -161,9 +164,14 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
     if let RunMode::Headless { days, autopilot, biome } = mode {
         return headless(days, seed, autopilot, biome);
     }
-    let (shots, smoke_saves, smoke_biome) = if let RunMode::Smoke { shots, saves, biome } = &mode { (shots.clone(), saves.clone(), *biome) } else { (None, None, Biome::Woodland) };
-    let smoke = matches!(mode, RunMode::Smoke { .. });
-    let start_studio = matches!(mode, RunMode::Studio);
+    let (shots, smoke_saves, smoke_biome) = match &mode {
+        RunMode::Smoke { shots, saves, biome } => (shots.clone(), saves.clone(), *biome),
+        RunMode::StudioSmoke { shots } => (shots.clone(), None, Biome::Rainforest),
+        _ => (None, None, Biome::Woodland),
+    };
+    let studio_smoke = matches!(mode, RunMode::StudioSmoke { .. });
+    let smoke = matches!(mode, RunMode::Smoke { .. }) || studio_smoke;
+    let start_studio = matches!(mode, RunMode::Studio) || studio_smoke;
     let mut window = Window {
         title: format!("Phloem {}", env!("CARGO_PKG_VERSION")),
         resolution: WindowResolution::new(1600, 900),
@@ -226,7 +234,9 @@ pub fn run(mode: RunMode, seed: u64) -> i32 {
         .add_plugins((copy::CopyPlugin, gaps::GapsPlugin, milestones::MilestonesPlugin, fallen::FallenPlugin, bloom_split::BloomSplitPlugin))
         .add_plugins((manual::ManualPlugin, props::PropsPlugin, paper::PaperPlugin, flora_render::FloraRenderPlugin, sound::SoundPlugin, neighbours::NeighboursPlugin, studio::StudioPlugin))
         .add_systems(Update, (keyboard_controls, button_actions, advance_clock.after(keyboard_controls).after(button_actions), save_settings));
-    if smoke {
+    if studio_smoke {
+        app.insert_resource(smoke::ShotDir(shots)).add_plugins(smoke::StudioSmokePlugin);
+    } else if smoke {
         app.insert_resource(smoke::ShotDir(shots)).insert_resource(smoke::SmokeBiome(smoke_biome)).add_plugins(smoke::SmokePlugin);
     }
     let code = match app.run() {

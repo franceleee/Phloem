@@ -95,6 +95,25 @@ fn smoke_drive(
             exit.write(AppExit::error());
         }
     }
+    // Choose a species from the library the way the player would (Palms filter, then a palm),
+    // picture it, then go back to Any species (the kept seed stays) before planting.
+    if st.frames == 30 {
+        press.write(Pressed(Action::SpeciesFilter(3)));
+        if let Some(i) = crate::sim::species::catalog().iter().position(|c| c.body.growth_form == crate::sim::structure::GrowthForm::SingleCrown) {
+            press.write(Pressed(Action::CatalogSpecies(i)));
+        }
+    }
+    if st.frames == 40 {
+        if choose.catalog_species.is_none() || choose.filter != 3 {
+            println!("SMOKE FAILED: choosing a species from the list did not take");
+            exit.write(AppExit::error());
+        }
+        shot(&mut commands, "0c_species_chosen");
+    }
+    if st.frames == 44 {
+        press.write(Pressed(Action::SpeciesFilter(0)));
+        press.write(Pressed(Action::Species(None)));
+    }
     if st.frames == 50 {
         // With --saves and a game already there: Continue it, like the player would.
         st.continued = choose.can_continue();
@@ -515,5 +534,130 @@ fn smoke_drive(
     } else {
         println!("SMOKE FAILED: NaN or empty world");
         exit.write(AppExit::error());
+    }
+}
+
+/// Plant Studio smoke test (--smoke-test --studio): visits every page and sub-panel, takes a
+/// screenshot of each, checks a few controls do what they say, then exits (0 = healthy).
+pub struct StudioSmokePlugin;
+
+impl Plugin for StudioSmokePlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(StudioSmokeState::default()).add_systems(Update, studio_smoke_drive);
+    }
+}
+
+#[derive(Resource, Default)]
+struct StudioSmokeState {
+    frames: u32,
+    failed: bool,
+    shots: u32,
+}
+
+/// (frame, what to press, picture to take a few frames later).
+fn studio_steps() -> Vec<(u32, Vec<Action>, &'static str)> {
+    use Action::*;
+    vec![
+        (60, vec![StudioTab(0)], "s0_library"),
+        (80, vec![StudioTab(1)], "s1_structure"),
+        (100, vec![StudioTab(2), StudioSubTab(0)], "s2a_life_flowers"),
+        (120, vec![StudioSubTab(1)], "s2b_life_spread"),
+        (140, vec![StudioSubTab(2)], "s2c_life_habitat"),
+        (160, vec![StudioSubTab(3)], "s2d_life_dna"),
+        (180, vec![StudioTab(3), StudioSubTab(0)], "s3a_look_leaves"),
+        (200, vec![StudioSubTab(1)], "s3b_look_bark"),
+        (220, vec![StudioSubTab(2)], "s3c_look_colours"),
+        (240, vec![StudioSubTab(3)], "s3d_look_neighbours"),
+        (260, vec![StudioTab(4)], "s4_level"),
+    ]
+}
+
+fn studio_smoke_drive(
+    mut commands: Commands,
+    shots: Res<ShotDir>,
+    mut st: ResMut<StudioSmokeState>,
+    mut studio: ResMut<super::studio::StudioState>,
+    phase: Res<Phase>,
+    toast: Res<super::Toast>,
+    sim: Res<Sim>,
+    mut press: MessageWriter<Pressed>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    st.frames += 1;
+    let f = st.frames;
+    let fail = |st: &mut StudioSmokeState, msg: String| {
+        println!("SMOKE FAILED: {msg}");
+        st.failed = true;
+    };
+    if f == 5 && *phase != Phase::Studio {
+        fail(&mut st, "the Studio did not open".into());
+    }
+    for (at, actions, name) in studio_steps() {
+        if f == at {
+            for a in actions {
+                press.write(Pressed(a));
+            }
+        }
+        if f == at + 12 {
+            if let Some(dir) = &shots.0 {
+                let path = format!("{dir}/{name}.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+                st.shots += 1;
+            }
+        }
+    }
+    // Page and sub-panel switches land where they say.
+    if f == 110 && (studio.tab != 2 || studio.life_sub != 0) {
+        fail(&mut st, format!("Life page did not open (page {}, sub {})", studio.tab, studio.life_sub));
+    }
+    if f == 190 && (studio.tab != 3 || studio.look_sub != 0) {
+        fail(&mut st, format!("Look page did not open (page {}, sub {})", studio.tab, studio.look_sub));
+    }
+    // A planned setting says it is not built yet.
+    if f == 280 {
+        press.write(Pressed(Action::StudioPlanned(2)));
+    }
+    if f == 284 && !toast.text.starts_with("Not built yet") {
+        fail(&mut st, format!("a planned row gave no message (toast: {:?})", toast.text));
+    }
+    // Structure controls change the plant: height ceiling and feeding.
+    if f == 290 {
+        studio.plant.body.max_height_m = 4.0;
+        studio.plant.body.nutrients = Default::default();
+        press.write(Pressed(Action::StudioAdjustHeight(1)));
+        press.write(Pressed(Action::StudioToggleFeeding(1)));
+    }
+    if f == 294 {
+        let b = studio.plant.body;
+        if (b.max_height_m - 5.0).abs() > 0.01 || !b.nutrients.carnivorous {
+            fail(&mut st, format!("Structure controls did not apply (height {}, carnivorous {})", b.max_height_m, b.nutrients.carnivorous));
+        }
+    }
+    // A single-crown palm on Structure: the side-bud genes are shown as unused.
+    if f == 300 {
+        if let Some(i) = studio.catalog.iter().position(|c| c.body.growth_form == crate::sim::structure::GrowthForm::SingleCrown) {
+            press.write(Pressed(Action::StudioPickStock(i)));
+            press.write(Pressed(Action::StudioTab(1)));
+        } else {
+            fail(&mut st, "no single-crown species in the catalog".into());
+        }
+    }
+    if f == 330 {
+        if let Some(dir) = &shots.0 {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/s1b_structure_palm.png")));
+            st.shots += 1;
+        }
+    }
+    if f == 360 {
+        if !sim.0.player.alive {
+            fail(&mut st, "the preview plant is dead".into());
+        }
+        println!("SMOKE studio pages={} shots={} plant={} height={:.2} m", studio_steps().len(), st.shots, studio.plant.binomial, sim.0.player.height());
+        if st.failed {
+            exit.write(AppExit::error());
+        } else {
+            println!("SMOKE OK");
+            exit.write(AppExit::Success);
+        }
     }
 }
