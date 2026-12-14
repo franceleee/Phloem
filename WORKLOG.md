@@ -2,6 +2,9 @@
 
 Newest first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-14 [Claude], branch 0.0.57: shared spacing rule, CLOSED unfinished
+Shell: Git Bash through Claude Code. Closed before Franz's plant classification rework; not merged. What it holds and what was open: see the 2026-12-14 entry on branch 0.0.58 (and the 0.0.57 commit message). Builds with 0 warnings; not fully tested.
+
 ## 2026-12-13 [Claude], branch 0.0.55 (version 0.0.55): animals that live in the world, and the damage they leave
 Shell: Git Bash and PowerShell on Franz's desktop PC, same worktree and build settings as the entry below.
 - Why it was not done before: on 2026-12-13 Franz asked for insects, pests and birds that look good and are part of the world, with the snails' damage shown on the leaves. That Claude session proposed the plan and collected the reference pictures (workspace\critter-textures), then ended waiting for a go. Gemini had started on the same request the night before, but hit the usage limit first.
