@@ -2,6 +2,28 @@
 
 Newer entries first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-15 [Claude], branch 0.0.64 (version 0.0.64): leaves age and fall as in life, in the game and the Studio preview
+Shell: Git Bash through Claude Code's REPL, in E:\dev\ai_clones\Phloem\workspace\claude-studio (branch 0.0.64 from 0.0.63 829c070), CARGO_HOME=E:\dev\toolchains\cargo-home, CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target.
+- Franz: the Studio preview showed every leaf a plant ever made (palms with fronds all down the trunk, branching plants full to the ground, rosettes as blobs). The preview already runs the game's own rules; the rules kept too many leaves, so the fix is in the simulation and shows in both.
+- Probe first (preview, rainforest): Mauritia at 1 year had 84 small fronds spread evenly down a 4.5 m trunk; Alocasia about 900 leaves, 90% under a tenth of its best leaf's light; Licuala at its height ceiling stopped making fronds and fell to 5 (a game bug: a palm at full height went bare).
+- Self-shading leaf fall (plant.rs SHADE_SHED_SHARE 0.1; Ackerly 1999, Hikosaka 2005): a leaf under a tenth of the light of the plant's best-lit leaf loses 0.03 health a day and falls in about five weeks; re-leafing skips such spots.
+- Palms (single crown): keep their newest leaf life / PALM_FROND_DAYS (30, Tomlinson 1990) fronds, 11 for 336 days (Mauritia has 8 to 20 in the wild); older ones age out. Fronds grow from 1x to PALM_FROND_SCALE (6x) the leaf-size gene over the first crown's worth of fronds, open 6x more slowly on 6x longer internodes, so leaf area added a day and trunk pace stay as before. At the height ceiling new internodes shrink to 2 mm, so the crown keeps turning over while the trunk all but stops.
+- Rosettes: the same rule per frond (a basal shoot with its leaflets), keeping twice as many, leaves up to ROSETTE_FROND_SCALE (3x). Tried and dropped: 6x leaves (rosettes in deep shade, seed 2, fell to 0 to 1 leaves), and slowing rosette shoots like palms (starved Alocasia and Calathea).
+- Leaf start cost: new_cost and re-leafing now pay for the scaled leaf (advisor review found the first 15% was charged at 1x).
+- Dead-frond skirt: PlantBody::dead_fronds_hang (serde default false; Licuala grandis true, NTBG: old dry leaves stay on the trunk). Once old enough to flower, a frond that dies of age stays as Phytomer::dead_frond (serde default), drawn brown and hanging; at most skirt_fronds (half the crown) hang, older ones fall; storms tear them off; hover says so and Ctrl+click cuts one. Studio Structure page: Dead fronds (Fall clean / Hang as a skirt) for single crowns, greyed with the reason for others.
+- Leaf hover says when a leaf is on its way out and why (oldest frond, past leaf life, or shaded by its own plant).
+- Same-kind fix found by a failing test: caterpillars and snails counted the rest of a leaf they withered as eaten, so they could take more than their daily share; the rest now goes to litter.
+- Guide: Leaves (new body), Growth forms, Plant Studio; What's new 0.0.64. Studio smoke test also shoots s1c_palm_skirt_2y (Licuala at 2 years; fails with no skirt) and s1d_rosette_1y.
+- New tests: palms keep their fronds in the crown and keep making them at full height; only palms that keep dead fronds show a short skirt; rosettes and trees let old and shaded leaves go.
+### Checked
+- cargo build: 0 warnings. cargo test --lib: 216 passed, 0 failed, 1 ignored.
+- Preview (rainforest): Mauritia 12 to 13 fronds, all in the top fifth from 2 years on; Licuala 12 to 13 fronds at 1 to 4 years plus 5 hanging; Alocasia 30 to 330 leaves (900 before); Hura and mango 10 to 20% fewer leaves, mostly low ones.
+- Game, 3 years, seeds 1 to 3, rainforest: Mauritia and Socratea 3 of 3 alive at 13.5 to 14.6 m with 300+ g stored in most runs (before: Mauritia 2 of 3 died, 4 to 6 m); Licuala 11 to 12 fronds (before 5); Alocasia, Calathea, Nephrolepis alive with leaves in all runs (before, Nephrolepis seed 2 died). Earlier run with trees in both biomes: Hura and mango as before. Palms now grow faster than before (they used to starve). Probe code in workspace\probes.
+- --smoke-test --studio --shots: SMOKE OK; pictures looked at: Licuala at 2 years with a crown and a brown skirt; Alocasia at 1 year as a crown on a short stem. --smoke-test --shots (woodland), --saves twice, --biome rainforest --shots: SMOKE OK (run before the last balance changes; rerun below).
+- Still wrong, next change (0.0.65): a young palm (Socratea at 6 months) has its few big fronds spread down a 2.8 m trunk, because its trunk rises metres a year; a real young palm has no trunk until its stem is wide (establishment growth). Trunks are also pencil thin.
+- Seen, not from this change: the rainforest close-up shot rf5 has the camera inside a neighbour's leaves (same in 0.0.61's shots).
+- Not checked: mouse play in a real window.
+
 ## 2026-12-14 [Claude], branch 0.0.63: root nodules shelved, not deleted
 Shell: Git Bash through Claude Code's REPL, in E:\dev\ai_clones\Phloem\workspace\claude-studio.
 - Correction (Franz: "I said shelve them"): the earlier 0.0.63 commit deleted the nodule code. It is back as in 0.0.62 (Plant::nodules and nodule_growth, NODULE_GROW_DAYS, NODULE_C_PER_N, the daily nodule step, NutrientFlags::fixes_nitrogen, its 2 tests), switched off like the other shelved feeding: no species fixes nitrogen, no Nodules button, no Guide entry, and a loaded save has nodules turned off. ROADMAP.md and src/sim/agents.md say shelved, code kept.

@@ -209,6 +209,10 @@ pub struct PlantBody {
     /// 6 m bananas, 10 m tree ferns, 3 m woody shrubs, and 35 m emergent trees).
     pub max_height_m: f32,
     pub nutrients: NutrientFlags,
+    /// Single crown only: dead fronds hang below the crown as a short skirt for a while before
+    /// they fall (marcescent palms such as Licuala grandis), instead of dropping clean (crownshaft
+    /// palms such as Roystonea and Euterpe). See `Plant::skirt_fronds`.
+    pub dead_fronds_hang: bool,
 }
 
 impl Default for PlantBody {
@@ -218,6 +222,7 @@ impl Default for PlantBody {
             tissue: VectorKind::Woody,
             max_height_m: 14.0,
             nutrients: NutrientFlags::default(),
+            dead_fronds_hang: false,
         }
     }
 }
@@ -245,7 +250,13 @@ impl PlantBody {
             tissue,
             max_height_m,
             nutrients,
+            dead_fronds_hang: false,
         }
+    }
+
+    /// The same body, with dead fronds that hang as a skirt for a while (marcescent palms).
+    pub const fn with_hanging_fronds(self) -> Self {
+        Self { dead_fronds_hang: true, ..self }
     }
 
     /// Derive a sensible open-ended `PlantBody` from DNA traits when no species preset is given.

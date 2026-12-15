@@ -419,7 +419,8 @@ const CATALOG_BASE: &[(&str, &str, PlantBody)] = &[
     // Palms (SingleCrown + Fibrous)
     ("Socratea exorrhiza", "walking palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 20.0, SOIL_NUTRIENTS)),
     ("Euterpe oleracea", "acai palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 22.0, SOIL_NUTRIENTS)),
-    ("Licuala grandis", "ruffled fan palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 2.5, SOIL_NUTRIENTS)),
+    // Old dry leaves stay on the trunk (NTBG Tropical Plant Database, Licuala grandis).
+    ("Licuala grandis", "ruffled fan palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 2.5, SOIL_NUTRIENTS).with_hanging_fronds()),
     ("Roystonea regia", "royal palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 28.0, SOIL_NUTRIENTS)),
     ("Mauritia flexuosa", "moriche palm", PlantBody::new(GrowthForm::SingleCrown, VectorKind::Fibrous, 25.0, SOIL_NUTRIENTS)),
     // Woody shrubs (Branching + Woody, lower stature)

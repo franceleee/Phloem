@@ -675,7 +675,31 @@ fn studio_smoke_drive(
             st.shots += 1;
         }
     }
-    if f == 360 {
+    // Leaf turnover on screen: a grown palm that keeps a short skirt of dead fronds, then a
+    // rosette, each with its leaves at the top and no blob of old ones.
+    for (at, binomial, days, shot) in [(340u32, "Licuala grandis", 730u32, "s1c_palm_skirt_2y"), (420, "Alocasia macrorrhizos", 365, "s1d_rosette_1y")] {
+        if f == at {
+            if let Some(i) = studio.catalog.iter().position(|c| c.binomial == binomial) {
+                press.write(Pressed(Action::StudioPickStock(i)));
+                press.write(Pressed(Action::StudioPreviewDays(days)));
+            } else {
+                fail(&mut st, format!("{binomial} is not in the catalog"));
+            }
+        }
+        if f == at + 50 {
+            if let Some(dir) = &shots.0 {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{shot}.png")));
+                st.shots += 1;
+            }
+            let p = &sim.0.player;
+            let hanging = p.living().filter(|(_, ph)| ph.dead_frond.is_some()).count();
+            println!("SMOKE studio {binomial} at {days} days: {} leaves, {hanging} dead fronds hanging", p.leaf_count());
+            if binomial == "Licuala grandis" && hanging == 0 {
+                fail(&mut st, "the grown Licuala shows no dead fronds".into());
+            }
+        }
+    }
+    if f == 500 {
         if !sim.0.player.alive {
             fail(&mut st, "the preview plant is dead".into());
         }

@@ -181,6 +181,8 @@ pub enum Action {
     StudioCycleRunners,
     StudioCycleSeason,
     StudioCycleVectorKind,
+    /// Plant Studio: single-crown dead fronds fall clean or hang as a short skirt.
+    StudioToggleDeadFronds,
     /// Plant Studio: focus a text field for typing (0 binomial, 1 common, 2 author, 3 env name).
     StudioEditField(usize),
     /// Plant Studio: adjust one Morphology vector parameter (field index, delta -1 or +1).
@@ -303,6 +305,7 @@ impl Action {
             | Action::StudioCycleRunners
             | Action::StudioCycleSeason
             | Action::StudioCycleVectorKind
+            | Action::StudioToggleDeadFronds
             | Action::StudioEditField(_)
             | Action::StudioAdjustMorph(..)
             | Action::StudioSyncDna

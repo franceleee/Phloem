@@ -80,4 +80,46 @@ mod tests {
         assert!(a.height() > 0.0 && b.height() > 0.0);
         assert!((a.height() - b.height()).abs() > 1e-4 || a.living().count() != b.living().count());
     }
+
+    fn stock(binomial: &str, days: u32) -> Plant {
+        let c = crate::sim::species::catalog_by_binomial(binomial).unwrap();
+        grow_preview_body(&c.typical(), c.body, days, Biome::Rainforest)
+    }
+
+    #[test]
+    fn a_palm_keeps_its_fronds_in_the_crown_and_keeps_making_them_at_full_height() {
+        // Two years old: a crown of about `crown_fronds` fronds high up, none low on the trunk.
+        let p = stock("Mauritia flexuosa", 730);
+        let h = p.height();
+        let fronds: Vec<f32> = p.living().filter(|(_, ph)| ph.leaf.is_some()).map(|(_, ph)| (ph.top().y - p.origin.y) / h).collect();
+        assert!(fronds.len() >= 8 && fronds.len() <= p.crown_fronds() + 4, "{} fronds", fronds.len());
+        assert!(fronds.iter().all(|&y| y > 0.5), "fronds low on the trunk: {fronds:?}");
+        // At its height ceiling for years, a small palm still carries a full crown (about one frond
+        // a month, each living about its leaf life, so close to the crown count).
+        let q = stock("Licuala grandis", 1460);
+        assert!(q.leaf_count() + 2 >= q.crown_fronds(), "{} fronds", q.leaf_count());
+    }
+
+    #[test]
+    fn only_palms_that_keep_dead_fronds_show_a_short_skirt() {
+        let hang = |p: &Plant| p.living().filter(|(_, ph)| ph.dead_frond.is_some()).count();
+        let licuala = stock("Licuala grandis", 730);
+        assert!(hang(&licuala) >= 1 && hang(&licuala) <= licuala.skirt_fronds(), "{} hanging", hang(&licuala));
+        // A young one, not yet old enough to flower, drops them clean.
+        assert_eq!(hang(&stock("Licuala grandis", 180)), 0);
+        // A crownshaft palm never keeps them.
+        assert_eq!(hang(&stock("Socratea exorrhiza", 1460)), 0);
+    }
+
+    #[test]
+    fn rosettes_and_trees_let_their_old_and_shaded_leaves_go() {
+        // A rosette keeps a crown of fronds, far fewer leaves than the about 900 before 0.0.64.
+        let r = stock("Alocasia macrorrhizos", 365);
+        assert!(r.leaf_count() < 450, "{} leaves", r.leaf_count());
+        // A tree keeps few leaves in deep shade under its own crown.
+        let t = stock("Hura crepitans", 730);
+        let best = t.best_leaf_light();
+        let dark = t.living().filter_map(|(_, ph)| ph.leaf.as_ref()).filter(|l| l.light < best * 0.05).count();
+        assert!(dark * 20 < t.leaf_count(), "{dark} of {} leaves in deep shade", t.leaf_count());
+    }
 }

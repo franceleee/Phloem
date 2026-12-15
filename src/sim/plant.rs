@@ -23,6 +23,24 @@ pub const MAX_PHYTOMERS: usize = 3000;
 const MAX_ORDER: u8 = 4;
 /// Radius of a brand new internode, metres.
 const R0: f32 = 0.0015;
+/// A leaf whose daily light stays below this share of the plant's best-lit leaf is let go by the
+/// plant itself: self-shading senescence moves its nitrogen to new, better-lit leaves, so lower and
+/// inner leaves fall as the crown builds up (Ackerly 1999, Oecologia 119:300-310; Hikosaka 2005,
+/// Annals of Botany 95:521-533).
+pub const SHADE_SHED_SHARE: f32 = 0.1;
+/// Health such a shaded leaf loses a day (it yellows and falls in about five weeks).
+const SHADE_SHED_HARM: f32 = 0.03;
+/// Days between new fronds of a palm in the wild: about one a month (Tomlinson 1990, The
+/// Structural Biology of Palms; coconut 12 to 14 a year). A crown holds about leaf life / this
+/// many fronds, and the oldest falls as new ones open (Mauritia flexuosa carries 8 to 20).
+pub const PALM_FROND_DAYS: f32 = 30.0;
+/// Palms and rosettes carry few, big fronds (Corner's rules: stout axes bear big leaves). A grown
+/// plant's frond leaves are this many times the leaf-size gene, so its crown of about a dozen
+/// fronds has about the leaf area the many small fronds had before the crown kept its count (0.0.63).
+const PALM_FROND_SCALE: f32 = 6.0;
+/// The same for a rosette's leaves. Smaller than a palm's: rosette shoots keep opening leaves at
+/// the usual pace, and with 6x leaves rosettes in deep shade ran out of sugar in 3-year runs.
+const ROSETTE_FROND_SCALE: f32 = 3.0;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bud {
@@ -110,6 +128,10 @@ pub struct Phytomer {
     /// joints and the upper main stem; 0 elsewhere). Set by `refresh_geometry`.
     #[serde(default)]
     pub strain: f32,
+    /// A dead frond still hanging from this node (palms whose dead fronds hang as a skirt): drawn
+    /// brown and drooping, no longer part of the plant's leaves. See `Plant::skirt_fronds`.
+    #[serde(default)]
+    pub dead_frond: Option<Leaf>,
 }
 
 /// What the player chose for the coming rest (winter or dry season): drop the leaves or keep them.
@@ -391,6 +413,7 @@ impl Plant {
             pests: 0.0,
             bare_days: 0.0,
             strain: 0.0,
+            dead_frond: None,
         };
         let mut p = Self {
             dna,
@@ -580,7 +603,8 @@ impl Plant {
     }
 
     fn attach_leaf(&mut self, i: usize, start_frac: f32) {
-        let max_area = self.traits.leaf_area;
+        let max_area = self.traits.leaf_area * self.frond_scale();
+        self.phytomers[i].dead_frond = None;
         let ph = &self.phytomers[i];
         let out = Quat::from_axis_angle(ph.dir, ph.azimuth) * perpendicular(ph.dir);
         let area = max_area * start_frac;
@@ -605,6 +629,116 @@ impl Plant {
 
     pub fn living(&self) -> impl Iterator<Item = (usize, &Phytomer)> {
         self.phytomers.iter().enumerate().filter(|(_, p)| !p.dead)
+    }
+
+    /// Daily light of the plant's best-lit leaf (0 with no leaves).
+    pub fn best_leaf_light(&self) -> f32 {
+        self.living().filter_map(|(_, ph)| ph.leaf.as_ref().map(|l| l.light)).fold(0.0, f32::max)
+    }
+
+    /// How many living fronds a palm keeps: its leaf life in months of frond-making
+    /// (`PALM_FROND_DAYS`), at least 3. Leaf life 336 days gives 11. A rosette keeps twice as
+    /// many (see `fronds_past_crown`): its basal shoots open faster and each carries few leaves.
+    pub fn crown_fronds(&self) -> usize {
+        ((self.traits.leaf_life / PALM_FROND_DAYS).round() as usize).max(3)
+    }
+
+    /// How many dead fronds a palm whose dead fronds hang keeps below its crown: half as many as
+    /// its living ones, at least 2. Older ones fall, so the skirt never covers the whole trunk.
+    pub fn skirt_fronds(&self) -> usize {
+        (self.crown_fronds() / 2).max(2)
+    }
+
+    /// The frond each phytomer belongs to, for plants that keep a set number of fronds: a palm's
+    /// every leaf is a frond; a rosette's frond is a basal shoot with all its leaflets (or a single
+    /// leaf on the short main stem). Frond ids are phytomer indices, so a newer frond has a higher
+    /// id. None for branching plants and vines.
+    fn frond_ids(&self) -> Option<Vec<usize>> {
+        match self.body.growth_form {
+            GrowthForm::SingleCrown => Some((0..self.phytomers.len()).collect()),
+            GrowthForm::Rosette => {
+                let mut id: Vec<usize> = (0..self.phytomers.len()).collect();
+                for i in 0..self.phytomers.len() {
+                    let ph = &self.phytomers[i];
+                    if let Some(par) = ph.parent {
+                        if ph.order > 0 && self.phytomers[par].order > 0 {
+                            id[i] = id[par]; // parents come before their children
+                        }
+                    }
+                }
+                Some(id)
+            }
+            _ => None,
+        }
+    }
+
+    /// How many fronds this plant has made so far (palms and rosettes; see `frond_ids`).
+    fn fronds_made(&self) -> usize {
+        self.phytomers
+            .iter()
+            .filter(|ph| ph.order == 0 || ph.parent.is_some_and(|par| self.phytomers[par].order == 0))
+            .count()
+    }
+
+    /// The frond ids, and the id of the oldest frond still in the crown: the newest
+    /// `crown_fronds` fronds of a palm (twice that for a rosette) that carry leaves. Fronds with
+    /// a lower id age out. None for branching plants, vines, or no fronds yet.
+    fn crown_cut(&self) -> Option<(Vec<usize>, usize)> {
+        let ids = self.frond_ids()?;
+        let mut fronds: Vec<usize> = self.living().filter(|(_, ph)| ph.leaf.is_some()).map(|(i, _)| ids[i]).collect();
+        fronds.sort_unstable();
+        fronds.dedup();
+        let keep = self.crown_fronds() * if self.body.growth_form == GrowthForm::Rosette { 2 } else { 1 };
+        let oldest_kept = *fronds.iter().rev().take(keep).last()?;
+        Some((ids, oldest_kept))
+    }
+
+    /// For each phytomer: a leaf on a frond older than the crown (see `crown_cut`), which ages
+    /// out as new fronds open (all false for other growth forms).
+    fn fronds_past_crown(&self) -> Vec<bool> {
+        let mut past = vec![false; self.phytomers.len()];
+        let Some((ids, oldest_kept)) = self.crown_cut() else { return past };
+        for (i, ph) in self.living() {
+            if ph.leaf.is_some() && ids[i] < oldest_kept {
+                past[i] = true;
+            }
+        }
+        past
+    }
+
+    /// How many times the leaf-size gene a new leaf grows to: 1, except for palms and rosettes,
+    /// whose fronds grow from 1 to `PALM_FROND_SCALE` over their first fronds (establishment
+    /// growth: a seedling's first fronds are small, each new one bigger until the crown is grown).
+    fn frond_scale(&self) -> f32 {
+        if !matches!(self.body.growth_form, GrowthForm::SingleCrown | GrowthForm::Rosette) {
+            return 1.0;
+        }
+        let grown = (self.fronds_made() as f32 / self.crown_fronds() as f32).clamp(0.0, 1.0);
+        let full = if self.body.growth_form == GrowthForm::Rosette { ROSETTE_FROND_SCALE } else { PALM_FROND_SCALE };
+        1.0 + (full - 1.0) * grown
+    }
+
+    /// Why the leaf on phytomer `i` is on its way out, if it is: the hover says so.
+    pub fn leaf_going(&self, i: usize) -> Option<&'static str> {
+        let l = self.phytomers.get(i)?.leaf.as_ref()?;
+        if self.fronds_past_crown().get(i).copied().unwrap_or(false) {
+            Some("Oldest frond: it yellows and falls as new ones open")
+        } else if l.age > self.traits.leaf_life {
+            Some("Old leaf: past its leaf life, it yellows and falls")
+        } else if l.age > 10.0 && l.light < self.best_leaf_light() * SHADE_SHED_SHARE {
+            Some("Shaded by its own plant (under a tenth of the best leaf's light): it yellows and falls")
+        } else {
+            None
+        }
+    }
+
+    /// Let the oldest hanging dead fronds fall, keeping at most `skirt_fronds`.
+    fn trim_skirt(&mut self) {
+        let keep = self.skirt_fronds();
+        let hanging = self.living().filter(|(_, ph)| ph.dead_frond.is_some()).map(|(i, _)| i).collect::<Vec<_>>();
+        for &i in hanging.iter().rev().skip(keep) {
+            self.phytomers[i].dead_frond = None;
+        }
     }
 
     pub fn leaf_count(&self) -> usize {
@@ -990,6 +1124,10 @@ impl Plant {
         self.induced *= INDUCE_FADE;
         let defence_now = self.defence_now();
         let seedling_phytomers = self.phytomers.len();
+        // Self-shading: leaves far darker than the plant's best-lit leaf are let go.
+        let shade_line = self.best_leaf_light() * SHADE_SHED_SHARE;
+        // A palm's crown keeps its newest fronds; older ones age out as new ones open.
+        let past_crown = self.fronds_past_crown();
         for (idx, ph) in self.phytomers.iter_mut().enumerate().filter(|(_, p)| !p.dead) {
             let hyd = 1.0 / (1.0 + ph.resist * resist_ref);
             if let Some(l) = &mut ph.leaf {
@@ -1009,8 +1147,11 @@ impl Plant {
                 l.age += 1.0;
                 // Health falls when the leaf is old, loses money for weeks, wilts badly, or freezes.
                 let mut harm = 0.0;
-                if l.age > self.traits.leaf_life {
+                if l.age > self.traits.leaf_life || past_crown[idx] {
                     harm += 0.04;
+                }
+                if l.light < shade_line && l.age > 10.0 {
+                    harm += SHADE_SHED_HARM;
                 }
                 if l.balance < 0.0 && l.age > 10.0 {
                     harm += 0.035;
@@ -1050,10 +1191,16 @@ impl Plant {
                 }
             }
         }
-        // Drop dead leaves; take back half their nitrogen.
+        // Drop dead leaves; take back half their nitrogen. A grown palm whose dead fronds hang
+        // keeps them on the trunk for a while as a skirt (see `skirt_fronds`).
+        let hang = self.body.growth_form == GrowthForm::SingleCrown && self.body.dead_fronds_hang && self.can_flower();
         for (idx, ph) in self.phytomers.iter_mut().enumerate().filter(|(_, p)| !p.dead) {
             if ph.leaf.as_ref().is_some_and(|l| l.health <= 0.02) {
                 let l = ph.leaf.take().unwrap();
+                // Only fronds that die of age hang (not a whole crown dropped for a rest).
+                if hang && (past_crown[idx] || l.age > self.traits.leaf_life) {
+                    ph.dead_frond = Some(Leaf { health: 0.0, water: 0.0, light: 0.0, sapped: 0.0, ..l.clone() });
+                }
                 self.n_pool += l.area * LEAF_N_PER_M2 * l.n_rel * 0.5;
                 self.litter += l.area * LEAF_COST_PER_M2;
                 rep.leaves_lost += 1;
@@ -1062,6 +1209,7 @@ impl Plant {
                 }
             }
         }
+        self.trim_skirt();
 
         // 2. Upkeep of stems and roots (plus photosynthetic green-stem carbon gain).
         for ph in self.phytomers.iter_mut().filter(|p| !p.dead) {
@@ -1335,7 +1483,11 @@ impl Plant {
                     dist[p] = dist[p].min(dist[i].saturating_add(1));
                 }
             }
-            let releaf_light = match gform {
+            let shade_line = self.best_leaf_light() * SHADE_SHED_SHARE;
+            // Never on a frond already aging out of the crown.
+            let crown = self.crown_cut();
+            let leaf_cost = t.leaf_area * self.frond_scale() * 0.15 * LEAF_COST_PER_M2;
+            let releaf_light: f32 = match gform {
                 GrowthForm::Rosette => 0.04,
                 GrowthForm::SingleTip => 0.08,
                 _ if self.body.is_low() => 0.07,
@@ -1346,10 +1498,12 @@ impl Plant {
                 // Rosettes regrow fronds directly from their basal crown after frost or drought,
                 // rather than only at the last 4 segments near a tall growing tip.
                 let tip_ok = gform == GrowthForm::Rosette || dist[i] <= 4;
-                if ph.dead || ph.leaf.is_some() || !tip_ok || ph.light < releaf_light {
+                // Never where a leaf would at once be let go for shade.
+                let past_crown = crown.as_ref().is_some_and(|(ids, oldest)| ids[i] < *oldest);
+                if ph.dead || ph.leaf.is_some() || !tip_ok || past_crown || ph.light < releaf_light.max(shade_line) {
                     continue;
                 }
-                let cost = t.leaf_area * 0.15 * LEAF_COST_PER_M2;
+                let cost = leaf_cost;
                 if ph.sugar + self.root_sugar * 0.02 > cost && rng.random::<f32>() < 0.08 * tf {
                     let from_local = ph.sugar.min(cost);
                     self.phytomers[i].sugar -= from_local;
@@ -1384,13 +1538,17 @@ impl Plant {
         // Apical meristems: lay down a new phytomer every plastochron, tapering near `max_height_m`.
         let mut births: Vec<(usize, bool)> = Vec::new(); // (parent, is_branch)
         let origin_y = self.origin.y;
+        let frond_scale = self.frond_scale();
         for i in 0..n_now {
             let ph = &mut self.phytomers[i];
             if ph.dead || !ph.tip || short_days {
                 continue;
             }
             let h_here = (ph.top().y - origin_y).max(0.0);
-            if h_here >= max_h && ph.dir.y > 0.25 && gform != GrowthForm::SingleTip {
+            // A palm at its full height keeps opening fronds (its crown turns over), it just stops
+            // gaining height: see the short internodes in `spawn`.
+            let crown_form = gform == GrowthForm::SingleCrown;
+            if h_here >= max_h && ph.dir.y > 0.25 && gform != GrowthForm::SingleTip && !crown_form {
                 continue;
             }
             let height_taper = if h_here > max_h * 0.85 {
@@ -1398,7 +1556,10 @@ impl Plant {
             } else {
                 1.0
             };
-            ph.tip_timer += 0.33 * tf * shoot_drive.min(1.5) * thrift * height_taper;
+            // A palm with big fronds opens them more slowly: the leaf area it adds a day stays the
+            // same, and its internodes are longer to match (see `spawn`). (Slowing a rosette's
+            // shoots the same way starved Alocasia and Calathea in 3-year runs, so they keep pace.)
+            ph.tip_timer += 0.33 * tf * shoot_drive.min(1.5) * thrift * if crown_form { 1.0 / frond_scale } else { height_taper };
             if ph.tip_timer >= 1.0 && ph.length >= ph.target_len * 0.7 {
                 let cost = self.new_cost();
                 if self.phytomers[i].sugar >= cost.0 && self.n_pool >= cost.1 * 0.3 {
@@ -1480,7 +1641,8 @@ impl Plant {
     fn new_cost(&self) -> (f32, f32) {
         let t = &self.traits;
         let stem = std::f32::consts::PI * R0 * R0 * t.internode_len * 0.3 * WOOD_C_PER_M3 * t.wood_density * self.body.tissue.wood_k_mult();
-        let leaf = t.leaf_area * 0.15;
+        // A new leaf starts at 15% of its full size (see `attach_leaf`).
+        let leaf = t.leaf_area * self.frond_scale() * 0.15;
         (stem + leaf * LEAF_COST_PER_M2, leaf * LEAF_N_PER_M2)
     }
 
@@ -1561,7 +1723,18 @@ impl Plant {
             GrowthForm::SingleCrown => 0.80,
             _ => 1.0,
         };
-        let target_len = t.internode_len * form_len * (1.0 + 1.2 * t.shade_avoidance * shade) * if order > 0 { 0.85 } else { 1.0 };
+        let mut target_len = t.internode_len * form_len * (1.0 + 1.2 * t.shade_avoidance * shade) * if order > 0 { 0.85 } else { 1.0 };
+        if gform == GrowthForm::SingleCrown {
+            // A palm opens its big fronds more slowly (see `grow`), with longer internodes, so its
+            // trunk rises as fast as before. Near its full height the new fronds sit ever closer
+            // together: the crown keeps turning over while the trunk all but stops.
+            target_len *= self.frond_scale();
+            let max_h = self.body.max_height_m.max(0.25);
+            let h = (top.y - self.origin.y).max(0.0);
+            if h > max_h * 0.85 {
+                target_len = (target_len * ((max_h - h) / (max_h * 0.15)).clamp(0.0, 1.0)).max(0.002);
+            }
+        }
         if branch {
             self.phytomers[parent].axil = Bud::Spent;
         } else {
@@ -1591,6 +1764,7 @@ impl Plant {
             pests: 0.0,
             bare_days: 0.0,
             strain: 0.0,
+            dead_frond: None,
         });
         let idx = self.phytomers.len() - 1;
         self.attach_leaf(idx, 0.15);
@@ -1674,6 +1848,7 @@ impl Plant {
                     self.litter += l.area * LEAF_COST_PER_M2;
                     rep.leaves_lost += 1;
                 }
+                ph.dead_frond = None;
             }
         }
         if let Some(p) = self.phytomers[root].parent {
@@ -1746,7 +1921,10 @@ impl Plant {
         if ph.dead {
             return false;
         }
-        let Some(l) = ph.leaf.take() else { return false };
+        let Some(l) = ph.leaf.take() else {
+            // A hanging dead frond is cut off (its litter was counted when it died).
+            return ph.dead_frond.take().is_some();
+        };
         self.litter += l.area * LEAF_COST_PER_M2;
         self.refresh_geometry();
         true
@@ -1881,8 +2059,10 @@ impl Plant {
             l.area -= take;
             l.bitten = (l.bitten + take / l.max_area.max(1e-6)).min(0.92);
             eaten += take;
+            // Bitten nearly away, the leaf falls: what is left of it is litter, not eaten, so the
+            // snails never take more than their day's share.
             if l.area < l.max_area * 0.08 {
-                eaten += l.area;
+                self.litter += l.area * LEAF_COST_PER_M2;
                 ph.leaf = None;
                 left -= 1;
             }
@@ -1932,9 +2112,10 @@ impl Plant {
             l.area -= take;
             l.chewed += take / l.max_area.max(1e-6);
             eaten += take;
-            // Eaten down to the midrib, the leaf withers and falls.
+            // Eaten down to the midrib, the leaf withers and falls: what is left of it is litter,
+            // not eaten, so the caterpillars never take more than their day's share.
             if l.area < l.max_area * 0.15 {
-                eaten += l.area;
+                self.litter += l.area * LEAF_COST_PER_M2;
                 ph.leaf = None;
                 left -= 1;
             }
@@ -2006,6 +2187,10 @@ impl Plant {
     /// of the plant. `SingleCrown` palms shed mature fronds instead of snapping the apical crown.
     pub fn storm(&mut self, strength: f32, rng: &mut impl Rng) -> usize {
         if self.body.growth_form == GrowthForm::SingleCrown {
+            // The wind tears off the dead fronds hanging below the crown first.
+            for ph in self.phytomers.iter_mut() {
+                ph.dead_frond = None;
+            }
             // Flexible palms shed oldest mature fronds under wind load without harming the apex.
             let mut fronds: Vec<(usize, f32)> = self
                 .living()

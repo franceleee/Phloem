@@ -67,7 +67,7 @@ fn pick(
                 best = (d, HoverTarget::Node(i));
             }
         }
-        if let Some(l) = &ph.leaf {
+        if let Some(l) = ph.leaf.as_ref().or(ph.dead_frond.as_ref()) {
             // Place the leaf's pick/cut handle further out along the petiole/blade so aiming
             // at a leaf stays separated from the stem/branch node.
             let handle = ph.top().lerp(l.pos, 1.25);

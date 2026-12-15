@@ -866,8 +866,8 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
             flower_mesh(&mut sp, &mut sn, &mut sc, f, b, axis, side, up2, r, petal, stamen, ripe, travel, morph);
         }
 
-        // Leaf blade.
-        if let Some(l) = &ph.leaf {
+        // Leaf blade (or a dead frond still hanging below a palm's crown, drawn brown and drooping).
+        if let Some(l) = ph.leaf.as_ref().or(ph.dead_frond.as_ref()) {
             let len = (l.area * 2.2).sqrt();
             let droop = ((1.0 - l.water) * 0.9 + (1.0 - l.health) * 0.4).clamp(0.0, 1.0);
             let dir = (l.out + Vec3::new(0.0, 0.25 - droop * 1.1, 0.0)).normalize();
@@ -1212,7 +1212,7 @@ fn draw_bud_marks(sim: Res<Sim>, mut gizmos: Gizmos, hover: Res<super::interact:
     match (ctrl, hover.target) {
         (true, super::interact::HoverTarget::Leaf(idx)) => {
             if let Some(ph) = p.phytomers.get(idx).filter(|ph| !ph.dead) {
-                if let Some(l) = &ph.leaf {
+                if let Some(l) = ph.leaf.as_ref().or(ph.dead_frond.as_ref()) {
                     let handle = ph.top().lerp(l.pos, 1.25);
                     gizmos.line(ph.top(), l.pos, pal::PRUNE_PREVIEW);
                     gizmos.sphere(Isometry3d::from_translation(handle), 0.008, pal::PRUNE_PREVIEW);

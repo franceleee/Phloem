@@ -777,6 +777,11 @@ fn tooltip(
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     let ui_tip = hovered_tip(&time, &mut state, &tips);
     let info = ui_tip.or_else(|| match hover.target {
+        HoverTarget::Leaf(i) if p.phytomers.get(i).is_some_and(|ph| ph.leaf.is_none() && ph.dead_frond.is_some()) => Some(format!(
+            "Dead frond\nHangs below the crown until newer dead fronds push it off (at most {} hang) or a storm tears it away.\n{}",
+            p.skirt_fronds(),
+            if ctrl { "Prune: cuts the dead frond off" } else { "Ctrl+click to cut it off" }
+        )),
         HoverTarget::Leaf(i) => p.phytomers.get(i).and_then(|ph| ph.leaf.as_ref()).map(|l| {
             let mut s = format!(
                 "Leaf\nLight {}   Water {}\nNet today {:+.4} g sugar, on average {:+.4} g a day\nHealth {}   Nitrogen {}\nAge {:.0} days   Size {:.1} cm2",
@@ -791,6 +796,10 @@ fn tooltip(
             );
             if l.balance < -0.0005 {
                 s.push_str("\nCosts more than it earns");
+            }
+            if let Some(why) = p.leaf_going(i) {
+                s.push('\n');
+                s.push_str(why);
             }
             if l.age < TENDER_LEAF_DAYS && p.season_rest.kind == Rest::Cold {
                 s.push_str("\nYoung, tender leaf (frost-sensitive)");

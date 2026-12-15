@@ -563,6 +563,15 @@ fn build_page_structure(parent: &mut ChildSpawnerCommands, st: &StudioState, pre
         r.spawn((Text::new(format!("{:.2} m", b.max_height_m)), font(TYPE_SMALL), TextColor(TEXT), Node { width: px(54), ..default() }));
         r.spawn(button("+", Action::StudioAdjustHeight(1), tip));
     });
+    if b.growth_form == GrowthForm::SingleCrown {
+        choice_row(parent, "Dead fronds", if b.dead_fronds_hang { "Hang as a skirt" } else { "Fall clean" }.to_string(), Action::StudioToggleDeadFronds,
+            "Dead fronds (single crown)\nFall clean: each dead frond drops at once (palms with a crownshaft, such as Roystonea). Hang as a skirt: once the plant is old enough to flower, fronds that die of age hang brown below the crown, at most half as many as its living fronds; older ones fall, and storms tear them off (such as Licuala).");
+    } else {
+        parent.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+            r.spawn((Text::new("Dead fronds"), font(TYPE_SMALL), TextColor(DISABLED), Node { width: px(118), ..default() }));
+            r.spawn((Text::new("Not used: only a single crown keeps dead fronds."), font(TYPE_SMALL), TextColor(DISABLED)));
+        });
+    }
 
     section(parent, "Stem");
     morph_row(parent, 0, "Stem thickness", format!("{:.2}x", m.stem_taper), "Stem thickness (drawing)\nWidens or slims the drawn stems. In the simulation the stem thickens with the leaves it carries and with Wood density.");
@@ -1024,6 +1033,11 @@ fn handle_actions(
             Action::StudioCycleBodyPlan => {
                 st.plant.body_plan = st.plant.body_plan.next();
                 st.ui_dirty = true;
+            }
+            Action::StudioToggleDeadFronds => {
+                st.plant.body.dead_fronds_hang = !st.plant.body.dead_fronds_hang;
+                st.ui_dirty = true;
+                st.preview_dirty = true;
             }
             Action::StudioCycleVectorKind => {
                 st.plant.body.tissue = st.plant.body.tissue.next();
