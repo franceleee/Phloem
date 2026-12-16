@@ -78,6 +78,7 @@ pub enum Action {
     Gaea,
     GaeaToggle(usize),
     GaeaFill(usize),
+    GaeaGrow(u32),
     GaeaEvent(usize),
     /// Gaea: when the paper neighbours show flowers and fruit (Auto, On, Off).
     GaeaBloomMode,
@@ -280,7 +281,7 @@ impl Action {
             Action::Start(2) => "start_stem",
             Action::Start(_) => "start_roots",
             Action::Species(_) | Action::CatalogSpecies(_) | Action::SpeciesFilter(_) => "species",
-            Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaEvent(_) | Action::GaeaBloomMode | Action::GaeaBloomParam(..) | Action::GaeaBloomDefaults | Action::GaeaBloomSave => "gaea",
+            Action::Gaea | Action::GaeaToggle(_) | Action::GaeaFill(_) | Action::GaeaGrow(_) | Action::GaeaEvent(_) | Action::GaeaBloomMode | Action::GaeaBloomParam(..) | Action::GaeaBloomDefaults | Action::GaeaBloomSave => "gaea",
             Action::HistoryOption(_) | Action::ConfirmHistory | Action::CancelHistory | Action::GameHistory(_) | Action::LoadPoint(_) => "history",
             Action::OpenStudio
             | Action::CloseStudio

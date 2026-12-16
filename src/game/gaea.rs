@@ -131,6 +131,7 @@ fn gaea_input(
                 1 => sim.0.gaea_fill_sugar(),
                 _ => sim.0.gaea_fill_nitrogen(),
             },
+            Action::GaeaGrow(days) => sim.0.gaea_grow_days(days),
             Action::GaeaEvent(i) => sim.0.gaea_event(EVENTS[i].0),
             Action::GaeaBloomMode => {
                 *mode = mode.next();
@@ -209,10 +210,12 @@ fn gaea_rebuild(mut commands: Commands, mut view: ResMut<GaeaView>, old: Query<E
                             }
                         });
                         section(p, "Your plant");
-                        p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
+                        p.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
                             row.spawn(button("Fill water", Action::GaeaFill(0), "Fill water\nFills every soil layer with water and tops up your plant's water."));
                             row.spawn(button("Fill sugar", Action::GaeaFill(1), "Fill sugar\nFills your plant's stored sugar: enough for the meter and for the coming winter or dry season."));
                             row.spawn(button("Fill nitrogen", Action::GaeaFill(2), "Fill nitrogen\nGives your plant the nitrogen its leaves need."));
+                            row.spawn(button("Grow 1 year", Action::GaeaGrow(365), "Grow 1 year\nGrows your plant forward by one year right away with full water and nitrogen."));
+                            row.spawn(button("Grow 3 years", Action::GaeaGrow(1095), "Grow 3 years\nGrows your plant forward by three years right away with full water and nitrogen so you can inspect a fully formed tree."));
                         });
                         section(p, "Faster speeds");
                         p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
