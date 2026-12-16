@@ -25,6 +25,10 @@ pub struct PlantMeshes {
     /// Stems wrapped in the species' own bark (paper look, a species whose card shows bark).
     bark: Handle<Mesh>,
     leaves: Handle<Mesh>,
+    /// Optional rendered 3D trunk GLB entity (for practice / custom trunk models).
+    trunk_entity: Entity,
+    trunk_mesh: Handle<Mesh>,
+    trunk_mat: Handle<StandardMaterial>,
     /// The species card the plant wears now (paper look), by binomial or custom id; None: drawn leaves.
     kit: Option<String>,
     /// Generation of the custom organ texture cache last bound.
@@ -108,8 +112,9 @@ pub struct PlantMats {
     pub bark: Handle<StandardMaterial>,
     /// The leaves are cut from the species' card: drawn with an alpha cut, not as solid blades.
     pub leaf_cut: bool,
-    /// The veined leaf of the drawn (3D) look.
-    veins: Option<Handle<Image>>,
+    /// Shared procedural paper-craft leaf albedo & normal map for drawn / unskinned leaves.
+    paper_leaf: Handle<Image>,
+    paper_leaf_normal: Handle<Image>,
     /// Fallback painted bark texture so every woody species wears real bark on its 3D frame.
     default_bark: Option<Handle<Image>>,
 }
@@ -118,7 +123,9 @@ pub struct PlantMats {
 const SWAY_STEP: f32 = 1.0 / 30.0;
 
 fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
-    let veins = super::textures::load(&mut images, "leaves", super::textures::LEAVES);
+    let (paper_albedo_img, paper_normal_img) = super::paper_leaf::build_shared_paper_leaf_textures();
+    let paper_leaf = images.add(paper_albedo_img);
+    let paper_leaf_normal = images.add(paper_normal_img);
     let default_bark = super::textures::load(&mut images, "bark", super::textures::BARK);
     let (s, bk, l, sway) = plant_meshes_swaying(&sim.0.player, None);
     let stems = meshes.add(s);
@@ -128,18 +135,32 @@ fn spawn_plant_meshes(mut commands: Commands, sim: Res<Sim>, mut meshes: ResMut<
     let bark_mat = materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: default_bark.clone(), perceptual_roughness: 0.9, ..default() });
     let leaf_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
-        // The veined leaf from Franz's coffee card; the vertex colours still carry health and season.
-        base_color_texture: veins.clone(),
-        perceptual_roughness: 0.7,
+        // Procedural handmade paper-craft leaf (raised veins, crease shadows, matte paper grain).
+        base_color_texture: Some(paper_leaf.clone()),
+        normal_map_texture: Some(paper_leaf_normal.clone()),
+        perceptual_roughness: super::paper_leaf::PAPER_LEAF_ROUGHNESS,
+        reflectance: super::paper_leaf::PAPER_LEAF_REFLECTANCE,
         double_sided: true,
         cull_mode: None,
         ..default()
     });
-    commands.insert_resource(PlantMats { stem: stem_mat.clone(), leaf: leaf_mat.clone(), bark: bark_mat.clone(), leaf_cut: false, veins, default_bark });
+    commands.insert_resource(PlantMats { stem: stem_mat.clone(), leaf: leaf_mat.clone(), bark: bark_mat.clone(), leaf_cut: false, paper_leaf, paper_leaf_normal, default_bark });
     commands.spawn((Mesh3d(stems.clone()), MeshMaterial3d(stem_mat)));
     commands.spawn((Mesh3d(bark.clone()), MeshMaterial3d(bark_mat)));
     commands.spawn((Mesh3d(leaves.clone()), MeshMaterial3d(leaf_mat)));
-    commands.insert_resource(PlantMeshes { stems, bark, leaves, kit: None, custom_gen: 0, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
+    let trunk_mesh = meshes.add(build_mesh(Vec::new(), Vec::new(), Vec::new()));
+    let trunk_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.92,
+        reflectance: super::paper_leaf::PAPER_LEAF_REFLECTANCE,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    let trunk_entity = commands
+        .spawn((Mesh3d(trunk_mesh.clone()), MeshMaterial3d(trunk_mat.clone()), Transform::default(), Visibility::Hidden))
+        .id();
+    commands.insert_resource(PlantMeshes { stems, bark, leaves, trunk_entity, trunk_mesh, trunk_mat, kit: None, custom_gen: 0, built_version: sim.0.version, since: 0.0, sway, sway_since: 0.0, at_rest: true });
 }
 
 /// The species card your plant should wear: with the paper look on, its species' kit (using its
@@ -170,6 +191,7 @@ fn rebuild_plant(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut ribs: ResMut<LeafRibs>,
+    mut trunk_q: Query<(&mut Transform, &mut Visibility)>,
 ) {
     pm.since += time.delta_secs();
     // Prefer custom Plant Studio textures when this plant has a custom_id or an in-place binomial override.
@@ -197,21 +219,33 @@ fn rebuild_plant(
     if want_key != pm.kit || custom_gen != pm.custom_gen {
         pm.kit = want_key;
         pm.custom_gen = custom_gen;
-        let (leaf_img, bark_img) = if let Some(dyn_org) = &custom_dyn {
-            (dyn_org.leaf_handle.clone(), dyn_org.bark_handle.clone())
+        let (leaf_img, leaf_nrm, bark_img) = if let Some(dyn_org) = &custom_dyn {
+            (dyn_org.leaf_handle.clone(), dyn_org.leaf_normal_handle.clone(), dyn_org.bark_handle.clone())
         } else {
             let static_kit = wanted_kit(&sim, &look, &gaea);
-            let l = static_kit.and_then(|k| super::textures::load(&mut images, k.binomial, k.leaf));
+            let (l, ln) = static_kit
+                .map(|k| super::paper_leaf::load_leaf_with_normal(&mut images, k.binomial, k.leaf))
+                .unwrap_or((None, None));
             let b = static_kit.and_then(|k| k.bark).and_then(|b| super::textures::load(&mut images, "bark", b));
-            (l, b)
+            (l, ln, b)
         };
         mats.leaf_cut = leaf_img.is_some();
         if let Some(mut m) = materials.get_mut(&mats.leaf) {
             m.alpha_mode = if leaf_img.is_some() { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque };
-            m.base_color_texture = leaf_img.or_else(|| mats.veins.clone());
+            m.base_color_texture = leaf_img.or_else(|| Some(mats.paper_leaf.clone()));
+            m.normal_map_texture = if mats.leaf_cut { leaf_nrm } else { Some(mats.paper_leaf_normal.clone()) };
         }
         if let Some(mut m) = materials.get_mut(&mats.bark) {
             m.base_color_texture = bark_img.or_else(|| mats.default_bark.clone());
+        }
+        if let Some(trunk) = custom_dyn.as_ref().and_then(|d| d.trunk_model.as_ref()) {
+            if let Some(mut tm) = meshes.get_mut(&pm.trunk_mesh) {
+                *tm = trunk.mesh.clone();
+            }
+            if let Some(mut tmat) = materials.get_mut(&pm.trunk_mat) {
+                tmat.base_color_texture = trunk.base_color_texture.clone();
+                tmat.normal_map_texture = trunk.normal_map_texture.clone();
+            }
         }
         pm.built_version = u64::MAX;
         pm.since = 1.0;
@@ -227,7 +261,23 @@ fn rebuild_plant(
     }
     pm.since = 0.0;
     pm.built_version = sim.0.version;
-    let (s, bk, l, sway) = plant_meshes_swaying_view(&sim.0.player, kit_view);
+    let active_trunk = custom_dyn.as_ref().and_then(|d| d.trunk_model.as_ref());
+    let (s, bk, l, sway) = if let Some(trunk) = active_trunk {
+        let base = sim.0.player.phytomers.first().map(|ph| ph.base).unwrap_or(Vec3::ZERO);
+        let scale = sim.0.player.height().max(0.45);
+        if let Ok((mut tf, mut vis)) = trunk_q.get_mut(pm.trunk_entity) {
+            tf.translation = base;
+            tf.scale = Vec3::splat(scale);
+            *vis = Visibility::Inherited;
+        }
+        let (l, sway) = build_trunk_model_leaves(&sim.0.player, trunk, base, scale);
+        (build_mesh(Vec::new(), Vec::new(), Vec::new()), build_mesh(Vec::new(), Vec::new(), Vec::new()), l, sway)
+    } else {
+        if let Ok((_, mut vis)) = trunk_q.get_mut(pm.trunk_entity) {
+            *vis = Visibility::Hidden;
+        }
+        plant_meshes_swaying_view(&sim.0.player, kit_view)
+    };
     ribs.0 = leaf_ribs(&sim.0.player, kit_view);
     if let Some(mut m) = meshes.get_mut(&pm.stems) {
         *m = s;
@@ -321,8 +371,17 @@ pub fn leaf_shape(hue_gene: f32) -> LeafShape {
 fn half_width(shape: LeafShape, t: f32) -> f32 {
     let s = (t * std::f32::consts::PI).sin().max(0.0);
     match shape {
-        LeafShape::Oval => 0.26 * s.powf(0.8) * (1.15 - 0.4 * t),
-        LeafShape::Lance => 0.12 * s.powf(0.7),
+        LeafShape::Oval => {
+            // Fuller ovate-acuminate curve with a graceful pointed tip (paper-cut silhouette).
+            let tip_taper = if t > 0.78 {
+                let u = ((t - 0.78) / 0.22).clamp(0.0, 1.0);
+                1.0 - 0.24 * u * u
+            } else {
+                1.0
+            };
+            0.29 * s.powf(0.76) * (1.16 - 0.36 * t) * tip_taper
+        }
+        LeafShape::Lance => 0.13 * s.powf(0.7),
         LeafShape::Heart => 0.30 * s.powf(0.55) * (1.25 - 0.75 * t),
         LeafShape::Lobed => 0.25 * s.powf(0.8) * (0.72 + 0.28 * (t * 5.0 * std::f32::consts::PI).cos().abs()),
     }
@@ -331,8 +390,8 @@ fn half_width(shape: LeafShape, t: f32) -> f32 {
 /// Strain above which a stem shows it is overloaded.
 const STRAIN_SHOWN: f32 = 0.45;
 
-/// Points along the midrib where the blade outline is sampled.
-const LEAF_STEPS: [f32; 7] = [0.0, 0.12, 0.28, 0.45, 0.62, 0.80, 1.0];
+/// Points along the midrib where the blade outline is sampled (smooth razor-cut paper curve).
+const LEAF_STEPS: [f32; 11] = [0.0, 0.08, 0.18, 0.28, 0.39, 0.50, 0.61, 0.72, 0.82, 0.91, 1.0];
 
 /// Finer points along the midrib for a bitten leaf, so the round bites show.
 const LEAF_STEPS_FINE: [f32; 17] = [0.0, 0.0625, 0.125, 0.1875, 0.25, 0.3125, 0.375, 0.4375, 0.5, 0.5625, 0.625, 0.6875, 0.75, 0.8125, 0.875, 0.9375, 1.0];
@@ -423,12 +482,13 @@ fn damage_tint(c: [f32; 4], cut: f32, sapped: f32, mould_seed: f32) -> [f32; 4] 
 /// One leaf blade: a curved midrib with a slight V-fold, outline from the species' shape. Snail
 /// bites (`bitten`) cut round notches out of its edge; aphid damage (`sapped`) curls it.
 #[allow(clippy::too_many_arguments)]
-fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, phase: f32, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color, bitten: f32, chewed: f32, seed: u32, sapped: f32) {
-    let edge = lin(shade(col, 0.9));
-    let rib = lin(pal::mix(col, pal::VEIN, 0.22));
-    let tipc = lin(pal::mix(col, pal::VEIN, 0.08));
+fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, lt: &mut Vec<[f32; 4]>, phase: f32, shape: LeafShape, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, col: Color, bitten: f32, chewed: f32, seed: u32, sapped: f32) {
+    let edge = lin(shade(col, 0.92));
+    let rib = lin(pal::mix(col, pal::VEIN, 0.14));
+    let tipc = lin(pal::mix(col, pal::VEIN, 0.06));
     let fold_k = 0.25 + 0.9 * sapped;
     let droop = (droop + 0.3 * sapped).min(1.2);
+    let tangent = [side.x, side.y, side.z, 1.0];
     // Heart leaves start a little past the node so the notch shows.
     let start = if shape == LeafShape::Heart { 0.06 } else { 0.0 };
     let point = |t: f32| -> (Vec3, Vec3, Vec3, f32, f32) {
@@ -457,11 +517,14 @@ fn leaf_blade(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32;
         // Right half
         tri(lp, ln, lc, prev.0, cur.2, prev.2, rib, er1, er0);
         tri(lp, ln, lc, prev.0, cur.0, cur.2, rib, rc, er1);
-        // The veined leaf from the atlas: midrib along the middle, edges at its rims.
+        // Direct [0..1] UVs into the shared procedural paper-craft leaf texture (v=1 base, v=0 tip).
         let t0 = steps[k - 1];
-        let uv = super::tree_shapes::vein_uv;
+        let uv = |tt: f32, across: f32| -> [f32; 2] {
+            [(across.clamp(-1.0, 1.0) + 1.0) * 0.5, 1.0 - tt.clamp(0.0, 1.0)]
+        };
         let (l0, l1, r0, r1) = (-(1.0 - prev.3), -(1.0 - cur.3), 1.0 - prev.4, 1.0 - cur.4);
         lu.extend([uv(t0, 0.0), uv(t0, l0), uv(t, l1), uv(t0, 0.0), uv(t, l1), uv(t, 0.0), uv(t0, 0.0), uv(t, r1), uv(t0, r0), uv(t0, 0.0), uv(t, 0.0), uv(t, r1)]);
+        lt.extend([tangent; 12]);
         // How far each point swings: grows toward the tip; the edges flutter a little more.
         let (m0, e0, m1, e1) = (t0 * len, t0 * len * 1.2, t * len, t * len * 1.2);
         let r = |x: f32| [x, phase];
@@ -603,12 +666,13 @@ fn root_flare(bp: &mut Vec<[f32; 3]>, bn: &mut Vec<[f32; 3]>, bc: &mut Vec<[f32;
 /// A real 3D tapered 3-sided petiole stalk connecting the stem solidly into the leaf base,
 /// with darker AO at the node socket so leaves never look detached or floating.
 #[allow(clippy::too_many_arguments)]
-fn petiole_tube(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, start: Vec3, end: Vec3, r: f32, col: Color, patch_uv: [f32; 2], phase: f32, end_reach: f32) {
+fn petiole_tube(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, lt: &mut Vec<[f32; 4]>, start: Vec3, end: Vec3, r: f32, col: Color, patch_uv: [f32; 2], phase: f32, end_reach: f32) {
     let axis = (end - start).normalize_or(Vec3::X);
     let side = if axis.y.abs() < 0.92 { axis.cross(Vec3::Y).normalize() } else { axis.cross(Vec3::X).normalize() };
     let up = side.cross(axis);
     let base_c = lin(shade(col, 0.72));
     let tip_c = lin(shade(col, 0.95));
+    let tangent = [side.x, side.y, side.z, 1.0];
     let pt = |c: Vec3, rad: f32, k: usize| {
         let a = k as f32 / 3.0 * std::f32::consts::TAU;
         c + (side * a.cos() + up * a.sin()) * rad
@@ -619,6 +683,7 @@ fn petiole_tube(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f3
         tri(lp, ln, lc, a0, b0, b1, base_c, tip_c, tip_c);
         tri(lp, ln, lc, a0, b1, a1, base_c, tip_c, base_c);
         lu.extend([patch_uv; 6]);
+        lt.extend([tangent; 6]);
         lr.extend([[0.0, phase], [end_reach, phase], [end_reach, phase], [0.0, phase], [end_reach, phase], [0.0, phase]]);
     }
 }
@@ -642,7 +707,7 @@ fn leaf_colour(start: Color, l: &Leaf) -> Color {
 /// lateral camber (5 columns across), baked 3D hemisphere/sun/AO vertex shading so the texture
 /// carries rich botanical detail over a tactile low-poly 3D frame (Metroid Prime 3 style).
 #[allow(clippy::too_many_arguments)]
-fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, k: OrganView, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, body: crate::sim::structure::PlantBody, morph: Option<&Morphology>, bitten: f32, chewed: f32, seed: u32, sapped: f32) {
+fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 4]>, lr: &mut Vec<[f32; 2]>, lu: &mut Vec<[f32; 2]>, lt: &mut Vec<[f32; 4]>, k: OrganView, phase: f32, base: Vec3, dir: Vec3, side: Vec3, normal: Vec3, len: f32, droop: f32, tint: [f32; 4], crown_ao: f32, flip: bool, body: crate::sim::structure::PlantBody, morph: Option<&Morphology>, bitten: f32, chewed: f32, seed: u32, sapped: f32) {
     let width_mul = morph.map(|m| m.leaf_width).unwrap_or(1.0);
     let arch_mul = morph.map(|m| 0.4 + m.leaf_arch * 1.7).unwrap_or(1.0);
     // Aphid damage curls the blade.
@@ -700,6 +765,9 @@ fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 
         let cut = if s.abs() > 0.9 { (s - cut_s(t, s)).abs() } else { 0.0 };
         damage_tint(c, cut, sapped, hash01(seed, 1000 + ((t * 40.0) as u32) * 7 + ((s + 1.0) * 2.0) as u32))
     };
+    let t_dir = if flip { -side } else { side };
+    let t_w = if flip { -1.0 } else { 1.0 };
+    let tangent = [t_dir.x, t_dir.y, t_dir.z, t_w];
     let rows = if bitten >= 0.01 || chewed >= 0.01 { 16 } else { CARD_ROWS };
     for r in 0..rows {
         let ta = t0 + (t1 - t0) * r as f32 / rows as f32;
@@ -713,6 +781,7 @@ fn card_leaf(lp: &mut Vec<[f32; 3]>, ln: &mut Vec<[f32; 3]>, lc: &mut Vec<[f32; 
             tri(lp, ln, lc, p00, p10, p11, c00, c10, c11);
             tri(lp, ln, lc, p00, p11, p01, vert_col(ta, sa, n2), vert_col(tb, sb, n2), c01);
             lu.extend([uv(ta, sa), uv(ta, sb), uv(tb, sb), uv(ta, sa), uv(tb, sb), uv(tb, sa)]);
+            lt.extend([tangent; 6]);
             lr.extend([reach(ta, sa), reach(ta, sb), reach(tb, sb), reach(ta, sa), reach(tb, sb), reach(tb, sa)]);
         }
     }
@@ -740,6 +809,7 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
     let (mut lp, mut ln, mut lc) = (Vec::new(), Vec::new(), Vec::new());
     let mut lr: Vec<[f32; 2]> = Vec::new();
     let mut lu: Vec<[f32; 2]> = Vec::new();
+    let mut lt: Vec<[f32; 4]> = Vec::new();
     let morph = p.custom_morphology.as_ref();
     let surf = p.custom_surface.as_ref();
     let green = surf.map(|s| Color::srgb(s.leaf_tint[0], s.leaf_tint[1], s.leaf_tint[2])).unwrap_or_else(|| species_green(p.traits.hue));
@@ -900,8 +970,8 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
                 let leaf_base = ph.top() + dir * petiole_len;
                 let pet_r = (r * 0.38).clamp(0.0012, 0.0045);
                 let start_in_stem = ph.top() - dir * (r * 0.35);
-                petiole_tube(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, start_in_stem, leaf_base + dir * 0.002, pet_r, pal::mix(pal::STEM_GREEN, col, 0.3), [k.patch_u, 0.5], phase, petiole_len * 0.25);
-                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, body, morph, l.bitten, l.chewed, i as u32, l.sapped);
+                petiole_tube(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, &mut lt, start_in_stem, leaf_base + dir * 0.002, pet_r, pal::mix(pal::STEM_GREEN, col, 0.3), [k.patch_u, 0.5], phase, petiole_len * 0.25);
+                card_leaf(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, &mut lt, k, phase, leaf_base, dir, side, normal, len, droop, organs::tint(col, mean), crown_ao, flip, body, morph, l.bitten, l.chewed, i as u32, l.sapped);
                 honeydew(&mut sp, &mut sn, &mut sc, i as u32, leaf_base, dir, side, normal, len, l.sapped);
                 continue;
             }
@@ -911,23 +981,117 @@ pub fn plant_meshes_swaying_view(p: &Plant, kit: Option<OrganView>) -> (Mesh, Me
             // A dark ink outline: a slightly larger blade just under the leaf, so your plant stands
             // out from the cream-edged paper cut-outs round it.
             let rim = pal::mix(pal::PLAYER_RIM, col, 0.15);
-            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base - dir * (len * 0.03) - normal * 0.0012, dir, side, normal, len * 1.09, droop, rim, l.bitten, l.chewed, i as u32, l.sapped);
-            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, phase, shape, base, dir, side, normal, len, droop, col, l.bitten, l.chewed, i as u32, l.sapped);
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, &mut lt, phase, shape, base - dir * (len * 0.03) - normal * 0.0012, dir, side, normal, len * 1.09, droop, rim, l.bitten, l.chewed, i as u32, l.sapped);
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, &mut lt, phase, shape, base, dir, side, normal, len, droop, col, l.bitten, l.chewed, i as u32, l.sapped);
             honeydew(&mut sp, &mut sn, &mut sc, i as u32, base, dir, side, normal, len, l.sapped);
             // Petiole: a thin sliver from the node to the blade (held still at the node).
             let pc = lin(pal::STEM_GREEN);
+            let pet_tan = [side.x, side.y, side.z, 1.0];
             tri(&mut lp, &mut ln, &mut lc, ph.top(), base + side * 0.001, base - side * 0.001, pc, pc, pc);
             lr.extend([[0.0, phase]; 3]);
-            lu.extend([super::tree_shapes::LEAF_ATLAS_SOLID; 3]);
+            lu.extend([[0.5, 0.98]; 3]);
+            lt.extend([pet_tan; 3]);
         }
     }
     debug_assert_eq!(lp.len(), lr.len());
     debug_assert_eq!(lp.len(), lu.len());
+    debug_assert_eq!(lp.len(), lt.len());
     let sway = if lp.is_empty() { LeafSway::default() } else { LeafSway { rest: lp.clone(), reach: lr } };
     let mut bark_mesh = build_mesh(bp, bn, bc);
     bu.resize(bark_mesh.count_vertices(), [0.0, 0.0]);
     bark_mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, bu);
-    (build_mesh(sp, sn, sc), bark_mesh, super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu), sway)
+    let mut leaf_mesh = super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu);
+    lt.resize(leaf_mesh.count_vertices(), [1.0, 0.0, 0.0, 1.0]);
+    leaf_mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, lt);
+    (build_mesh(sp, sn, sc), bark_mesh, leaf_mesh, sway)
+}
+
+/// Populate a rendered 3D trunk GLB's detected twig anchors with procedural paper-craft leaves
+/// (matte paper texture + tangent-space vein normal map, zero per-species leaf PNG needed).
+fn build_trunk_model_leaves(p: &Plant, trunk: &super::glb_trunk::LoadedTrunk, base: Vec3, scale: f32) -> (Mesh, LeafSway) {
+    let (mut lp, mut ln, mut lc) = (Vec::new(), Vec::new(), Vec::new());
+    let mut lr: Vec<[f32; 2]> = Vec::new();
+    let mut lu: Vec<[f32; 2]> = Vec::new();
+    let mut lt: Vec<[f32; 4]> = Vec::new();
+
+    // Derive live health/water/nitrogen state from the simulated plant's living leaves.
+    let mut n_leaves = 0u32;
+    let (mut health_sum, mut water_sum, mut n_sum) = (0.0f32, 0.0f32, 0.0f32);
+    for (_, ph) in p.living() {
+        if let Some(l) = &ph.leaf {
+            n_leaves += 1;
+            health_sum += l.health;
+            water_sum += l.water;
+            n_sum += l.n_rel;
+        }
+    }
+    // If the plant has shed all its leaves (winter/dry rest), show the bare rendered trunk.
+    if n_leaves == 0 {
+        let mut empty = super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu);
+        empty.insert_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0, 0.0, 0.0, 1.0]; empty.count_vertices()]);
+        return (empty, LeafSway::default());
+    }
+    let avg_health = (health_sum / n_leaves as f32).clamp(0.0, 1.0);
+    let avg_water = (water_sum / n_leaves as f32).clamp(0.0, 1.0);
+    let avg_n = (n_sum / n_leaves as f32).clamp(0.0, 1.0);
+    let droop = ((1.0 - avg_water) * 0.9 + (1.0 - avg_health) * 0.4).clamp(0.0, 1.0);
+
+    let green = p
+        .custom_surface
+        .as_ref()
+        .map(|s| Color::srgb(s.leaf_tint[0], s.leaf_tint[1], s.leaf_tint[2]))
+        .unwrap_or_else(|| species_green(p.traits.hue));
+    let mut col_base = green;
+    let yellow = ((1.0 - avg_n) * 0.7).max((1.0 - avg_health) * 1.1).clamp(0.0, 1.0);
+    col_base = pal::mix(col_base, pal::LEAF_YELLOW, yellow);
+    if avg_health < 0.4 {
+        col_base = pal::mix(col_base, pal::LEAF_DEAD, (0.4 - avg_health) / 0.4);
+    }
+    col_base = pal::mix(col_base, pal::LEAF_DRY, (1.0 - avg_water) * 0.35);
+
+    let width_mul = p.custom_morphology.as_ref().map(|m| m.leaf_width).unwrap_or(1.0);
+    let leaf_scale = (0.115 * (0.75 + 0.25 * width_mul)).clamp(0.08, 0.17) * scale;
+
+    for (ti, twig) in trunk.twigs.iter().enumerate() {
+        let anchor = base + twig.pos * scale;
+        let out = twig.dir.normalize_or(Vec3::Y);
+        let right = if out.y.abs() < 0.92 { out.cross(Vec3::Y).normalize() } else { out.cross(Vec3::X).normalize() };
+        let up = right.cross(out).normalize_or(Vec3::Y);
+        let crown_ao = (0.76 + 0.24 * ((twig.pos.y - 0.35) / 0.65).clamp(0.0, 1.0)).clamp(0.72, 1.02);
+
+        // Two opposite decussate pairs (4 leaves) per twig tip, matching Cinchona's opposite phyllotaxis.
+        for k in 0..4u32 {
+            let seed = ti as u32 * 17 + k;
+            let yaw = (k as f32 * 0.5 + 0.25 * hash01(seed, 3)) * std::f32::consts::PI;
+            let pitch = 0.22 + 0.42 * hash01(seed, 5) - droop * 0.45;
+            let dir = (out * 0.72 + (right * yaw.cos() + up * yaw.sin()) * 0.65 + Vec3::Y * pitch).normalize_or(out);
+            let side = {
+                let s = dir.cross(Vec3::Y);
+                if s.length_squared() < 1e-6 { Vec3::X } else { s.normalize() }
+            };
+            let normal = side.cross(dir);
+            let len = leaf_scale * (0.78 + 0.44 * hash01(seed, 11));
+            let phase = hash01(seed, 19) * std::f32::consts::TAU;
+            let vary = (0.88 + 0.24 * hash01(seed, 29)) * crown_ao;
+            let col = shade(col_base, vary);
+            let leaf_base = anchor + dir * (len * 0.08);
+            leaf_blade(&mut lp, &mut ln, &mut lc, &mut lr, &mut lu, &mut lt, phase, LeafShape::Oval, leaf_base, dir, side, normal, len, droop, col, 0.0, 0.0, seed, 0.0);
+            // Short petiole bridging the twig anchor directly into the leaf base.
+            let pc = lin(pal::mix(pal::STEM_GREEN, col, 0.4));
+            let pet_tan = [side.x, side.y, side.z, 1.0];
+            let pw = (len * 0.025).clamp(0.001, 0.004);
+            tri(&mut lp, &mut ln, &mut lc, anchor, leaf_base + side * pw, leaf_base - side * pw, pc, pc, pc);
+            lr.extend([[0.0, phase]; 3]);
+            lu.extend([[0.5, 0.98]; 3]);
+            lt.extend([pet_tan; 3]);
+        }
+    }
+
+    let sway = if lp.is_empty() { LeafSway::default() } else { LeafSway { rest: lp.clone(), reach: lr } };
+    let mut leaf_mesh = super::tree_shapes::with_uvs(build_mesh(lp, ln, lc), lu);
+    lt.resize(leaf_mesh.count_vertices(), [1.0, 0.0, 0.0, 1.0]);
+    leaf_mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, lt);
+    (leaf_mesh, sway)
 }
 
 /// The plant's petal and ripe-fruit colours, fixed by its custom surface style or DNA.

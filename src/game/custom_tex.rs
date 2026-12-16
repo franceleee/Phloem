@@ -55,14 +55,17 @@ impl OrganView {
     }
 }
 
-/// Owned runtime organ kit loaded from `plants/<id>/leaf.png` and `bark.png`.
+/// Owned runtime organ kit loaded from `plants/<id>/leaf.png`, `bark.png`, and optional `trunk.glb`.
 #[derive(Clone, Debug)]
 pub struct DynamicOrgan {
     pub view: OrganView,
     pub leaf_handle: Option<Handle<Image>>,
+    pub leaf_normal_handle: Option<Handle<Image>>,
     pub bark_handle: Option<Handle<Image>>,
+    pub trunk_model: Option<super::glb_trunk::LoadedTrunk>,
     pub leaf_mtime: Option<SystemTime>,
     pub bark_mtime: Option<SystemTime>,
+    pub trunk_mtime: Option<SystemTime>,
     /// Incremented whenever the textures reload from disk so `plant_render` refreshes.
     pub generation: u64,
 }
@@ -91,17 +94,23 @@ impl CustomOrganCache {
         let bark_file = plant.surface.bark_texture.as_deref().unwrap_or("bark.png");
         let leaf_path = folder.join(leaf_file);
         let bark_path = folder.join(bark_file);
+        let trunk_path = plant.surface.trunk_model.as_deref().map(|f| folder.join(f));
 
         let leaf_mtime = fs::metadata(&leaf_path).and_then(|m| m.modified()).ok();
         let bark_mtime = fs::metadata(&bark_path).and_then(|m| m.modified()).ok();
+        let trunk_mtime = trunk_path.as_deref().and_then(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
 
-        if leaf_mtime.is_none() && bark_mtime.is_none() {
+        if leaf_mtime.is_none() && bark_mtime.is_none() && trunk_mtime.is_none() {
             self.organs.remove(id);
             return None;
         }
 
         let needs_reload = match self.organs.get(id) {
-            Some(existing) => existing.leaf_mtime != leaf_mtime || existing.bark_mtime != bark_mtime,
+            Some(existing) => {
+                existing.leaf_mtime != leaf_mtime
+                    || existing.bark_mtime != bark_mtime
+                    || existing.trunk_mtime != trunk_mtime
+            }
             None => true,
         };
 
@@ -117,18 +126,30 @@ impl CustomOrganCache {
                 has_bark: false,
             };
             let mut leaf_handle = None;
+            let mut leaf_normal_handle = None;
             let mut bark_handle = None;
+            let mut trunk_model = None;
 
             if leaf_mtime.is_some() {
                 if let Ok(bytes) = fs::read(&leaf_path) {
-                    if let Some((img, metrics)) = decode_and_analyze_leaf(&bytes, plant.surface.leaf_tint) {
+                    if let Some((mut img, metrics)) = decode_and_analyze_leaf(&bytes, plant.surface.leaf_tint) {
                         view.blade = metrics.blade;
                         view.area = metrics.area;
                         view.half = metrics.half;
                         view.leaf_u = metrics.leaf_u;
                         view.patch_u = metrics.patch_u;
                         view.leaf_mean = metrics.leaf_mean;
+                        let nrm = img.data.as_ref().map(|px| {
+                            super::paper_leaf::normal_map_from_rgba(
+                                img.texture_descriptor.size.width as usize,
+                                img.texture_descriptor.size.height as usize,
+                                px,
+                                3.4,
+                            )
+                        });
+                        super::textures::finish_card(&mut img);
                         leaf_handle = Some(images.add(img));
+                        leaf_normal_handle = nrm.map(|n| images.add(n));
                     }
                 }
             }
@@ -142,15 +163,24 @@ impl CustomOrganCache {
                 }
             }
 
+            if trunk_mtime.is_some() {
+                if let Some(tp) = trunk_path.as_deref() {
+                    trunk_model = super::glb_trunk::load_trunk_glb(tp, images);
+                }
+            }
+
             self.generation += 1;
             self.organs.insert(
                 id.to_string(),
                 DynamicOrgan {
                     view,
                     leaf_handle,
+                    leaf_normal_handle,
                     bark_handle,
+                    trunk_model,
                     leaf_mtime,
                     bark_mtime,
+                    trunk_mtime,
                     generation: self.generation,
                 },
             );
@@ -468,8 +498,10 @@ pub fn import_bark(src: &Path, dest: &Path) -> Result<(), String> {
     fs::write(dest, png).map_err(|e| format!("write bark.png: {e}"))
 }
 
-/// Generate a procedural botanical leaf PNG (veined, mottled, cut-out, with white patch)
-/// matching `morph` and `surface`, ready to use immediately or paint over externally.
+/// Generate a procedural paper-craft botanical leaf PNG (clean ovate-acuminate cutout with
+/// raised tapered midrib, arched pinnate lateral veins + crease shadows, inter-vein paper-fold
+/// facets, and fibrous matte paper grain, plus the white patch strip) matching `morph` and
+/// `surface`, ready to use immediately or paint over externally.
 pub fn generate_leaf_png(morph: &Morphology, surface: &SurfaceStyle, dest: &Path) -> Result<(), String> {
     let leaf_w = 224usize;
     let patch_w = 24usize;
@@ -477,31 +509,43 @@ pub fn generate_leaf_png(morph: &Morphology, surface: &SurfaceStyle, dest: &Path
     let h = 256usize;
     let mut rgba = vec![0u8; w * h * 4];
     let base = surface.leaf_tint;
-    let width_scale = (0.36 + (morph.leaf_width - 0.35) * 0.34).clamp(0.22, 0.94);
+    let width_scale = (0.44 + (morph.leaf_width - 0.35) * 0.36).clamp(0.24, 0.94);
 
     for y in 0..h {
         // v = 0 at base (bottom), 1 at tip (top).
         let v = 1.0 - (y as f32 / (h - 1) as f32);
-        let env = (v * std::f32::consts::PI).sin().max(0.0).powf(0.78) * (1.12 - 0.32 * v);
-        let serrate = 1.0 + 0.035 * (v * 26.0).sin();
-        let half_w = (env * width_scale * serrate).clamp(0.0, 0.96);
+        // Clean ovate-acuminate paper-cut silhouette: full belly below middle, graceful pointed tip.
+        let half_w = if v < 0.08 {
+            // Short tapered petiole stem into the blade base.
+            let pt = (v / 0.08).clamp(0.0, 1.0);
+            (0.032 + 0.025 * pt * pt).min(0.95)
+        } else {
+            let bv = ((v - 0.08) / 0.90).clamp(0.0, 1.0);
+            let belly = (bv * std::f32::consts::PI).sin().max(0.0).powf(0.76) * (1.14 - 0.32 * bv);
+            // Subtle acuminate drip-tip taper near the apex.
+            let tip_taper = if bv > 0.78 {
+                let u_tip = ((bv - 0.78) / 0.22).clamp(0.0, 1.0);
+                1.0 - 0.28 * u_tip * u_tip
+            } else {
+                1.0
+            };
+            (belly * tip_taper * width_scale).clamp(0.0, 0.95)
+        };
 
         for x in 0..leaf_w {
             let u = (x as f32 / (leaf_w - 1) as f32) * 2.0 - 1.0;
             let au = u.abs();
-            if au <= half_w && v > 0.02 && v < 0.985 {
-                // Midrib + lateral veins.
-                let midrib = (1.0 - (au / (0.028 * (1.1 - v * 0.65))).clamp(0.0, 1.0)).powf(2.0);
-                let lat_phase = (v * 9.0 - au * 3.8).sin().abs();
-                let lat_vein = (1.0 - (lat_phase / 0.14).clamp(0.0, 1.0)) * (1.0 - au / half_w.max(0.01)).powf(0.4) * 0.45;
-                let vein = (midrib + lat_vein).clamp(0.0, 1.0);
-                // Organic paper mottling + subtle edge darkening.
-                let mottle = 0.92 + 0.14 * ((x as f32 * 0.19).sin() * (y as f32 * 0.17).cos());
-                let edge_shade = 0.86 + 0.14 * (1.0 - (au / half_w.max(0.01)).powf(2.0));
-                let light = (mottle * edge_shade).clamp(0.72, 1.15);
-                let r = ((base[0] * light + vein * 0.16).clamp(0.0, 1.0) * 255.0) as u8;
-                let g = ((base[1] * light + vein * 0.19).clamp(0.0, 1.0) * 255.0) as u8;
-                let b = ((base[2] * light + vein * 0.08).clamp(0.0, 1.0) * 255.0) as u8;
+            if au <= half_w && v > 0.015 && v < 0.985 {
+                let s_norm = if half_w > 1e-4 { (u / half_w).clamp(-1.0, 1.0) } else { 0.0 };
+                let bv = ((v - 0.08) / 0.90).clamp(0.0, 1.0);
+                let smp = super::paper_leaf::sample_paper_leaf(s_norm, bv);
+                // Crisp directional paper-fold lighting + subtle edge darkening.
+                let edge_shade = 0.88 + 0.12 * (1.0 - (au / half_w.max(0.01)).powf(2.4));
+                let light = (smp.ao * smp.grain * edge_shade).clamp(0.58, 1.18);
+                // Raised paper-strip veins read slightly paler/warmer than the deep leaf blade.
+                let r = ((base[0] * light + smp.vein * 0.14).clamp(0.0, 1.0) * 255.0) as u8;
+                let g = ((base[1] * light + smp.vein * 0.16).clamp(0.0, 1.0) * 255.0) as u8;
+                let b = ((base[2] * light + smp.vein * 0.07).clamp(0.0, 1.0) * 255.0) as u8;
                 let i = (y * w + x) * 4;
                 rgba[i] = r;
                 rgba[i + 1] = g;

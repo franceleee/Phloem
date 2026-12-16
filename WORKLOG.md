@@ -2,6 +2,25 @@
 
 Newer entries first. Each entry: date, who, branch, what changed, what was checked.
 
+## 2026-12-16 [Antigravity], branch 0.0.65 (version 0.0.65): Procedural paper-craft leaf system + Cinchona practice model (GLB trunk + paper-craft leaves)
+Shell: PowerShell in E:\dev\ai_clones\Phloem\workspace\agy-0.0.65 (branch 0.0.65 from origin/0.0.64 2b51fe8 with origin/main 7e2081d fast-forwarded), CARGO_HOME=E:\dev\toolchains\cargo-home, CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target.
+- **Shared procedural paper-craft leaf system (`src/game/paper_leaf.rs`, `src/game/plant_render.rs`, `src/game/flora_mesh.rs`, `src/game/flora_render.rs`, `src/game/custom_tex.rs`)**:
+  - Built a single procedural paper-craft heightfield (`sample_paper_leaf`: raised tapered midrib strip, 7-8 pairs of arched pinnate lateral veins with crisp micro-shadow grooves, inter-vein paper-fold facets, and multi-angle handmade paper fiber grain) that generates a shared neutral albedo + linear mipmapped tangent-space normal map (`build_shared_paper_leaf_textures`) once at startup.
+  - Applied a dry matte paper finish (`PAPER_LEAF_ROUGHNESS = 0.94`, `PAPER_LEAF_REFLECTANCE = 0.14`), tangent-space `Mesh::ATTRIBUTE_TANGENT` attributes, and normal maps across every leaf renderer: player `leaf_blade` & `card_leaf`, neighbour `unskinned_foliage` & `SpeciesSkin::leaf_mats`, and custom Plant Studio textures (`normal_map_from_rgba` automatically derives vein/fold + paper-fiber normal maps from any `OrganCard` or imported `leaf.png` with zero manual work).
+  - Upgraded `leaf_blade` outline from 7 to 11 smooth steps with a fuller ovate-acuminate curve, updated `flora_mesh::add_unskinned_leaf` to 7 steps with aligned V coordinates and tangents, and upgraded `custom_tex::generate_leaf_png` to use the same paper-craft heightfield and silhouette.
+- **Rendered Cinchona trunk GLB + procedural paper-craft leaves practice model (`src/game/glb_trunk.rs`, `src/sim/custom.rs`, `src/files.rs`, `plants/cinchona_practice/`)**:
+  - Added optional `#[serde(default)] pub trunk_model: Option<String>` to `SurfaceStyle` (backward-compatible with all saves and `plant.json` files).
+  - Implemented pure-Rust glTF 2.0 `.glb` loader (`glb_trunk::load_trunk_glb`) that loads `plants/<id>/trunk.glb`, automatically detects and strips artificial circular dirt/rock pedestals (`strip_pedestal_base`) so the real flared root collar emerges cleanly out of the diorama soil, normalizes height to `1.0`, extracts embedded base-color & normal textures, and automatically extracts ~88 outer/upper crown twig anchors (`TwigAnchor`) where `plant_render::build_trunk_model_leaves` places opposite/decussate clusters of procedural paper-craft leaves (hiding procedural stem tubes while the GLB trunk is active).
+  - Wired `plants/cinchona_practice/plant.json` + `trunk.glb` (from `E:\comfyui\plants\cinchona hero leafless.jpeg_00001.glb`) as the playable/Studio `Cinchona practice` model.
+  - Added `./plants` working-directory fallback to `files::plants_dir()` when `exe_dir()/plants` does not exist so dev/cargo runs load custom plants reliably.
+- **Guide & version (`Cargo.toml`, `src/game/guide_text.rs`, `src/game/smoke.rs`)**: bumped to `0.0.65`, added `0.0.65:` line to `whats_new`, and added `s1e_cinchona_practice` to `--smoke-test --studio`.
+### Checked
+- `cargo build`: 0 warnings, 0 errors.
+- `cargo test --lib`: 219 passed, 0 failed, 1 ignored (including 3 new tests: `paper_leaf::tests::shared_paper_leaf_builds_albedo_and_linear_normal_with_vein_relief`, `paper_leaf::tests::normal_map_from_rgba_handles_transparent_borders_cleanly`, and `glb_trunk::tests::cinchona_practice_trunk_glb_loads_normalizes_and_finds_twigs`).
+- `--smoke-test --studio --shots`, `--smoke-test --shots --saves` (Pass 1), and `--smoke-test --saves` (Pass 2, Continue): all exited 0.
+- Visual check (Rule 5): inspected `s1e_cinchona_practice.png`, `s3a_look_leaves.png`, `1_seedling_close.png`, and `2_plant_summer.png` — caught and fixed `files::plants_dir()` missing repo `plants/` in dev builds; verified `Cinchona practice` renders grounded on the diorama floor with procedural paper-craft leaves clustered cleanly on the GLB trunk's twigs and crisp raised veins on gameplay leaves.
+- Not checked: live mouse play in a real window.
+
 ## 2026-12-15 [Claude], branch 0.0.64 (version 0.0.64): leaves age and fall as in life, in the game and the Studio preview
 Shell: Git Bash through Claude Code's REPL, in E:\dev\ai_clones\Phloem\workspace\claude-studio (branch 0.0.64 from 0.0.63 829c070), CARGO_HOME=E:\dev\toolchains\cargo-home, CARGO_TARGET_DIR=E:\dev\ai_clones\Phloem\target.
 - Franz: the Studio preview showed every leaf a plant ever made (palms with fronds all down the trunk, branching plants full to the ground, rosettes as blobs). The preview already runs the game's own rules; the rules kept too many leaves, so the fix is in the simulation and shows in both.

@@ -206,7 +206,11 @@ fn setup_flora(
         ..default()
     });
 
-    // Standalone unskinned foliage materials across natural green hues and 7 looks.
+    // Standalone unskinned foliage materials across natural green hues and 7 looks,
+    // wearing the shared procedural paper-craft leaf albedo + normal map for tactile matte relief.
+    let (paper_albedo_img, paper_normal_img) = super::paper_leaf::build_shared_paper_leaf_textures();
+    let paper_albedo = images.add(paper_albedo_img);
+    let paper_normal = images.add(paper_normal_img);
     let mut unskinned_foliage = Vec::with_capacity(UNSKINNED_HUES);
     for h in 0..UNSKINNED_HUES {
         let base_green = species_green((h as f32 + 0.5) / UNSKINNED_HUES as f32);
@@ -214,8 +218,11 @@ fn setup_flora(
             let col = unskinned_look_color(base_green, k);
             materials.add(StandardMaterial {
                 base_color: col,
+                base_color_texture: Some(paper_albedo.clone()),
+                normal_map_texture: Some(paper_normal.clone()),
                 alpha_mode: if k == VEIL { AlphaMode::Blend } else { AlphaMode::Opaque },
-                perceptual_roughness: 0.72,
+                perceptual_roughness: super::paper_leaf::PAPER_LEAF_ROUGHNESS,
+                reflectance: super::paper_leaf::PAPER_LEAF_REFLECTANCE,
                 double_sided: true,
                 cull_mode: None,
                 ..default()
@@ -322,9 +329,13 @@ fn ensure_skin_for(
         return None;
     };
     let skin = assets.skins.entry(binomial).or_insert_with(|| {
-        let leaf_img = custom_org
-            .and_then(|o| o.leaf_handle.clone())
-            .or_else(|| static_kit.and_then(|k| super::textures::load(images, k.binomial, k.leaf)));
+        let (leaf_img, leaf_normal) = if let Some(co) = custom_org.filter(|o| o.leaf_handle.is_some()) {
+            (co.leaf_handle.clone(), co.leaf_normal_handle.clone())
+        } else if let Some(k) = static_kit {
+            super::paper_leaf::load_leaf_with_normal(images, k.binomial, k.leaf)
+        } else {
+            (None, None)
+        };
         let bark_img = custom_org
             .and_then(|o| o.bark_handle.clone())
             .or_else(|| static_kit.and_then(|k| k.bark).and_then(|b| super::textures::load(images, "bark", b)));
@@ -337,8 +348,10 @@ fn ensure_skin_for(
             materials.add(StandardMaterial {
                 base_color: skinned_look_color_mean(mean, k),
                 base_color_texture: leaf_img.clone(),
+                normal_map_texture: leaf_normal.clone(),
                 alpha_mode: if k == VEIL { AlphaMode::Blend } else { AlphaMode::Mask(0.5) },
-                perceptual_roughness: 0.72,
+                perceptual_roughness: super::paper_leaf::PAPER_LEAF_ROUGHNESS,
+                reflectance: super::paper_leaf::PAPER_LEAF_REFLECTANCE,
                 double_sided: true,
                 cull_mode: None,
                 ..default()

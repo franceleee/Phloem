@@ -1,0 +1,81 @@
+{
+  "id": "cinchona_practice",
+  "binomial": "Cinchona officinalis (practice)",
+  "common": "Cinchona practice",
+  "author": "Franz",
+  "notes": "Practice model combining the rendered Cinchona leafless trunk GLB with procedural paper-craft leaves.",
+  "playable": true,
+  "rival": false,
+  "biomes": [
+    "Rainforest"
+  ],
+  "body": {
+    "growth_form": "Branching",
+    "tissue": "Woody",
+    "max_height_m": 15.0,
+    "nutrients": {
+      "epiphyte": false,
+      "carnivorous": false,
+      "parasitic": false
+    }
+  },
+  "ways": {
+    "pollination": "Insects",
+    "travel": "Wind",
+    "runners": "None",
+    "season": "Once"
+  },
+  "body_plan": "BroadleafTree",
+  "morphology": {
+    "stem_taper": 1.0,
+    "stem_gnarl": 0.2,
+    "root_flare": 1.0,
+    "leaf_width": 1.15,
+    "leaf_arch": 0.45,
+    "leaf_cup": 0.35,
+    "leaf_droop": 0.25,
+    "petiole_len": 1.0,
+    "flower_petals": 5,
+    "flower_size": 1.0,
+    "fruit_size": 1.0,
+    "rival_crown_ratio": 1.0,
+    "rival_lean": 0.2,
+    "vector_kind": "Woody"
+  },
+  "surface": {
+    "leaf_tint": [
+      0.30,
+      0.44,
+      0.25
+    ],
+    "bark_tint": [
+      0.42,
+      0.34,
+      0.27
+    ],
+    "petal_color": [
+      0.92,
+      0.72,
+      0.74
+    ],
+    "stamen_color": [
+      0.95,
+      0.86,
+      0.42
+    ],
+    "fruit_color": [
+      0.58,
+      0.44,
+      0.28
+    ],
+    "autumn_tint": [
+      0.74,
+      0.52,
+      0.22
+    ],
+    "leaf_texture": null,
+    "bark_texture": null,
+    "trunk_model": "trunk.glb"
+  },
+  "genes": []
+}

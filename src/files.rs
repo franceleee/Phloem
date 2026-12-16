@@ -18,8 +18,20 @@ pub fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(|p| p.to_path_buf())
 }
 
-/// The `plants/` folder next to Phloem.exe where custom Plant Studio designs live.
+/// The `plants/` folder next to Phloem.exe where custom Plant Studio designs live,
+/// falling back to `./plants` in the working directory for dev/cargo runs.
 pub fn plants_dir() -> Option<PathBuf> {
+    if let Some(d) = exe_dir().map(|d| d.join("plants")) {
+        if d.is_dir() {
+            return Some(d);
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let local = cwd.join("plants");
+        if local.is_dir() {
+            return Some(local);
+        }
+    }
     exe_dir().map(|d| d.join("plants"))
 }
 

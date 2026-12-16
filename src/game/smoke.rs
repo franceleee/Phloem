@@ -609,6 +609,7 @@ fn studio_smoke_drive(
     phase: Res<Phase>,
     toast: Res<super::Toast>,
     sim: Res<Sim>,
+    custom_cache: Res<super::custom_tex::CustomOrganCache>,
     mut press: MessageWriter<Pressed>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -699,7 +700,23 @@ fn studio_smoke_drive(
             }
         }
     }
-    if f == 500 {
+    // Practice model check: Cinchona rendered 3D trunk GLB + procedural paper-craft leaves.
+    if f == 490 {
+        if let Some(i) = custom_cache.registry.plants.iter().position(|p| p.id == "cinchona_practice") {
+            press.write(Pressed(Action::StudioSelectPlant(i)));
+            press.write(Pressed(Action::StudioPreviewDays(730)));
+        } else {
+            fail(&mut st, "cinchona_practice is not loaded in the custom plant registry".into());
+        }
+    }
+    if f == 540 {
+        if let Some(dir) = &shots.0 {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/s1e_cinchona_practice.png")));
+            st.shots += 1;
+        }
+        println!("SMOKE studio cinchona_practice at 730 days: height={:.2} m", sim.0.player.height());
+    }
+    if f == 560 {
         if !sim.0.player.alive {
             fail(&mut st, "the preview plant is dead".into());
         }

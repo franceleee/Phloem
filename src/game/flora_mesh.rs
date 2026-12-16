@@ -112,16 +112,25 @@ struct Buf {
     norm: Vec<[f32; 3]>,
     col: Vec<[f32; 4]>,
     uv: Vec<[f32; 2]>,
+    tan: Vec<[f32; 4]>,
 }
 
 impl Buf {
     fn finish(self) -> Mesh {
         let mut uv = self.uv;
+        let mut tan = self.tan;
         let mut m = build_mesh(self.pos, self.norm, self.col);
-        if uv.is_empty() {
-            uv.resize(m.count_vertices(), [0.0, 0.0]);
+        let n = m.count_vertices();
+        if uv.len() < n {
+            uv.resize(n, [0.0, 0.0]);
         }
         m.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+        if !tan.is_empty() {
+            if tan.len() < n {
+                tan.resize(n, [1.0, 0.0, 0.0, 1.0]);
+            }
+            m.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tan);
+        }
         m
     }
 }
@@ -860,6 +869,10 @@ fn add_card_leaf(b: &mut Buf, a: &LeafAnchor, wrap: LeafWrap) {
         bake_shade(n, a.crown_ao * base_ao)
     };
 
+    let t_dir = if a.flip { -side } else { side };
+    let t_w = if a.flip { -1.0 } else { 1.0 };
+    let tangent = [t_dir.x, t_dir.y, t_dir.z, t_w];
+
     for r in 0..rows {
         let ta = t0 + (t1 - t0) * r as f32 / rows as f32;
         let tb = t0 + (t1 - t0) * (r + 1) as f32 / rows as f32;
@@ -872,25 +885,26 @@ fn add_card_leaf(b: &mut Buf, a: &LeafAnchor, wrap: LeafWrap) {
             tri(&mut b.pos, &mut b.norm, &mut b.col, p00, p10, p11, c0, c0, c1);
             tri(&mut b.pos, &mut b.norm, &mut b.col, p00, p11, p01, c0, c1, c1);
             b.uv.extend([uv(ta, sa), uv(ta, sb), uv(tb, sb), uv(ta, sa), uv(tb, sb), uv(tb, sa)]);
+            b.tan.extend([tangent; 6]);
         }
     }
 }
 
-/// Add one sculpted, tapered 3D botanical leaf/frond blade that looks crisp **without any texture**.
+/// Add one sculpted, tapered 3D botanical leaf/frond blade with paper-craft UVs and tangents.
 fn add_unskinned_leaf(b: &mut Buf, a: &LeafAnchor) {
     let dir = a.dir.normalize_or(Vec3::X);
     let side = dir.cross(a.normal).normalize_or(dir.cross(Vec3::Y).normalize_or(Vec3::Z));
     let normal = side.cross(dir).normalize_or(Vec3::Y);
-    let max_w = a.len * if a.narrow { 0.22 } else { 0.36 };
-    const STEPS: [f32; 5] = [0.0, 0.22, 0.50, 0.78, 1.0];
+    let max_w = a.len * if a.narrow { 0.22 } else { 0.38 };
+    const STEPS: [f32; 7] = [0.0, 0.14, 0.30, 0.48, 0.66, 0.84, 1.0];
     let profile = |t: f32| -> f32 {
         if a.narrow {
             // Arching frond / strap blade: gentle taper to a fine tip.
             (t * PI).sin().max(0.0).powf(0.65)
         } else {
-            // Broad botanical ovate blade: widest around 38% along the midrib.
-            let s = (t * PI).sin();
-            s * (1.15 - 0.35 * t)
+            // Broad botanical ovate-acuminate blade: widest below the middle, crisp pointed tip.
+            let s = (t * PI).sin().max(0.0).powf(0.80);
+            s * (1.16 - 0.34 * t)
         }
     };
     let row = |t: f32| -> (Vec3, Vec3, Vec3) {
@@ -900,6 +914,7 @@ fn add_unskinned_leaf(b: &mut Buf, a: &LeafAnchor) {
         let fold = normal * (w * 0.26);
         (mid, mid - side * w + fold, mid + side * w + fold)
     };
+    let tangent = [side.x, side.y, side.z, 1.0];
 
     let mut prev = row(STEPS[0]);
     for k in 1..STEPS.len() {
@@ -920,10 +935,12 @@ fn add_unskinned_leaf(b: &mut Buf, a: &LeafAnchor) {
         // Right half
         tri(&mut b.pos, &mut b.norm, &mut b.col, prev.0, cur.2, prev.2, cr0, cr1, cr0);
         tri(&mut b.pos, &mut b.norm, &mut b.col, prev.0, cur.0, cur.2, cr0, cr1, cr1);
+        let (v0, v1) = (1.0 - t0, 1.0 - t1);
         b.uv.extend([
-            [0.5, t0], [0.0, t0], [0.0, t1], [0.5, t0], [0.0, t1], [0.5, t1],
-            [0.5, t0], [1.0, t1], [1.0, t0], [0.5, t0], [0.5, t1], [1.0, t1],
+            [0.5, v0], [0.0, v0], [0.0, v1], [0.5, v0], [0.0, v1], [0.5, v1],
+            [0.5, v0], [1.0, v1], [1.0, v0], [0.5, v0], [0.5, v1], [1.0, v1],
         ]);
+        b.tan.extend([tangent; 12]);
         prev = cur;
     }
 }

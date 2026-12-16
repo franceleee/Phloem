@@ -237,6 +237,8 @@ pub struct SurfaceStyle {
     pub leaf_texture: Option<String>,
     /// Optional custom bark PNG filename inside the plant's folder (e.g. `"bark.png"`).
     pub bark_texture: Option<String>,
+    /// Optional rendered 3D trunk GLB filename inside the plant's folder (e.g. `"trunk.glb"`).
+    pub trunk_model: Option<String>,
 }
 
 impl Default for SurfaceStyle {
@@ -250,6 +252,7 @@ impl Default for SurfaceStyle {
             autumn_tint: [0.80, 0.46, 0.18],
             leaf_texture: None,
             bark_texture: None,
+            trunk_model: None,
         }
     }
 }
